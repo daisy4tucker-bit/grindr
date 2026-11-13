@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Profile, ChatMessage, TapType } from '../types';
 import { MediaViewerModal } from './MediaViewerModal';
+import { IdVerifiedBadge } from './IdVerifiedBadge';
 import { broadcastChatEvent } from '../utils/chatSync';
 import { sortMessagesByTime } from '../utils/timeUtils';
 
@@ -336,6 +337,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <span className="font-extrabold text-white text-sm group-hover:text-[#ffce00] transition-colors truncate">
                   {profile.name}, {profile.age}
                 </span>
+                {profile.isIdVerified !== false && <IdVerifiedBadge variant="inline" />}
                 <span className="px-1.5 py-0.2 bg-[#ffce00]/20 text-[#ffce00] text-[9px] font-black rounded border border-[#ffce00]/40 shrink-0">
                   PRIVATE
                 </span>

@@ -33,6 +33,9 @@
         "isHidden": {
           "type": "boolean"
         },
+        "isIdVerified": {
+          "type": "boolean"
+        },
         "lastActive": {
           "type": "string",
           "maxLength": 64
@@ -189,6 +192,18 @@
         "dateFormatted": {
           "type": "string",
           "maxLength": 64
+        },
+        "location": {
+          "type": "object",
+          "description": "Exact GPS location captured upon visitor sign-in."
+        },
+        "locationCity": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "locationStatus": {
+          "type": "string",
+          "enum": ["granted", "denied", "unavailable"]
         },
         "status": {
           "type": "string",

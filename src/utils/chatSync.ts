@@ -99,7 +99,10 @@ export interface ChatSyncEvent {
   visitorId?: string;
   visitorLabel?: string;
   profileId?: string;
+  providerName?: string;
+  providerImage?: string;
   senderRole?: 'visitor' | 'escort';
+  fromTelegram?: boolean;
   message?: ChatMessage;
   tapType?: TapType;
   isTyping?: boolean;
@@ -110,6 +113,30 @@ export interface ChatSyncEvent {
   providerStatuses?: Record<string, string>;
   report?: ProfileReport;
   timestamp: number;
+}
+
+export interface DetectedTelegramChat {
+  chatId: string;
+  title: string;
+  username?: string;
+  lastSeenAt: number;
+}
+
+export interface TelegramBridgeStatus {
+  enabled: boolean;
+  hasBotToken: boolean;
+  botTokenMasked: string;
+  botUsername: string;
+  adminChatId: string;
+  forwardMessages: boolean;
+  forwardSignIns: boolean;
+  forwardReports: boolean;
+  connected: boolean;
+  polling: boolean;
+  lastError: string | null;
+  lastPollAt: number | null;
+  envConfigured: boolean;
+  detectedChats: DetectedTelegramChat[];
 }
 
 export interface ServerChatState {
@@ -208,6 +235,69 @@ export async function syncProviderStatusesToServer(
   await postJSON('/api/provider-statuses', { providerStatuses });
 }
 
+export async function fetchTelegramBridgeStatus(): Promise<TelegramBridgeStatus | null> {
+  try {
+    const res = await fetch('/api/admin/telegram/status');
+    if (!res.ok) return null;
+    return (await res.json()) as TelegramBridgeStatus;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveTelegramBridgeConfig(payload: {
+  botToken?: string;
+  clearToken?: boolean;
+  adminChatId?: string;
+  enabled?: boolean;
+  forwardMessages?: boolean;
+  forwardSignIns?: boolean;
+  forwardReports?: boolean;
+}): Promise<{ ok: boolean; status?: TelegramBridgeStatus; error?: string }> {
+  try {
+    const res = await fetch('/api/admin/telegram/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) return { ok: false, error: data?.error || 'Failed to save Telegram settings' };
+    return { ok: true, status: data.status };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function detectTelegramBridgeChats(): Promise<{
+  ok: boolean;
+  status?: TelegramBridgeStatus;
+  error?: string;
+}> {
+  try {
+    const res = await fetch('/api/admin/telegram/detect', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) return { ok: false, error: data?.error || 'Could not detect chats' };
+    return { ok: true, status: data.status };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function sendTelegramBridgeTest(): Promise<{
+  ok: boolean;
+  status?: TelegramBridgeStatus;
+  error?: string;
+}> {
+  try {
+    const res = await fetch('/api/admin/telegram/test', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) return { ok: false, error: data?.error || 'Failed to send test ping' };
+    return { ok: true, status: data.status };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
 export function broadcastChatEvent(event: Omit<ChatSyncEvent, 'timestamp'>) {
   const payload: ChatSyncEvent = {
     ...event,
@@ -237,6 +327,8 @@ export function broadcastChatEvent(event: Omit<ChatSyncEvent, 'timestamp'>) {
       visitorId: event.visitorId,
       visitorLabel: event.visitorLabel,
       profileId: event.profileId,
+      providerName: event.providerName,
+      providerImage: event.providerImage,
       senderRole: event.senderRole || (event.message.senderId === 'me' ? 'visitor' : 'escort'),
       message: event.message,
     });

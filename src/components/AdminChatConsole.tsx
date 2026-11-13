@@ -61,6 +61,11 @@ import {
   syncProviderStatusesToServer,
   parseConversationId,
   buildConversationId,
+  fetchTelegramBridgeStatus,
+  saveTelegramBridgeConfig,
+  detectTelegramBridgeChats,
+  sendTelegramBridgeTest,
+  TelegramBridgeStatus,
 } from '../utils/chatSync';
 import { getConversationRecencyScore, sortMessagesByTime } from '../utils/timeUtils';
 import {
@@ -245,6 +250,18 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
       ? Notification.permission
       : 'unsupported'
   );
+
+  // Telegram Remote Reply Bridge state
+  const [tgStatus, setTgStatus] = useState<TelegramBridgeStatus | null>(null);
+  const [tgTokenInput, setTgTokenInput] = useState('');
+  const [tgChatIdInput, setTgChatIdInput] = useState('');
+  const [tgEnabled, setTgEnabled] = useState(true);
+  const [tgForwardMessages, setTgForwardMessages] = useState(true);
+  const [tgForwardSignIns, setTgForwardSignIns] = useState(true);
+  const [tgForwardReports, setTgForwardReports] = useState(true);
+  const [tgBusy, setTgBusy] = useState(false);
+  const [tgFeedback, setTgFeedback] = useState<string | null>(null);
+  const [tgError, setTgError] = useState<string | null>(null);
 
   // -------------------------------------------------------------
   // 2. PROVIDER AVAILABILITY & DISPATCH STATE
@@ -642,6 +659,153 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
       );
     } finally {
       setCloudSyncBusy(false);
+    }
+  };
+
+  // -------------------------------------------------------------
+  // TELEGRAM REMOTE REPLY BRIDGE HANDLERS
+  // -------------------------------------------------------------
+  const applyTelegramStatus = (status: TelegramBridgeStatus | null) => {
+    if (!status) return;
+    setTgStatus(status);
+    setTgChatIdInput((prev) => status.adminChatId || prev);
+    setTgEnabled(status.enabled);
+    setTgForwardMessages(status.forwardMessages);
+    setTgForwardSignIns(status.forwardSignIns);
+    setTgForwardReports(status.forwardReports);
+  };
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    const load = () => {
+      fetchTelegramBridgeStatus().then((s) => {
+        if (!cancelled && s) {
+          applyTelegramStatus(s);
+          if (!s.adminChatId && s.detectedChats.length > 0) {
+            setTgChatIdInput((prev) => prev || s.detectedChats[0].chatId);
+          }
+        }
+      });
+    };
+    load();
+
+    // Auto-poll every 3s on settings tab while waiting for admin to send /start to the bot
+    let intervalId: number | undefined;
+    if (mainTab === 'settings' && (!tgStatus?.adminChatId || tgStatus?.polling)) {
+      intervalId = window.setInterval(load, 3000);
+    }
+    return () => {
+      cancelled = true;
+      if (intervalId) window.clearInterval(intervalId);
+    };
+  }, [isAuthenticated, mainTab, tgStatus?.adminChatId]);
+
+  const handleSaveTelegramBridge = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTgError(null);
+    setTgFeedback(null);
+    setTgBusy(true);
+    try {
+      const res = await saveTelegramBridgeConfig({
+        botToken: tgTokenInput.trim() || undefined,
+        adminChatId: tgChatIdInput.trim(),
+        enabled: tgEnabled,
+        forwardMessages: tgForwardMessages,
+        forwardSignIns: tgForwardSignIns,
+        forwardReports: tgForwardReports,
+      });
+      if (!res.ok) {
+        setTgError(res.error || 'Could not save Telegram settings.');
+      } else if (res.status) {
+        applyTelegramStatus(res.status);
+        setTgTokenInput('');
+        setTgFeedback(
+          res.status.botUsername
+            ? `Saved! Connected to @${res.status.botUsername}.`
+            : 'Telegram settings saved.'
+        );
+      }
+    } finally {
+      setTgBusy(false);
+    }
+  };
+
+  const handleDetectTelegramChat = async () => {
+    setTgError(null);
+    setTgFeedback(null);
+    setTgBusy(true);
+    try {
+      if (tgTokenInput.trim()) {
+        const saved = await saveTelegramBridgeConfig({
+          botToken: tgTokenInput.trim(),
+          adminChatId: tgChatIdInput.trim(),
+          enabled: tgEnabled,
+        });
+        if (!saved.ok) {
+          setTgError(saved.error || 'Invalid Bot Token.');
+          setTgBusy(false);
+          return;
+        }
+        setTgTokenInput('');
+      }
+      const res = await detectTelegramBridgeChats();
+      if (!res.ok) {
+        setTgError(res.error || 'Could not check Telegram chats.');
+      } else if (res.status) {
+        applyTelegramStatus(res.status);
+        if (res.status.detectedChats.length > 0) {
+          const newest = res.status.detectedChats[0];
+          setTgChatIdInput(newest.chatId);
+          setTgFeedback(
+            `Detected "${newest.title}" (${newest.chatId}). Click Save & Connect Bot to lock it in.`
+          );
+        } else {
+          setTgFeedback(
+            res.status.botUsername
+              ? `Open @${res.status.botUsername} in Telegram, send /start, then click Detect ID again.`
+              : 'Send /start to your bot in Telegram, then click Detect ID again.'
+          );
+        }
+      }
+    } finally {
+      setTgBusy(false);
+    }
+  };
+
+  const handleSendTelegramTest = async () => {
+    setTgError(null);
+    setTgFeedback(null);
+    setTgBusy(true);
+    try {
+      const res = await sendTelegramBridgeTest();
+      if (!res.ok) {
+        setTgError(res.error || 'Test message failed.');
+      } else {
+        if (res.status) applyTelegramStatus(res.status);
+        setTgFeedback('Test alert sent! Check Telegram and try swiping/replying.');
+      }
+    } finally {
+      setTgBusy(false);
+    }
+  };
+
+  const handleClearTelegramToken = async () => {
+    setTgError(null);
+    setTgFeedback(null);
+    setTgBusy(true);
+    try {
+      const res = await saveTelegramBridgeConfig({
+        clearToken: true,
+        enabled: false,
+      });
+      if (res.ok && res.status) {
+        applyTelegramStatus(res.status);
+        setTgTokenInput('');
+        setTgFeedback('Saved bot token cleared.');
+      }
+    } finally {
+      setTgBusy(false);
     }
   };
 
@@ -1133,6 +1297,21 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
               <span>Desktop Alerts</span>
             </button>
           )}
+
+          {/* Telegram Bridge Status Pill */}
+          <button
+            type="button"
+            onClick={() => setMainTab('settings')}
+            className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+              tgStatus?.connected
+                ? 'bg-sky-500/15 text-sky-300 border-sky-500/35'
+                : 'bg-white/5 text-neutral-300 border-white/10 hover:bg-white/10'
+            }`}
+            title="Configure Telegram Remote Reply Bridge"
+          >
+            <Send className="w-3.5 h-3.5 text-sky-400" />
+            <span>{tgStatus?.connected ? 'Telegram Live' : 'Telegram'}</span>
+          </button>
 
           {/* Cloud Status Pill */}
           <button
@@ -2555,6 +2734,73 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                           </div>
                         )}
 
+                        {rec.location &&
+                        typeof rec.location.lat === 'number' &&
+                        typeof rec.location.lng === 'number' ? (
+                          <div className="p-2.5 bg-emerald-500/10 border border-emerald-500/30 rounded-xl space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] text-emerald-300 font-black uppercase flex items-center gap-1">
+                                <MapPin className="w-3 h-3 text-emerald-400 shrink-0" />
+                                <span>
+                                  Exact Location
+                                  {typeof rec.location.accuracy === 'number'
+                                    ? ` (±${Math.round(rec.location.accuracy)}m)`
+                                    : ''}
+                                </span>
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  onClick={() =>
+                                    handleCopyCredentials(
+                                      `${rec.location!.lat.toFixed(6)}, ${rec.location!.lng.toFixed(6)}`,
+                                      `loc-${rec.id}`
+                                    )
+                                  }
+                                  className="text-[10px] text-emerald-300 hover:text-white flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/40 cursor-pointer"
+                                >
+                                  {copiedId === `loc-${rec.id}` ? (
+                                    <Check className="w-3 h-3 text-emerald-400" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                  <span>{copiedId === `loc-${rec.id}` ? 'Copied' : 'Coords'}</span>
+                                </button>
+                                <a
+                                  href={
+                                    rec.location.mapsUrl ||
+                                    `https://maps.google.com/?q=${rec.location.lat},${rec.location.lng}`
+                                  }
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[10px] text-[#ffce00] hover:underline flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/40 font-bold"
+                                >
+                                  <span>Maps</span>
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              </div>
+                            </div>
+                            {(rec.location.address || rec.location.city || rec.locationCity) && (
+                              <p className="text-xs text-white/90 leading-snug break-words">
+                                {rec.location.address || rec.location.city || rec.locationCity}
+                              </p>
+                            )}
+                            <p className="text-[11px] font-mono text-emerald-200 select-all">
+                              {rec.location.lat.toFixed(6)}, {rec.location.lng.toFixed(6)}
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="p-2 bg-black/40 border border-white/5 rounded-xl flex items-center justify-between text-[11px] text-neutral-400">
+                            <span className="flex items-center gap-1.5">
+                              <MapPin className="w-3 h-3 text-neutral-500 shrink-0" />
+                              <span>
+                                {rec.locationStatus === 'denied'
+                                  ? 'Location permission denied by visitor'
+                                  : 'Exact GPS unavailable'}
+                              </span>
+                            </span>
+                          </div>
+                        )}
+
                         <div className="flex items-center justify-between text-[11px] text-neutral-500 pt-1 border-t border-white/5">
                           <span className="flex items-center gap-1">
                             <Clock className="w-3 h-3" />
@@ -2642,10 +2888,218 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
           </div>
         )}
 
-        {/* VIEW 6: SECURITY, CLOUD FIRESTORE SYNC & ALERTS */}
+        {/* VIEW 6: SECURITY, CLOUD FIRESTORE SYNC, TELEGRAM BRIDGE & ALERTS */}
         {mainTab === 'settings' && (
           <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#0f0f13] space-y-6">
             <div className="max-w-3xl mx-auto space-y-6">
+              {/* Telegram Remote Reply Bridge Card */}
+              <div className="p-4 sm:p-6 bg-[#141419] border border-sky-500/30 rounded-2xl sm:rounded-3xl space-y-4 shadow-xl">
+                <div className="flex items-start sm:items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center shrink-0">
+                      <Send className="w-5 h-5 text-sky-400" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-black text-white">
+                        Telegram Remote Reply Bridge
+                      </h3>
+                      <p className="text-xs text-neutral-400 mt-0.5">
+                        Receive visitor messages in Telegram and swipe/reply directly on behalf of the exact provider.
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
+                      tgStatus?.connected
+                        ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                        : tgStatus?.hasBotToken
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        : 'bg-white/10 text-neutral-300 border border-white/15'
+                    }`}
+                  >
+                    {tgStatus?.connected
+                      ? `Live (@${tgStatus.botUsername || 'bot'})`
+                      : tgStatus?.hasBotToken
+                      ? 'Needs Chat ID / Enable'
+                      : 'Not Configured'}
+                  </span>
+                </div>
+
+                <div className="p-3 sm:p-3.5 rounded-2xl bg-black/40 border border-white/5 text-xs text-neutral-300 space-y-1.5 leading-relaxed">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <p className="font-bold text-white">How replying via Telegram works:</p>
+                    {tgStatus?.botUsername && (
+                      <a
+                        href={`https://t.me/${tgStatus.botUsername}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 font-bold text-[11px]"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Open @{tgStatus.botUsername}</span>
+                      </a>
+                    )}
+                  </div>
+                  <p>1. Create a bot via <span className="text-sky-300 font-mono">@BotFather</span> on Telegram and paste its Bot Token below.</p>
+                  <p>2. Send <span className="text-sky-300 font-mono">/start</span> to your bot{tgStatus?.botUsername ? ` (@${tgStatus.botUsername})` : ''}, then click <strong>Detect ID</strong> (or wait a few seconds for it to appear below).</p>
+                  <p>3. Whenever a visitor chats with a provider, swipe/reply to that alert in Telegram (text, photo, or voice note) — or use <span className="text-sky-300 font-mono">/threads</span> &amp; <span className="text-sky-300 font-mono">/r 1 message</span> — and it delivers straight to that visitor as the provider.</p>
+                </div>
+
+                {tgError && (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-xs text-red-300 font-semibold">
+                    {tgError}
+                  </div>
+                )}
+
+                {tgStatus?.lastError && !tgError && (
+                  <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-300 font-semibold">
+                    Bridge warning: {tgStatus.lastError}
+                  </div>
+                )}
+
+                {tgFeedback && (
+                  <div className="p-3 bg-sky-500/10 border border-sky-500/30 rounded-xl text-xs text-sky-200 font-semibold">
+                    ✓ {tgFeedback}
+                  </div>
+                )}
+
+                <form onSubmit={handleSaveTelegramBridge} className="space-y-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-black uppercase tracking-wider text-neutral-300 block mb-1">
+                        Telegram Bot Token
+                      </label>
+                      <input
+                        type="password"
+                        value={tgTokenInput}
+                        onChange={(e) => setTgTokenInput(e.target.value)}
+                        placeholder={
+                          tgStatus?.hasBotToken
+                            ? `Saved (${tgStatus.botTokenMasked}) — paste to replace`
+                            : '123456789:ABCdef...'
+                        }
+                        className="w-full bg-black/60 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-sky-400 font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-black uppercase tracking-wider text-neutral-300 block mb-1">
+                        Authorized Admin Chat ID
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={tgChatIdInput}
+                          onChange={(e) => setTgChatIdInput(e.target.value)}
+                          placeholder="e.g. 582910432"
+                          className="flex-1 min-w-0 bg-black/60 border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-sky-400 font-mono"
+                        />
+                        <button
+                          type="button"
+                          disabled={tgBusy}
+                          onClick={handleDetectTelegramChat}
+                          className="px-3 py-2 bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-50 text-sky-200 border border-sky-500/40 rounded-xl text-xs font-bold cursor-pointer shrink-0 whitespace-nowrap"
+                        >
+                          Detect ID
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {tgStatus && tgStatus.detectedChats.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      <span className="text-neutral-400 font-semibold">Recent Telegram chats:</span>
+                      {tgStatus.detectedChats.map((ch) => (
+                        <button
+                          key={ch.chatId}
+                          type="button"
+                          onClick={() => setTgChatIdInput(ch.chatId)}
+                          className={`px-2.5 py-1 rounded-lg border font-mono cursor-pointer transition-colors ${
+                            tgChatIdInput === ch.chatId
+                              ? 'bg-sky-500 text-black border-sky-400 font-black'
+                              : 'bg-white/5 text-neutral-200 border-white/10 hover:bg-white/10'
+                          }`}
+                        >
+                          {ch.title} ({ch.chatId})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 text-xs">
+                    <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-black/40 border border-white/5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={tgEnabled}
+                        onChange={(e) => setTgEnabled(e.target.checked)}
+                        className="accent-sky-400 w-4 h-4"
+                      />
+                      <span className="font-bold text-white">Enable Telegram Bridge</span>
+                    </label>
+                    <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-black/40 border border-white/5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={tgForwardMessages}
+                        onChange={(e) => setTgForwardMessages(e.target.checked)}
+                        className="accent-sky-400 w-4 h-4"
+                      />
+                      <span className="text-neutral-200">Forward Visitor Messages</span>
+                    </label>
+                    <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-black/40 border border-white/5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={tgForwardSignIns}
+                        onChange={(e) => setTgForwardSignIns(e.target.checked)}
+                        className="accent-sky-400 w-4 h-4"
+                      />
+                      <span className="text-neutral-200">Forward Visitor Sign-Ins</span>
+                    </label>
+                    <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-black/40 border border-white/5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={tgForwardReports}
+                        onChange={(e) => setTgForwardReports(e.target.checked)}
+                        className="accent-sky-400 w-4 h-4"
+                      />
+                      <span className="text-neutral-200">Forward Moderation Reports</span>
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                    <button
+                      type="submit"
+                      disabled={tgBusy}
+                      className="px-4 py-2.5 bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-black font-black text-xs rounded-xl cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{tgBusy ? 'Saving...' : 'Save & Connect Bot'}</span>
+                    </button>
+
+                    {tgStatus?.hasBotToken && tgChatIdInput.trim() && (
+                      <button
+                        type="button"
+                        disabled={tgBusy}
+                        onClick={handleSendTelegramTest}
+                        className="px-3.5 py-2.5 bg-white/10 hover:bg-white/15 disabled:opacity-50 text-white font-bold text-xs rounded-xl border border-white/15 cursor-pointer"
+                      >
+                        Send Test Alert
+                      </button>
+                    )}
+
+                    {tgStatus?.hasBotToken && !tgStatus.envConfigured && (
+                      <button
+                        type="button"
+                        disabled={tgBusy}
+                        onClick={handleClearTelegramToken}
+                        className="px-3.5 py-2.5 bg-red-500/15 hover:bg-red-500/25 disabled:opacity-50 text-red-300 font-bold text-xs rounded-xl border border-red-500/30 cursor-pointer"
+                      >
+                        Clear Token
+                      </button>
+                    )}
+                  </div>
+                </form>
+              </div>
+
               {/* Cloud Firestore Persistent Database Card */}
               <div className="p-6 bg-[#141419] border border-emerald-500/30 rounded-3xl space-y-4 shadow-xl">
                 <div className="flex items-center justify-between gap-3 flex-wrap">

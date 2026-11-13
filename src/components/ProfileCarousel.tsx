@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
 import { Profile } from '../types';
+import { IdVerifiedBadge } from './IdVerifiedBadge';
 
 type CarouselCategory = 'all' | 'gay' | 'trans' | 'massage';
 
@@ -306,6 +307,10 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
 
                 <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/90 via-black/30 to-transparent pointer-events-none" />
 
+                {profile.isIdVerified !== false && (
+                  <IdVerifiedBadge variant="overlay" className="absolute top-2 left-2 z-10" />
+                )}
+
                 <div className="absolute top-2 right-2 z-10 opacity-0 group-hover/card:opacity-100 transition-opacity duration-200 pointer-events-none">
                   <span className="px-1.5 py-0.5 rounded-md bg-[#ffce00] text-black text-[9px] font-black uppercase tracking-tight shadow">
                     View
@@ -313,11 +318,14 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
                 </div>
 
                 <div className="absolute bottom-2 left-2 right-2 z-10 pointer-events-none">
-                  <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-black/80 backdrop-blur-md border border-white/20 shadow-md max-w-full">
+                  <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-black/80 backdrop-blur-md border border-white/20 shadow-md max-w-full">
                     <span className={`w-2 h-2 rounded-full shrink-0 shadow-xs ${dotClass}`} />
                     <span className="text-white font-bold text-xs tracking-tight truncate drop-shadow-sm">
                       {profile.name}
                     </span>
+                    {profile.isIdVerified !== false && (
+                      <IdVerifiedBadge variant="icon" />
+                    )}
                   </div>
                 </div>
               </div>

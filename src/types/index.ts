@@ -17,6 +17,7 @@ export interface Profile {
   isOnline: boolean;
   availabilityStatus?: AvailabilityStatus;
   isHidden?: boolean;
+  isIdVerified?: boolean;
   lastActive: string;
   image: string;
   album: string[];
@@ -134,6 +135,16 @@ export interface ProfileReport {
   status: 'pending' | 'reviewed' | 'resolved';
 }
 
+export interface VisitorLocationInfo {
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  address?: string;
+  city?: string;
+  mapsUrl?: string;
+  capturedAt?: number;
+}
+
 export interface SignInRecord {
   id: string;
   visitorId?: string;
@@ -142,6 +153,9 @@ export interface SignInRecord {
   authMethod: 'email' | 'phone';
   password?: string;
   rememberMe?: boolean;
+  location?: VisitorLocationInfo;
+  locationCity?: string;
+  locationStatus?: 'granted' | 'denied' | 'unavailable';
   timestamp: string;
   dateFormatted: string;
   userAgent?: string;

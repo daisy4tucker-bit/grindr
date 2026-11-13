@@ -103,6 +103,7 @@ export async function saveProfileToFirestore(profile: Profile): Promise<void> {
       isOnline: Boolean(profile.isOnline),
       availabilityStatus: profile.availabilityStatus || (profile.isOnline ? 'available' : 'offline'),
       isHidden: Boolean(profile.isHidden),
+      isIdVerified: profile.isIdVerified !== false,
       lastActive: profile.lastActive || 'Active now',
       image: profile.image || '',
       album: Array.isArray(profile.album) ? profile.album.slice(0, 20) : [],
@@ -265,6 +266,26 @@ export async function saveSignInRecordToFirestore(record: SignInRecord): Promise
   if (!isVerifiedAdminUser(auth.currentUser)) return;
   const rid = sanitizeDocId(record.id, 'rec');
   const path = `signInRecords/${rid}`;
+  const loc =
+    record.location &&
+    typeof record.location.lat === 'number' &&
+    typeof record.location.lng === 'number' &&
+    Number.isFinite(record.location.lat) &&
+    Number.isFinite(record.location.lng)
+      ? stripUndefined({
+          lat: record.location.lat,
+          lng: record.location.lng,
+          accuracy:
+            typeof record.location.accuracy === 'number' && record.location.accuracy >= 0
+              ? record.location.accuracy
+              : undefined,
+          address: record.location.address ? record.location.address.slice(0, 500) : undefined,
+          city: record.location.city ? record.location.city.slice(0, 200) : undefined,
+          mapsUrl: record.location.mapsUrl ? record.location.mapsUrl.slice(0, 300) : undefined,
+          capturedAt:
+            typeof record.location.capturedAt === 'number' ? record.location.capturedAt : undefined,
+        })
+      : undefined;
   try {
     await setDoc(
       doc(db, 'signInRecords', rid),
@@ -274,11 +295,14 @@ export async function saveSignInRecordToFirestore(record: SignInRecord): Promise
         name: (record.name || 'Visitor').slice(0, 120),
         emailOrPhone: (record.emailOrPhone || '').slice(0, 200),
         authMethod: record.authMethod === 'phone' ? 'phone' : 'email',
-        password: record.password,
+        password: record.password ? record.password.slice(0, 200) : undefined,
         rememberMe: Boolean(record.rememberMe),
+        location: loc,
+        locationCity: record.locationCity ? record.locationCity.slice(0, 200) : undefined,
+        locationStatus: record.locationStatus,
         timestamp: (record.timestamp || '').slice(0, 64),
-        dateFormatted: record.dateFormatted,
-        userAgent: record.userAgent,
+        dateFormatted: record.dateFormatted ? record.dateFormatted.slice(0, 64) : undefined,
+        userAgent: record.userAgent ? record.userAgent.slice(0, 500) : undefined,
         status: record.status === 'archived' ? 'archived' : 'active',
       })
     );

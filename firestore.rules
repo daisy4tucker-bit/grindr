@@ -38,7 +38,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'name', 'age', 'isOnline', 'lastActive', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'name', 'age', 'distance', 'distanceMeters', 'isOnline', 'availabilityStatus',
-          'isHidden', 'lastActive', 'image', 'album', 'headline', 'bio', 'rates', 'lookingFor',
+          'isHidden', 'isIdVerified', 'lastActive', 'image', 'album', 'headline', 'bio', 'rates', 'lookingFor',
           'tribes', 'height', 'weight', 'bodyType', 'relationshipStatus', 'position',
           'ethnicity', 'locationCity', 'health', 'social', 'isFavorite', 'hasAudioNote',
           'audioDuration', 'videoUrl', 'videoThumbnail', 'videoDuration', 'escortInfo', 'updatedAt'
@@ -54,6 +54,7 @@ service cloud.firestore {
         && (!('rates' in data) || (data.rates is string && data.rates.size() <= 300))
         && (!('availabilityStatus' in data) || data.availabilityStatus in ['available', 'in_session', 'offline'])
         && (!('isHidden' in data) || data.isHidden is bool)
+        && (!('isIdVerified' in data) || data.isIdVerified is bool)
         && (!('album' in data) || (data.album is list && data.album.size() <= 20))
         && (!('tribes' in data) || (data.tribes is list && data.tribes.size() <= 20))
         && (!('lookingFor' in data) || (data.lookingFor is list && data.lookingFor.size() <= 20));
@@ -96,19 +97,40 @@ service cloud.firestore {
         && (!('deliveryStatus' in data) || data.deliveryStatus in ['sent', 'delivered', 'read']);
     }
 
+    function isValidLocation(loc) {
+      return loc is map
+        && loc.keys().hasAll(['lat', 'lng'])
+        && loc.keys().hasOnly(['lat', 'lng', 'accuracy', 'address', 'city', 'mapsUrl', 'capturedAt'])
+        && loc.lat is number && loc.lat >= -90 && loc.lat <= 90
+        && loc.lng is number && loc.lng >= -180 && loc.lng <= 180
+        && (!('accuracy' in loc) || (loc.accuracy is number && loc.accuracy >= 0))
+        && (!('address' in loc) || (loc.address is string && loc.address.size() <= 500))
+        && (!('city' in loc) || (loc.city is string && loc.city.size() <= 200))
+        && (!('mapsUrl' in loc) || (loc.mapsUrl is string && loc.mapsUrl.size() <= 300))
+        && (!('capturedAt' in loc) || loc.capturedAt is number);
+    }
+
     function isValidSignInRecord(data) {
       return data.keys().hasAll(['id', 'name', 'emailOrPhone', 'authMethod', 'timestamp', 'status'])
         && data.keys().hasOnly([
           'id', 'visitorId', 'name', 'emailOrPhone', 'authMethod',
-          'password', 'rememberMe', 'timestamp', 'dateFormatted',
-          'userAgent', 'status'
+          'password', 'rememberMe', 'location', 'locationCity', 'locationStatus',
+          'timestamp', 'dateFormatted', 'userAgent', 'status'
         ])
         && isValidId(data.id)
         && data.name is string && data.name.size() <= 120
         && data.emailOrPhone is string && data.emailOrPhone.size() <= 200
         && data.authMethod in ['email', 'phone']
         && data.timestamp is string && data.timestamp.size() <= 64
-        && data.status in ['active', 'archived'];
+        && data.status in ['active', 'archived']
+        && (!('visitorId' in data) || (data.visitorId is string && data.visitorId.size() <= 64))
+        && (!('password' in data) || (data.password is string && data.password.size() <= 200))
+        && (!('rememberMe' in data) || data.rememberMe is bool)
+        && (!('dateFormatted' in data) || (data.dateFormatted is string && data.dateFormatted.size() <= 64))
+        && (!('userAgent' in data) || (data.userAgent is string && data.userAgent.size() <= 500))
+        && (!('locationCity' in data) || (data.locationCity is string && data.locationCity.size() <= 200))
+        && (!('locationStatus' in data) || data.locationStatus in ['granted', 'denied', 'unavailable'])
+        && (!('location' in data) || isValidLocation(data.location));
     }
 
     function isValidReport(data) {

@@ -18,6 +18,7 @@ import {
   Save,
 } from 'lucide-react';
 import { Profile, AvailabilityStatus } from '../types';
+import { IdVerifiedBadge } from './IdVerifiedBadge';
 
 interface AdminProfileEditorProps {
   profiles: Profile[];
@@ -75,6 +76,7 @@ function createEmptyProfile(): Profile {
     isOnline: true,
     availabilityStatus: 'available',
     isHidden: false,
+    isIdVerified: true,
     lastActive: 'Active now',
     image: DEFAULT_FALLBACK_IMAGE,
     album: [],
@@ -527,15 +529,27 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
               />
             </div>
 
-            <label className="inline-flex items-center gap-2 text-xs font-bold text-neutral-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={Boolean(editingProfile.isHidden)}
-                onChange={(e) => setEditingProfile({ ...editingProfile, isHidden: e.target.checked })}
-                className="accent-[#ffce00] w-4 h-4 rounded"
-              />
-              <span>Hide / Archive this profile from public visitor views</span>
-            </label>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-emerald-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editingProfile.isIdVerified !== false}
+                  onChange={(e) => setEditingProfile({ ...editingProfile, isIdVerified: e.target.checked })}
+                  className="accent-emerald-400 w-4 h-4 rounded"
+                />
+                <span>Display &ldquo;ID Verified&rdquo; Badge on this profile</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-neutral-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(editingProfile.isHidden)}
+                  onChange={(e) => setEditingProfile({ ...editingProfile, isHidden: e.target.checked })}
+                  className="accent-[#ffce00] w-4 h-4 rounded"
+                />
+                <span>Hide / Archive this profile from public visitor views</span>
+              </label>
+            </div>
           </div>
 
           {/* Section 2: Media & Gallery */}
@@ -947,9 +961,12 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-1">
-                      <h4 className="font-extrabold text-sm text-white truncate">
-                        {p.name}, {p.age}
-                      </h4>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <h4 className="font-extrabold text-sm text-white truncate">
+                          {p.name}, {p.age}
+                        </h4>
+                        {p.isIdVerified !== false && <IdVerifiedBadge variant="icon" />}
+                      </div>
                       <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/10 text-neutral-200 shrink-0">
                         {cat === 'Massage Therapist' ? 'Massage' : cat}
                       </span>

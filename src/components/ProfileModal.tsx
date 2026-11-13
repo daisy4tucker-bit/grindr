@@ -6,6 +6,7 @@ import {
   ChevronLeft, ChevronRight, Images, Video
 } from 'lucide-react';
 import { Profile, TapType } from '../types';
+import { IdVerifiedBadge } from './IdVerifiedBadge';
 
 interface ProfileModalProps {
   profile: Profile | null;
@@ -290,10 +291,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       : 'bg-[#00e676]'
                   }`}
                 />
-                <div className="min-w-0 flex items-baseline gap-1.5 truncate">
+                <div className="min-w-0 flex items-center gap-1.5 truncate">
                   <h2 className="text-base sm:text-lg font-bold text-white tracking-tight truncate">
                     {profile.name}, {profile.age}
                   </h2>
+                  {profile.isIdVerified !== false && <IdVerifiedBadge variant="inline" />}
                   <span className="text-[11px] sm:text-xs text-neutral-400 font-medium truncate">
                     · {profile.availabilityStatus === 'in_session' ? 'In Session' : profile.isOnline ? 'Active now' : profile.lastActive} · {profile.distance}
                   </span>
@@ -439,9 +441,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 {/* Bottom Overlay on Photo */}
                 <div className="absolute bottom-4 left-4 right-4 z-10 flex items-end justify-between pointer-events-none">
                   <div>
-                    <h3 className="text-2xl font-black text-white drop-shadow-md">
-                      {profile.name}, {profile.age}
-                    </h3>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-2xl font-black text-white drop-shadow-md">
+                        {profile.name}, {profile.age}
+                      </h3>
+                      {profile.isIdVerified !== false && (
+                        <IdVerifiedBadge variant="overlay" className="text-[10px] px-2 py-0.5" />
+                      )}
+                    </div>
                     <p className="text-sm text-neutral-200 drop-shadow flex items-center gap-1 mt-0.5">
                       <span className="font-semibold text-[#ffce00]">{profile.distance}</span>
                     </p>
@@ -816,21 +823,30 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
                 {/* Sexual Health & Safety */}
                 <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl space-y-2">
-                  <div className="flex items-center gap-2 text-emerald-400 font-extrabold text-xs">
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Sexual Health & Verification</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-emerald-400 font-extrabold text-xs">
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>Sexual Health &amp; ID Verification</span>
+                    </div>
+                    {profile.isIdVerified !== false && <IdVerifiedBadge variant="inline" />}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs text-neutral-300">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs text-neutral-300">
+                    {profile.isIdVerified !== false && (
+                      <div className="flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>Government ID: <strong className="text-emerald-300">Verified</strong></span>
+                      </div>
+                    )}
                     <div className="flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       <span>On PrEP: <strong>{profile.health.prep ? 'Yes' : 'No'}</strong></span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       <span>Last Tested: <strong>{profile.health.testedDate}</strong></span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       <span>COVID Vaccinated</span>
                     </div>
                   </div>

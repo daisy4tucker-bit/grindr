@@ -3,12 +3,13 @@ import {
   Grid, MessageSquare, Star, User, Sparkles, 
   SlidersHorizontal, Search, ArrowLeft, Volume2, 
   Flame, Check, Bell, Shield, LogOut, ChevronRight, Lock,
-  Video, Image as ImageIcon, Plus, ChevronDown, Heart, Clock
+  Video, Image as ImageIcon, Plus, ChevronDown, Heart, Clock, Home, MapPin
 } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
 import { Profile, ChatMessage, Conversation, FilterState, TapType } from '../types';
 import { ChatView } from './ChatView';
 import { MyProfileData } from './MyProfileModal';
+import { IdVerifiedBadge } from './IdVerifiedBadge';
 import { getConversationRecencyScore } from '../utils/timeUtils';
 
 interface GrindrWebClientProps {
@@ -86,19 +87,24 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
     0
   );
 
-  // Merge all providers into a unified conversation list arranged normally like a chat
+  // Only list providers that this visitor has actively chatted with, sorted by recency
   const allMergedChats = useMemo(() => {
-    return [...profiles].sort((a, b) => {
-      const convA = conversations[a.id];
-      const convB = conversations[b.id];
-      const scoreA = getConversationRecencyScore(convA);
-      const scoreB = getConversationRecencyScore(convB);
-      if (scoreA !== scoreB) return scoreB - scoreA;
-      const unreadA = convA?.unreadCount || 0;
-      const unreadB = convB?.unreadCount || 0;
-      if (unreadA !== unreadB) return unreadB - unreadA;
-      return a.name.localeCompare(b.name);
-    });
+    return profiles
+      .filter((p) => {
+        const conv = conversations[p.id];
+        return Boolean(conv && Array.isArray(conv.messages) && conv.messages.length > 0);
+      })
+      .sort((a, b) => {
+        const convA = conversations[a.id];
+        const convB = conversations[b.id];
+        const scoreA = getConversationRecencyScore(convA);
+        const scoreB = getConversationRecencyScore(convB);
+        if (scoreA !== scoreB) return scoreB - scoreA;
+        const unreadA = convA?.unreadCount || 0;
+        const unreadB = convB?.unreadCount || 0;
+        if (unreadA !== unreadB) return unreadB - unreadA;
+        return a.name.localeCompare(b.name);
+      });
   }, [profiles, conversations]);
 
   // Filter profiles based on current filters and search, ensuring no repeated profile name or image
@@ -247,14 +253,14 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
       <div className="flex-1 flex flex-col h-full overflow-hidden">
         {/* Top App Bar */}
         <header className="px-4 sm:px-6 py-3 bg-[#141416] border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <button
               onClick={onExitToLanding}
-              className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors flex items-center gap-1 text-xs font-semibold"
-              title="Back to Landing page"
+              className="px-3 py-1.5 min-h-[38px] bg-white/10 hover:bg-[#ffce00] hover:text-black text-white border border-white/20 rounded-full transition-colors flex items-center gap-1.5 text-xs font-extrabold cursor-pointer shrink-0"
+              title="Back to Home"
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">Landing</span>
+              <Home className="w-4 h-4 shrink-0" />
+              <span>Home</span>
             </button>
 
             {/* Live Radar status */}
@@ -313,8 +319,12 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                 <div className="flex items-center justify-between mb-4 px-1 text-xs">
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-[#00e676]" />
-                    <span className="text-neutral-300 font-bold">
-                      {visibleProfiles.length} guys nearby
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-white font-extrabold">
+                      <MapPin className="w-3.5 h-3.5 text-[#ffce00] shrink-0" />
+                      <span>Nearby</span>
+                      <span className="text-[11px] font-bold text-[#ffce00] tabular-nums">
+                        {visibleProfiles.length}
+                      </span>
                     </span>
                   </div>
 
@@ -402,12 +412,17 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                       {p.distance}
                                     </div>
 
+                                    {p.isIdVerified !== false && (
+                                      <IdVerifiedBadge variant="overlay" className="absolute top-2 right-2 z-10" />
+                                    )}
+
                                     <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 pointer-events-none">
                                       <div className="flex items-center gap-1.5">
                                         <span className={`w-2 h-2 rounded-full shrink-0 ${p.availabilityStatus === 'in_session' ? 'bg-amber-400' : p.availabilityStatus === 'offline' || !p.isOnline ? 'bg-neutral-500' : 'bg-[#00e676]'}`} />
                                         <span className="text-white font-extrabold text-xs sm:text-sm truncate drop-shadow-sm">
                                           {p.name}, {p.age}
                                         </span>
+                                        {p.isIdVerified !== false && <IdVerifiedBadge variant="icon" />}
                                       </div>
                                       {p.headline && (
                                         <p className="text-[10px] text-neutral-300 truncate mt-0.5 font-medium opacity-90">
@@ -486,12 +501,17 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                       {p.distance}
                                     </div>
 
+                                    {p.isIdVerified !== false && (
+                                      <IdVerifiedBadge variant="overlay" className="absolute top-2 right-2 z-10" />
+                                    )}
+
                                     <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 pointer-events-none">
                                       <div className="flex items-center gap-1.5">
                                         <span className={`w-2 h-2 rounded-full shrink-0 ${p.availabilityStatus === 'in_session' ? 'bg-amber-400' : p.availabilityStatus === 'offline' || !p.isOnline ? 'bg-neutral-500' : 'bg-[#00e676]'}`} />
                                         <span className="text-white font-extrabold text-xs sm:text-sm truncate drop-shadow-sm">
                                           {p.name}, {p.age}
                                         </span>
+                                        {p.isIdVerified !== false && <IdVerifiedBadge variant="icon" />}
                                       </div>
                                       {p.headline && (
                                         <p className="text-[10px] text-neutral-300 truncate mt-0.5 font-medium opacity-90">
@@ -570,12 +590,17 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                       {p.distance}
                                     </div>
 
+                                    {p.isIdVerified !== false && (
+                                      <IdVerifiedBadge variant="overlay" className="absolute top-2 right-2 z-10" />
+                                    )}
+
                                     <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 pointer-events-none">
                                       <div className="flex items-center gap-1.5">
                                         <span className={`w-2 h-2 rounded-full shrink-0 ${p.availabilityStatus === 'in_session' ? 'bg-amber-400' : p.availabilityStatus === 'offline' || !p.isOnline ? 'bg-neutral-500' : 'bg-[#00e676]'}`} />
                                         <span className="text-white font-extrabold text-xs sm:text-sm truncate drop-shadow-sm">
                                           {p.name}, {p.age}
                                         </span>
+                                        {p.isIdVerified !== false && <IdVerifiedBadge variant="icon" />}
                                       </div>
                                       {p.headline && (
                                         <p className="text-[10px] text-neutral-300 truncate mt-0.5 font-medium opacity-90">
@@ -634,7 +659,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                       <h2 className="text-sm font-black text-white flex items-center gap-1.5">
                         <span>Private Chat</span>
                         <span className="px-1.5 py-0.2 bg-[#ffce00] text-black text-[9px] font-black rounded-full">
-                          {Object.keys(conversations).length}
+                          {allMergedChats.length}
                         </span>
                       </h2>
                       <span className="text-[10px] text-neutral-400">Expiring media · Video · Taps</span>
@@ -689,42 +714,64 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   </div>
                 )}
 
-                {/* Quick Online Guys Bar */}
-                <div className="px-3 py-2 border-b border-white/5 bg-black/20 shrink-0">
-                  <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-1.5">
-                    Online for Private Chat
-                  </span>
-                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                    {visibleProfiles.slice(0, 8).map((p) => (
-                      <button
-                        key={p.id}
-                        onClick={() => onOpenChat(p)}
-                        className="flex flex-col items-center shrink-0 group cursor-pointer"
-                        title={`Chat with ${p.name}`}
-                      >
-                        <div className="relative">
-                          <img
-                            src={p.image}
-                            alt={p.name}
-                            className={`w-10 h-10 rounded-full object-cover border-2 transition-transform group-hover:scale-105 ${
-                              activeChatProfile?.id === p.id
-                                ? 'border-[#ffce00]'
-                                : 'border-transparent group-hover:border-white/40'
-                            }`}
-                          />
-                          <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#00e676] border border-black" />
-                        </div>
-                        <span className="text-[9px] font-medium text-neutral-300 truncate max-w-10 mt-0.5">
-                          {p.name}
-                        </span>
-                      </button>
-                    ))}
+                {/* Quick Online Chatted Providers Bar */}
+                {allMergedChats.some((p) => p.isOnline) && (
+                  <div className="px-3 py-2 border-b border-white/5 bg-black/20 shrink-0">
+                    <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-1.5">
+                      Online in Your Chats
+                    </span>
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      {allMergedChats
+                        .filter((p) => p.isOnline)
+                        .map((p) => (
+                          <button
+                            key={p.id}
+                            onClick={() => onOpenChat(p)}
+                            className="flex flex-col items-center shrink-0 group cursor-pointer"
+                            title={`Chat with ${p.name}`}
+                          >
+                            <div className="relative">
+                              <img
+                                src={p.image}
+                                alt={p.name}
+                                className={`w-10 h-10 rounded-full object-cover border-2 transition-transform group-hover:scale-105 ${
+                                  activeChatProfile?.id === p.id
+                                    ? 'border-[#ffce00]'
+                                    : 'border-transparent group-hover:border-white/40'
+                                }`}
+                              />
+                              <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-[#00e676] border border-black" />
+                            </div>
+                            <span className="text-[9px] font-medium text-neutral-300 truncate max-w-10 mt-0.5">
+                              {p.name}
+                            </span>
+                          </button>
+                        ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
-                {/* Conversations List - All providers merged into same column */}
+                {/* Conversations List - Only providers chatted by this visitor */}
                 <div className="flex-1 overflow-y-auto p-2 space-y-1">
-                  {allMergedChats.map((prof) => {
+                  {allMergedChats.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-center px-6 py-12">
+                      <div className="w-12 h-12 rounded-2xl bg-[#ffce00]/10 border border-[#ffce00]/25 flex items-center justify-center text-[#ffce00] mb-3">
+                        <MessageSquare className="w-6 h-6" />
+                      </div>
+                      <h4 className="text-sm font-extrabold text-white">No Active Chats Yet</h4>
+                      <p className="text-xs text-neutral-400 mt-1 max-w-xs leading-relaxed">
+                        Only providers you message will appear in your Private Chat session.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('grid')}
+                        className="mt-4 px-4 py-2 bg-[#ffce00] hover:bg-[#ebd200] text-black text-xs font-black rounded-xl shadow cursor-pointer transition-transform active:scale-95"
+                      >
+                        Browse Nearby Profiles
+                      </button>
+                    </div>
+                  ) : (
+                    allMergedChats.map((prof) => {
                     const conv = conversations[prof.id];
                     const isSelected = activeChatProfile?.id === prof.id;
                     const lastMsg = conv?.lastMessage;
@@ -760,9 +807,12 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                         </div>
 
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between mb-0.5">
-                            <h4 className="font-bold text-sm text-white truncate">{prof.name}</h4>
-                            <span className={`text-[10px] ${hasUnread ? 'text-[#ffce00] font-bold' : 'text-neutral-400'}`}>
+                          <div className="flex items-center justify-between mb-0.5 gap-1.5">
+                            <div className="flex items-center gap-1 min-w-0">
+                              <h4 className="font-bold text-sm text-white truncate">{prof.name}</h4>
+                              {prof.isIdVerified !== false && <IdVerifiedBadge variant="icon" />}
+                            </div>
+                            <span className={`text-[10px] shrink-0 ${hasUnread ? 'text-[#ffce00] font-bold' : 'text-neutral-400'}`}>
                               {hasMessages && lastMsg?.timestamp ? lastMsg.timestamp : prof.distance}
                             </span>
                           </div>
@@ -806,7 +856,8 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                         )}
                       </div>
                     );
-                  })}
+                  })
+                  )}
                 </div>
               </div>
 
@@ -834,20 +885,17 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     </div>
                     <h3 className="text-lg font-black text-white">Private Chat Room</h3>
                     <p className="text-xs text-neutral-400 max-w-sm mt-1 mb-6">
-                      Select a conversation on the left or tap below to start exchanging private photos, videos, view-once media, and taps.
+                      {allMergedChats.length > 0
+                        ? 'Select a conversation on the left to continue exchanging private photos, videos, view-once media, and taps.'
+                        : 'You have no active conversations yet. Browse nearby profiles or tap New Chat to message a provider.'}
                     </p>
-                    <div className="flex items-center gap-3">
-                      {visibleProfiles.slice(0, 3).map((p) => (
-                        <button
-                          key={p.id}
-                          onClick={() => onOpenChat(p)}
-                          className="px-4 py-2 bg-white/10 hover:bg-[#ffce00] hover:text-black rounded-xl text-xs font-bold text-white transition-all flex items-center gap-2 cursor-pointer"
-                        >
-                          <img src={p.image} alt={p.name} className="w-5 h-5 rounded-full object-cover" />
-                          <span>Chat with {p.name}</span>
-                        </button>
-                      ))}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('grid')}
+                      className="px-5 py-2.5 bg-[#ffce00] hover:bg-[#ebd200] text-black rounded-xl text-xs font-black transition-all cursor-pointer shadow-lg shadow-[#ffce00]/20"
+                    >
+                      Explore Nearby Profiles
+                    </button>
                   </div>
                 )}
               </div>
