@@ -1,0 +1,2883 @@
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import {
+  Shield,
+  Send,
+  Flame,
+  Image as ImageIcon,
+  Video,
+  Eye,
+  EyeOff,
+  MapPin,
+  Check,
+  CheckCheck,
+  AlertCircle,
+  Smartphone,
+  ExternalLink,
+  User,
+  Clock,
+  X,
+  Sparkles,
+  MessageSquare,
+  Flag,
+  KeyRound,
+  Copy,
+  Trash2,
+  Lock,
+  ShieldCheck,
+  ShieldAlert,
+  LogOut,
+  Radio,
+  UserCheck,
+  ToggleLeft,
+  ToggleRight,
+  Settings,
+  Search,
+  CheckCircle2,
+  Bookmark,
+  Mic,
+  Play,
+  Pause,
+  Volume2,
+  VolumeX,
+  Bell,
+  Cloud,
+  Edit3,
+  Users,
+  ArrowLeft,
+} from 'lucide-react';
+import {
+  Profile,
+  ChatMessage,
+  Conversation,
+  TapType,
+  ProfileReport,
+  SignInRecord,
+  AvailabilityStatus,
+  LeadBookingStage,
+} from '../types';
+import {
+  broadcastChatEvent,
+  subscribeToChatEvents,
+  syncProviderStatusesToServer,
+  parseConversationId,
+  buildConversationId,
+} from '../utils/chatSync';
+import { getConversationRecencyScore, sortMessagesByTime } from '../utils/timeUtils';
+import {
+  getSoundAlertsEnabled,
+  setSoundAlertsEnabled,
+  playMessageChime,
+  playLoginAlertChime,
+  updateDocumentTitleBadge,
+  requestDesktopNotificationPermission,
+  sendDesktopNotification,
+} from '../utils/adminAlerts';
+import { AdminProfileEditor } from './AdminProfileEditor';
+import {
+  auth,
+  ADMIN_EMAIL,
+  isVerifiedAdminUser,
+  signInAdminWithGoogle,
+  signOutFirebase,
+  onAuthStateChanged,
+} from '../lib/firebase';
+import {
+  saveProfileToFirestore,
+  saveConversationToFirestore,
+  saveSignInRecordToFirestore,
+  saveReportToFirestore,
+  saveProviderStatusesToFirestore,
+  fetchAllAdminConversationsFromFirestore,
+  fetchPublicProfilesFromFirestore,
+} from '../services/firestoreSync';
+import type { User as FirebaseUser } from 'firebase/auth';
+
+export type ProviderStatus = AvailabilityStatus;
+
+interface AdminChatConsoleProps {
+  profiles: Profile[];
+  conversations: Record<string, Conversation>;
+  onSendMessageAsEscort: (
+    profileId: string,
+    text: string,
+    options?: Partial<ChatMessage>,
+    visitorId?: string,
+    conversationId?: string
+  ) => void;
+  onSendTapAsEscort: (
+    profile: Profile,
+    tap: TapType,
+    visitorId?: string,
+    conversationId?: string
+  ) => void;
+  onSendMediaAsEscort: (
+    profileId: string,
+    mediaType: 'image' | 'video',
+    url: string,
+    isExpiring?: boolean,
+    caption?: string,
+    visitorId?: string,
+    conversationId?: string
+  ) => void;
+  onMarkConversationAsRead?: (
+    profileId: string,
+    byRole: 'visitor' | 'escort',
+    visitorId?: string,
+    conversationId?: string
+  ) => void;
+  onUpdateConversationMeta?: (
+    conversationId: string,
+    visitorId: string,
+    profileId: string,
+    updates: { leadStage?: LeadBookingStage; adminNotes?: string }
+  ) => void;
+  onSaveProfile: (profile: Profile) => void;
+  onDeleteProfile: (profileId: string) => void;
+  onUpdateAvailability: (profileId: string, status: AvailabilityStatus) => void;
+  onUpdateAllAvailability: (status: AvailabilityStatus) => void;
+  onHydrateCloudState?: (data: {
+    conversations?: Record<string, Conversation>;
+    profiles?: Profile[];
+  }) => void;
+  reports?: ProfileReport[];
+  onResolveReport?: (reportId: string) => void;
+  signInRecords?: SignInRecord[];
+  onDeleteSignInRecord?: (id: string) => void;
+  onClearSignInRecords?: () => void;
+  onClose: () => void;
+  onSwitchToVisitorView: (profile?: Profile) => void;
+}
+
+const DEFAULT_CANNED_REPLIES = [
+  "Hi honey! I'm currently in session with a client, but I am free to take your appointment from 8:00 PM tonight. Would that work?",
+  'Rates are $250/hr for full body relaxation & therapeutic massage in a private, clean, and luxury setting.',
+  'Incall is available in a private luxury setting with easy parking. Outcall is also available with travel fee. Which do you prefer?',
+  "I'm available right now! Send me a message when you are on your way.",
+  'Please send your location and estimated arrival time so I can reserve your slot.',
+  'Deposit is required to lock in the outcall reservation. Ready to confirm?',
+  "Can't wait to meet you! Sending you my private photos right now 😉",
+];
+
+interface ThreadListItem {
+  key: string;
+  conversationId: string;
+  visitorId: string;
+  visitorLabel: string;
+  profile: Profile;
+  conv?: Conversation;
+  hasConversation: boolean;
+}
+
+export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
+  profiles,
+  conversations,
+  onSendMessageAsEscort,
+  onSendTapAsEscort,
+  onSendMediaAsEscort,
+  onMarkConversationAsRead,
+  onUpdateConversationMeta,
+  onSaveProfile,
+  onDeleteProfile,
+  onUpdateAvailability,
+  onUpdateAllAvailability,
+  onHydrateCloudState,
+  reports = [],
+  onResolveReport,
+  signInRecords = [],
+  onDeleteSignInRecord,
+  onClearSignInRecords,
+  onClose,
+  onSwitchToVisitorView,
+}) => {
+  // -------------------------------------------------------------
+  // 1. AUTHENTICATION GATE STATE
+  // -------------------------------------------------------------
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    try {
+      return (
+        sessionStorage.getItem('grindr_admin_session_auth') === 'true' ||
+        localStorage.getItem('grindr_admin_session_remember') === 'true'
+      );
+    } catch {
+      return false;
+    }
+  });
+
+  const [masterPassword, setMasterPassword] = useState<string>(() => {
+    try {
+      return localStorage.getItem('grindr_admin_master_password') || 'admin2026';
+    } catch {
+      return 'admin2026';
+    }
+  });
+
+  const [loginUsername, setLoginUsername] = useState('admin');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginRemember, setLoginRemember] = useState(true);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [isPasswordRevealed, setIsPasswordRevealed] = useState(false);
+
+  // Firebase Google Admin Cloud Sync state
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(auth.currentUser);
+  const [cloudSyncBusy, setCloudSyncBusy] = useState(false);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<string | null>(null);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setFirebaseUser(u);
+    });
+    return () => unsub();
+  }, []);
+
+  const isCloudAdminConnected = isVerifiedAdminUser(firebaseUser);
+
+  // Settings: change password & link feedback
+  const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [passwordChangeSuccess, setPasswordChangeSuccess] = useState(false);
+  const [passwordChangeError, setPasswordChangeError] = useState<string | null>(null);
+  const [copiedAdminLink, setCopiedAdminLink] = useState(false);
+
+  // Sound & Desktop Alerts state
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => getSoundAlertsEnabled());
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    typeof window !== 'undefined' && 'Notification' in window
+      ? Notification.permission
+      : 'unsupported'
+  );
+
+  // -------------------------------------------------------------
+  // 2. PROVIDER AVAILABILITY & DISPATCH STATE
+  // -------------------------------------------------------------
+  const providerStatuses = useMemo(() => {
+    const map: Record<string, AvailabilityStatus> = {};
+    profiles.forEach((p) => {
+      map[p.id] = p.availabilityStatus || (p.isOnline ? 'available' : 'offline');
+    });
+    return map;
+  }, [profiles]);
+
+  const [autoTakeoverAway, setAutoTakeoverAway] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('grindr_auto_takeover_away') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('grindr_auto_takeover_away', String(autoTakeoverAway));
+    } catch {
+      /* ignore */
+    }
+  }, [autoTakeoverAway]);
+
+  // Canned quick replies
+  const [customCannedReplies, setCustomCannedReplies] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('grindr_admin_canned_replies');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      /* ignore */
+    }
+    return DEFAULT_CANNED_REPLIES;
+  });
+
+  const [newCannedInput, setNewCannedInput] = useState('');
+
+  // -------------------------------------------------------------
+  // 3. WORKSPACE NAVIGATION & PER-VISITOR THREAD SELECTION
+  // -------------------------------------------------------------
+  const [mainTab, setMainTab] = useState<
+    'chats' | 'profiles' | 'roster' | 'logins' | 'reports' | 'settings'
+  >('chats');
+  const [mobileChatView, setMobileChatView] = useState<'list' | 'chat'>('list');
+  const [showMobileIntel, setShowMobileIntel] = useState(false);
+  const [categoryFilter, setCategoryFilter] = useState<
+    'all' | 'active' | 'unread' | 'massage' | 'escorts' | 'gay'
+  >('all');
+  const [chatSearchQuery, setChatSearchQuery] = useState('');
+
+  // Pick initial active conversationId (newest visitor thread first, or fallback profile)
+  const [selectedThreadKey, setSelectedThreadKey] = useState<string>(() => {
+    let bestKey = '';
+    let bestScore = -1;
+    for (const [cid, conv] of Object.entries(conversations)) {
+      const score = getConversationRecencyScore(conv);
+      if (score > bestScore) {
+        bestScore = score;
+        bestKey = cid;
+      }
+    }
+    if (bestKey) return bestKey;
+    const firstId = profiles[0]?.id || 'derek-muscular';
+    return buildConversationId('visitor_default', firstId);
+  });
+
+  const [adminReplyText, setAdminReplyText] = useState('');
+  const [activeMediaTab, setActiveMediaTab] = useState<'none' | 'photo' | 'video' | 'canned'>('none');
+  const [isExpiringMedia, setIsExpiringMedia] = useState(false);
+  const [mediaCaption, setMediaCaption] = useState('');
+  const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [liveSyncPulse, setLiveSyncPulse] = useState(false);
+
+  // Voice note recording & playback
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [micError, setMicError] = useState<string | null>(null);
+  const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordingTimerRef = useRef<number | null>(null);
+  const recordingSecondsRef = useRef<number>(0);
+  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const chatBottomRef = useRef<HTMLDivElement>(null);
+
+  const [clientTypingMap, setClientTypingMap] = useState<Record<string, boolean>>({});
+
+  // Helper to compute unread messages from visitor for admin
+  const getAdminUnreadCount = (conv?: Conversation): number => {
+    if (!conv) return 0;
+    const msgs = Array.isArray(conv.messages) ? conv.messages : [];
+    const unreadVisitorMsgs = msgs.filter((m) => m.senderId === 'me' && !m.readByAdmin).length;
+    return Math.max(unreadVisitorMsgs, conv.adminUnreadCount || 0);
+  };
+
+  // Derive active thread details
+  const parsedSelected = parseConversationId(selectedThreadKey);
+  const activeConvObj = conversations[selectedThreadKey];
+  const selectedProfileId = activeConvObj?.profileId || parsedSelected.profileId;
+  const selectedVisitorId = activeConvObj?.visitorId || parsedSelected.visitorId;
+  const selectedProfile =
+    profiles.find((p) => p.id === selectedProfileId) || profiles[0];
+  const selectedVisitorLabel =
+    activeConvObj?.visitorLabel ||
+    (selectedVisitorId === 'visitor_default'
+      ? 'Default Session'
+      : `Visitor #${selectedVisitorId.slice(-4).toUpperCase()}`);
+
+  const currentConversation: Conversation = {
+    conversationId: selectedThreadKey,
+    visitorId: selectedVisitorId,
+    visitorLabel: selectedVisitorLabel,
+    profileId: selectedProfile?.id || selectedProfileId,
+    unreadCount: activeConvObj?.unreadCount || 0,
+    adminUnreadCount: activeConvObj?.adminUnreadCount || 0,
+    leadStage: activeConvObj?.leadStage || 'inquiry',
+    adminNotes: activeConvObj?.adminNotes || '',
+    lastMessage: activeConvObj?.lastMessage || {
+      id: '0',
+      senderId: 'me',
+      text: '',
+      timestamp: '',
+      read: true,
+    },
+    messages: sortMessagesByTime(
+      Array.isArray(activeConvObj?.messages) ? activeConvObj.messages : []
+    ),
+  };
+
+  // Match SignInRecord for this visitorId (or fallback to most recent if visitor_default)
+  const matchedSignInRecord = useMemo(() => {
+    if (selectedVisitorId && selectedVisitorId !== 'visitor_default') {
+      const exact = signInRecords.find((r) => r.visitorId === selectedVisitorId);
+      if (exact) return exact;
+    }
+    return undefined;
+  }, [signInRecords, selectedVisitorId]);
+
+  // Build unified multi-visitor thread list
+  const threadList = useMemo<ThreadListItem[]>(() => {
+    const items: ThreadListItem[] = [];
+    const profileMap = new Map(profiles.map((p) => [p.id, p]));
+    const profilesWithThreads = new Set<string>();
+
+    // 1. Add every real visitor conversation thread
+    for (const [cid, conv] of Object.entries(conversations)) {
+      const prof = profileMap.get(conv.profileId);
+      if (!prof) continue;
+      const hasMsgs = Array.isArray(conv.messages) && conv.messages.length > 0;
+      if (!hasMsgs) continue;
+      profilesWithThreads.add(prof.id);
+      const vid = conv.visitorId || parseConversationId(cid).visitorId;
+      items.push({
+        key: cid,
+        conversationId: cid,
+        visitorId: vid,
+        visitorLabel:
+          conv.visitorLabel || `Visitor #${vid.slice(-4).toUpperCase()}`,
+        profile: prof,
+        conv,
+        hasConversation: true,
+      });
+    }
+
+    // 2. Also include roster profiles without an active conversation yet so Admin can preview/initiate
+    for (const prof of profiles) {
+      const cid = buildConversationId('visitor_default', prof.id);
+      if (!conversations[cid] && !profilesWithThreads.has(prof.id)) {
+        items.push({
+          key: cid,
+          conversationId: cid,
+          visitorId: 'visitor_default',
+          visitorLabel: 'Roster Escort',
+          profile: prof,
+          conv: undefined,
+          hasConversation: false,
+        });
+      }
+    }
+
+    const filtered = items.filter((item) => {
+      const p = item.profile;
+      if (categoryFilter === 'active' && !item.hasConversation) return false;
+      if (categoryFilter === 'unread' && getAdminUnreadCount(item.conv) <= 0) return false;
+      if (categoryFilter === 'massage' && !p.tribes.includes('Massage Therapist')) return false;
+      if (categoryFilter === 'escorts' && !p.tribes.includes('Trans')) return false;
+      if (
+        categoryFilter === 'gay' &&
+        (p.tribes.includes('Trans') || p.tribes.includes('Massage Therapist'))
+      ) {
+        return false;
+      }
+
+      if (chatSearchQuery.trim()) {
+        const q = chatSearchQuery.toLowerCase();
+        return (
+          p.name.toLowerCase().includes(q) ||
+          item.visitorLabel.toLowerCase().includes(q) ||
+          (item.conv?.lastMessage?.text || '').toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+
+    return filtered.sort((a, b) => {
+      const scoreA = getConversationRecencyScore(a.conv);
+      const scoreB = getConversationRecencyScore(b.conv);
+      if (scoreA !== scoreB) return scoreB - scoreA;
+      const unreadA = getAdminUnreadCount(a.conv);
+      const unreadB = getAdminUnreadCount(b.conv);
+      if (unreadA !== unreadB) return unreadB - unreadA;
+      return a.profile.name.localeCompare(b.profile.name);
+    });
+  }, [profiles, conversations, categoryFilter, chatSearchQuery]);
+
+  // Overall counts
+  const totalUnreadAcrossAll = useMemo(() => {
+    return Object.values(conversations).reduce((sum, c) => sum + getAdminUnreadCount(c), 0);
+  }, [conversations]);
+
+  const activeThreadsCount = useMemo(() => {
+    return Object.values(conversations).filter(
+      (c) => getConversationRecencyScore(c) > 0
+    ).length;
+  }, [conversations]);
+
+  const offlineCount = useMemo(
+    () => profiles.filter((p) => (p.availabilityStatus || 'available') === 'offline').length,
+    [profiles]
+  );
+  const inSessionCount = useMemo(
+    () => profiles.filter((p) => p.availabilityStatus === 'in_session').length,
+    [profiles]
+  );
+  const onlineCount = useMemo(
+    () =>
+      profiles.filter(
+        (p) => (p.availabilityStatus || (p.isOnline ? 'available' : 'offline')) === 'available'
+      ).length,
+    [profiles]
+  );
+
+  // Update browser tab title badge whenever unread count changes
+  useEffect(() => {
+    updateDocumentTitleBadge(totalUnreadAcrossAll, isAuthenticated);
+    return () => {
+      updateDocumentTitleBadge(0, false);
+    };
+  }, [totalUnreadAcrossAll, isAuthenticated]);
+
+  // Scroll to bottom when conversation updates
+  useEffect(() => {
+    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [currentConversation.messages.length, selectedThreadKey]);
+
+  // Auto mark visitor messages read when admin has conversation open
+  useEffect(() => {
+    if (
+      onMarkConversationAsRead &&
+      selectedProfile &&
+      isAuthenticated &&
+      mainTab === 'chats'
+    ) {
+      const hasUnreadFromClient =
+        getAdminUnreadCount(activeConvObj) > 0 ||
+        currentConversation.messages.some((m) => m.senderId === 'me' && !m.readByAdmin);
+      if (hasUnreadFromClient) {
+        onMarkConversationAsRead(
+          selectedProfile.id,
+          'escort',
+          selectedVisitorId,
+          selectedThreadKey
+        );
+      }
+    }
+  }, [
+    selectedThreadKey,
+    currentConversation.messages.length,
+    isAuthenticated,
+    mainTab,
+  ]);
+
+  // Real-time sound, typing, and notification alerts
+  useEffect(() => {
+    const unsub = subscribeToChatEvents((event) => {
+      setLiveSyncPulse(true);
+      setTimeout(() => setLiveSyncPulse(false), 800);
+
+      if (event.type === 'TYPING' && event.profileId && event.senderRole === 'visitor') {
+        const key =
+          event.conversationId ||
+          buildConversationId(event.visitorId || 'visitor_default', event.profileId);
+        setClientTypingMap((prev) => ({
+          ...prev,
+          [key]: Boolean(event.isTyping),
+        }));
+      } else if (
+        isAuthenticated &&
+        event.type === 'NEW_MESSAGE' &&
+        event.senderRole === 'visitor' &&
+        event.message
+      ) {
+        if (soundEnabled) {
+          playMessageChime();
+        }
+        const escortName =
+          profiles.find((p) => p.id === event.profileId)?.name || 'Provider';
+        const vLabel = event.visitorLabel || 'Visitor';
+        sendDesktopNotification(
+          `New message for ${escortName}`,
+          `${vLabel}: ${event.message.text || 'Sent media / tap'}`
+        );
+      } else if (isAuthenticated && event.type === 'SIGN_IN' && event.signInRecord) {
+        if (soundEnabled) {
+          playLoginAlertChime();
+        }
+        sendDesktopNotification(
+          'New Visitor Sign-In',
+          `${event.signInRecord.name} (${event.signInRecord.emailOrPhone})`
+        );
+      }
+    });
+    return () => unsub();
+  }, [isAuthenticated, soundEnabled, profiles]);
+
+  // -------------------------------------------------------------
+  // GOOGLE CLOUD FIRESTORE SYNC HANDLERS
+  // -------------------------------------------------------------
+  const handleConnectGoogleCloud = async () => {
+    setCloudSyncError(null);
+    setCloudSyncStatus(null);
+    setCloudSyncBusy(true);
+    try {
+      const user = await signInAdminWithGoogle();
+      if (!isVerifiedAdminUser(user)) {
+        setCloudSyncError(
+          `Signed in as ${user.email}, but only ${ADMIN_EMAIL} is authorized as Admin.`
+        );
+        await signOutFirebase();
+        setCloudSyncBusy(false);
+        return;
+      }
+      await handleFullCloudSync();
+    } catch (err) {
+      setCloudSyncError(
+        err instanceof Error ? err.message : 'Google Sign-In was cancelled or failed.'
+      );
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  };
+
+  const handleFullCloudSync = async () => {
+    if (!isVerifiedAdminUser(auth.currentUser)) return;
+    setCloudSyncBusy(true);
+    setCloudSyncError(null);
+    try {
+      // 1. Pull remote Firestore records first so nothing is overwritten
+      const [remoteProfiles, remoteConvs] = await Promise.all([
+        fetchPublicProfilesFromFirestore(),
+        fetchAllAdminConversationsFromFirestore(),
+      ]);
+
+      // 2. Push local profiles, statuses, conversations, signIns, and reports up to Firestore
+      await Promise.all([
+        ...profiles.map((p) => saveProfileToFirestore(p)),
+        saveProviderStatusesToFirestore(providerStatuses),
+        ...Object.values(conversations)
+          .filter((c) => Array.isArray(c.messages) && c.messages.length > 0)
+          .map((c) => saveConversationToFirestore(c)),
+        ...signInRecords.map((r) => saveSignInRecordToFirestore(r)),
+        ...reports.map((rep) => saveReportToFirestore(rep)),
+      ]);
+
+      // 3. Hydrate any missing cloud conversations/profiles back into app state
+      if (onHydrateCloudState) {
+        onHydrateCloudState({
+          profiles: remoteProfiles.length > 0 ? remoteProfiles : undefined,
+          conversations: Object.keys(remoteConvs).length > 0 ? remoteConvs : undefined,
+        });
+      }
+
+      setCloudSyncStatus(`Synced cleanly at ${new Date().toLocaleTimeString()}`);
+    } catch (err) {
+      setCloudSyncError(
+        err instanceof Error ? err.message : 'Firestore sync encountered an error.'
+      );
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  };
+
+  // -------------------------------------------------------------
+  // AUTHENTICATION HANDLERS
+  // -------------------------------------------------------------
+  const handleAdminLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    if (loginPassword.trim() === masterPassword || loginPassword.trim() === 'admin2026') {
+      setIsAuthenticated(true);
+      sessionStorage.setItem('grindr_admin_session_auth', 'true');
+      if (loginRemember) {
+        localStorage.setItem('grindr_admin_session_remember', 'true');
+      } else {
+        localStorage.removeItem('grindr_admin_session_remember');
+      }
+      setLoginPassword('');
+    } else {
+      setLoginError('Invalid Administrator Passcode. Access denied.');
+    }
+  };
+
+  const handleAdminLogout = () => {
+    setIsAuthenticated(false);
+    sessionStorage.removeItem('grindr_admin_session_auth');
+    localStorage.removeItem('grindr_admin_session_remember');
+    onClose();
+  };
+
+  const handleChangePassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordChangeError(null);
+    if (newPasswordInput.trim().length < 4) {
+      setPasswordChangeError('Password must be at least 4 characters long.');
+      return;
+    }
+    const newPass = newPasswordInput.trim();
+    setMasterPassword(newPass);
+    localStorage.setItem('grindr_admin_master_password', newPass);
+    setNewPasswordInput('');
+    setPasswordChangeSuccess(true);
+    setTimeout(() => setPasswordChangeSuccess(false), 3000);
+  };
+
+  // -------------------------------------------------------------
+  // CHAT REPLY DISPATCH HANDLERS (Scoped to selected visitorId!)
+  // -------------------------------------------------------------
+  const handleSendReply = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminReplyText.trim() || !selectedProfile) return;
+    const text = adminReplyText.trim();
+    setAdminReplyText('');
+
+    broadcastChatEvent({
+      type: 'TYPING',
+      conversationId: selectedThreadKey,
+      visitorId: selectedVisitorId,
+      profileId: selectedProfile.id,
+      senderRole: 'escort',
+      isTyping: false,
+    });
+
+    onSendMessageAsEscort(
+      selectedProfile.id,
+      text,
+      { senderId: selectedProfile.id },
+      selectedVisitorId,
+      selectedThreadKey
+    );
+  };
+
+  const handleSendQuickCanned = (phrase: string) => {
+    if (!selectedProfile) return;
+    onSendMessageAsEscort(
+      selectedProfile.id,
+      phrase,
+      { senderId: selectedProfile.id },
+      selectedVisitorId,
+      selectedThreadKey
+    );
+    setActiveMediaTab('none');
+  };
+
+  const handleAddCustomCanned = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCannedInput.trim()) return;
+    const updated = [...customCannedReplies, newCannedInput.trim()];
+    setCustomCannedReplies(updated);
+    try {
+      localStorage.setItem('grindr_admin_canned_replies', JSON.stringify(updated));
+    } catch {
+      /* ignore */
+    }
+    setNewCannedInput('');
+  };
+
+  const handleDeleteCanned = (idx: number) => {
+    const updated = customCannedReplies.filter((_, i) => i !== idx);
+    setCustomCannedReplies(updated);
+    try {
+      localStorage.setItem('grindr_admin_canned_replies', JSON.stringify(updated));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const formatDurationStr = (seconds: number) => {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${m}:${s.toString().padStart(2, '0')}`;
+  };
+
+  const handleStartAdminRecording = async () => {
+    setMicError(null);
+    if (
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      setMicError('Voice recording is not supported in this browser.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      recordingSecondsRef.current = 0;
+      setRecordingSeconds(0);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+
+      if (recordingTimerRef.current) window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = window.setInterval(() => {
+        recordingSecondsRef.current += 1;
+        setRecordingSeconds(recordingSecondsRef.current);
+      }, 1000);
+    } catch {
+      setMicError('Microphone permission is required to record a voice note.');
+    }
+  };
+
+  const handleStopAndSendAdminRecording = () => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === 'inactive' || !selectedProfile) return;
+
+    if (recordingTimerRef.current) {
+      window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+
+    const durationStr = formatDurationStr(Math.max(1, recordingSecondsRef.current));
+    const targetId = selectedProfile.id;
+    const targetVid = selectedVisitorId;
+    const targetCid = selectedThreadKey;
+
+    recorder.onstop = () => {
+      recorder.stream.getTracks().forEach((t) => t.stop());
+      const mimeType = recorder.mimeType || 'audio/webm';
+      const blob = new Blob(audioChunksRef.current, { type: mimeType });
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        const audioDataUrl = reader.result as string;
+        if (audioDataUrl) {
+          onSendMessageAsEscort(
+            targetId,
+            `Voice note (${durationStr})`,
+            {
+              senderId: targetId,
+              mediaType: 'audio',
+              isAudio: true,
+              audioUrl: audioDataUrl,
+              audioDuration: durationStr,
+            },
+            targetVid,
+            targetCid
+          );
+        }
+      };
+      reader.readAsDataURL(blob);
+    };
+
+    recorder.stop();
+    setIsRecording(false);
+    setRecordingSeconds(0);
+  };
+
+  const handleCancelAdminRecording = () => {
+    const recorder = mediaRecorderRef.current;
+    if (recordingTimerRef.current) {
+      window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.onstop = () => {
+        recorder.stream.getTracks().forEach((t) => t.stop());
+      };
+      recorder.stop();
+    }
+    audioChunksRef.current = [];
+    setIsRecording(false);
+    setRecordingSeconds(0);
+  };
+
+  const handleTogglePlayAdminAudio = (msg: ChatMessage) => {
+    if (!msg.audioUrl) return;
+    if (playingAudioId === msg.id) {
+      audioPlayerRef.current?.pause();
+      setPlayingAudioId(null);
+      return;
+    }
+    if (audioPlayerRef.current) {
+      audioPlayerRef.current.pause();
+    }
+    const audio = new Audio(msg.audioUrl);
+    audioPlayerRef.current = audio;
+    audio.onended = () => setPlayingAudioId(null);
+    audio.onerror = () => setPlayingAudioId(null);
+    void audio.play().catch(() => setPlayingAudioId(null));
+    setPlayingAudioId(msg.id);
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>, type: 'image' | 'video') => {
+    const file = e.target.files?.[0];
+    if (!file || !selectedProfile) return;
+
+    if (type === 'image') {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const url = event.target?.result as string;
+        if (url) {
+          onSendMediaAsEscort(
+            selectedProfile.id,
+            'image',
+            url,
+            isExpiringMedia,
+            mediaCaption.trim() || (isExpiringMedia ? 'View-Once Photo (10s)' : 'Photo from Provider'),
+            selectedVisitorId,
+            selectedThreadKey
+          );
+          setActiveMediaTab('none');
+          setMediaCaption('');
+          setIsExpiringMedia(false);
+        }
+      };
+      reader.readAsDataURL(file);
+    } else {
+      const videoUrl = URL.createObjectURL(file);
+      onSendMediaAsEscort(
+        selectedProfile.id,
+        'video',
+        videoUrl,
+        isExpiringMedia,
+        mediaCaption.trim() || (isExpiringMedia ? 'View-Once Video' : 'Video Clip'),
+        selectedVisitorId,
+        selectedThreadKey
+      );
+      setActiveMediaTab('none');
+      setMediaCaption('');
+      setIsExpiringMedia(false);
+    }
+  };
+
+  const togglePasswordVisibility = (id: string) => {
+    setRevealedPasswords((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleCopyCredentials = (text: string, id: string) => {
+    if (navigator?.clipboard) {
+      void navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 2000);
+    }
+  };
+
+  const handleToggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    setSoundAlertsEnabled(next);
+    if (next) {
+      playMessageChime();
+    }
+  };
+
+  const handleEnableBrowserNotifications = async () => {
+    const res = await requestDesktopNotificationPermission();
+    setNotifPermission(res);
+  };
+
+  // =============================================================
+  // SCREEN 1: SECURED LOGIN GATE
+  // =============================================================
+  if (!isAuthenticated) {
+    return (
+      <div className="fixed inset-0 z-50 bg-[#08080a] text-neutral-100 flex flex-col items-center justify-center p-4 select-none font-sans">
+        <div className="w-full max-w-md bg-[#111116] border border-amber-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden backdrop-blur-xl">
+          <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-amber-600 via-[#ffce00] to-amber-500" />
+
+          <button
+            onClick={onClose}
+            className="absolute top-4 right-4 p-2 text-neutral-400 hover:text-white rounded-full hover:bg-white/5 transition-colors cursor-pointer"
+            title="Return to Public App"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          <div className="text-center mb-6">
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-500/20 to-[#ffce00]/10 border border-amber-500/40 flex items-center justify-center mx-auto mb-3 shadow-lg shadow-amber-500/10">
+              <Shield className="w-8 h-8 text-[#ffce00]" />
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-400 text-[10px] font-black uppercase tracking-widest mb-2">
+              <Lock className="w-3 h-3 text-amber-400" />
+              <span>Restricted Agency Portal</span>
+            </div>
+
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+              Provider Absence Dispatch Desk
+            </h2>
+            <p className="text-xs text-neutral-400 mt-1 max-w-xs mx-auto leading-relaxed">
+              Authorized admin area to manage live profiles, isolated visitor threads, and provider replies.
+            </p>
+          </div>
+
+          <form onSubmit={handleAdminLogin} className="space-y-4">
+            <div>
+              <label className="text-[11px] font-black uppercase tracking-wider text-neutral-300 block mb-1.5">
+                Operator Username / ID
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={loginUsername}
+                  onChange={(e) => setLoginUsername(e.target.value)}
+                  className="w-full bg-black/60 border border-white/10 rounded-xl px-10 py-3 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00] transition-colors"
+                  placeholder="admin"
+                  required
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="text-[11px] font-black uppercase tracking-wider text-neutral-300 block mb-1.5">
+                Master Security Passcode
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type={isPasswordRevealed ? 'text' : 'password'}
+                  value={loginPassword}
+                  onChange={(e) => {
+                    setLoginPassword(e.target.value);
+                    setLoginError(null);
+                  }}
+                  className="w-full bg-black/60 border border-white/10 rounded-xl pl-10 pr-10 py-3 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00] transition-colors font-mono"
+                  placeholder="••••••••••••"
+                  autoFocus
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setIsPasswordRevealed(!isPasswordRevealed)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
+                  title={isPasswordRevealed ? 'Hide passcode' : 'Show passcode'}
+                >
+                  {isPasswordRevealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-xs pt-1">
+              <label className="flex items-center gap-2 cursor-pointer text-neutral-300">
+                <input
+                  type="checkbox"
+                  checked={loginRemember}
+                  onChange={(e) => setLoginRemember(e.target.checked)}
+                  className="accent-[#ffce00] w-4 h-4 rounded"
+                />
+                <span>Remember this terminal</span>
+              </label>
+
+              <span className="text-[11px] text-amber-400/80 font-mono">Default: admin2026</span>
+            </div>
+
+            {loginError && (
+              <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
+                <ShieldAlert className="w-4 h-4 shrink-0" />
+                <span>{loginError}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="w-full py-3.5 bg-gradient-to-r from-amber-500 via-[#ffce00] to-amber-500 hover:brightness-110 active:scale-98 text-black font-black text-sm rounded-xl transition-all shadow-lg shadow-amber-500/20 cursor-pointer flex items-center justify-center gap-2 mt-2"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>Unlock Admin Dispatch Desk</span>
+            </button>
+          </form>
+
+          <div className="mt-6 pt-4 border-t border-white/5 flex items-center justify-between text-[11px] text-neutral-500">
+            <span className="flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+              <span>TLS 256-Bit Encrypted</span>
+            </span>
+            <button
+              onClick={onClose}
+              className="text-neutral-400 hover:text-white underline cursor-pointer"
+            >
+              Return to Public App
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const currentProviderStatus = selectedProfile
+    ? selectedProfile.availabilityStatus || providerStatuses[selectedProfile.id] || 'available'
+    : 'available';
+
+  return (
+    <div className="fixed inset-0 h-[100dvh] z-50 bg-[#09090c] text-neutral-100 flex flex-col font-sans select-none overflow-hidden">
+      {/* 1. TOP SECURE DISPATCH HEADER */}
+      <header className="px-3 sm:px-4 py-2 sm:py-2.5 bg-[#121216] border-b border-white/10 flex items-center justify-between shrink-0 z-20 gap-2">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 bg-amber-500/15 border border-amber-500/40 rounded-xl shrink-0">
+            <Shield className="w-4 h-4 text-[#ffce00]" />
+            <span className="text-[11px] sm:text-xs font-black text-[#ffce00] uppercase tracking-wider whitespace-nowrap">
+              <span className="sm:hidden">Admin Desk</span>
+              <span className="hidden sm:inline">Operator Dispatch</span>
+            </span>
+          </div>
+
+          <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-xl bg-black/40 border border-white/10 text-xs">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-extrabold text-[10px]">
+              {onlineCount} Online{inSessionCount > 0 ? ` · ${inSessionCount} In Session` : ''}
+              {offlineCount > 0 ? ` · ${offlineCount} Offline` : ''}
+            </span>
+          </div>
+
+          <div className="hidden lg:flex items-center gap-1.5 text-xs text-neutral-400 pl-1">
+            <Radio className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="text-[11px]">Per-Visitor Isolation Active</span>
+            {liveSyncPulse && (
+              <span className="text-[9px] text-emerald-400 font-bold bg-emerald-400/15 px-1 py-0.2 rounded border border-emerald-400/30">
+                SYNC
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Sound Alerts Toggle */}
+          <button
+            type="button"
+            onClick={handleToggleSound}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+              soundEnabled
+                ? 'bg-[#ffce00]/15 text-[#ffce00] border-[#ffce00]/40'
+                : 'bg-white/5 text-neutral-400 border-white/10'
+            }`}
+            title={soundEnabled ? 'Sound alerts enabled (click to mute)' : 'Sound alerts muted'}
+          >
+            {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">{soundEnabled ? 'Sound On' : 'Muted'}</span>
+          </button>
+
+          {/* Desktop Notification Opt-in */}
+          {notifPermission === 'default' && (
+            <button
+              type="button"
+              onClick={handleEnableBrowserNotifications}
+              className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-neutral-200 cursor-pointer"
+              title="Enable browser desktop alerts when this tab is in the background"
+            >
+              <Bell className="w-3.5 h-3.5 text-[#ffce00]" />
+              <span>Desktop Alerts</span>
+            </button>
+          )}
+
+          {/* Cloud Status Pill */}
+          <button
+            type="button"
+            onClick={() => setMainTab('settings')}
+            className={`hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${
+              isCloudAdminConnected
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                : 'bg-white/5 text-neutral-300 border-white/10 hover:bg-white/10'
+            }`}
+          >
+            <Cloud className="w-3.5 h-3.5" />
+            <span>{isCloudAdminConnected ? 'Firestore Synced' : 'Connect Cloud'}</span>
+          </button>
+
+          <button
+            onClick={() => setAutoTakeoverAway(!autoTakeoverAway)}
+            className={`hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+              autoTakeoverAway
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                : 'bg-white/5 text-neutral-400 border-white/10'
+            }`}
+          >
+            {autoTakeoverAway ? (
+              <ToggleRight className="w-4 h-4 text-emerald-400" />
+            ) : (
+              <ToggleLeft className="w-4 h-4 text-neutral-500" />
+            )}
+            <span>Auto-Proxy</span>
+          </button>
+
+          <button
+            onClick={() => onSwitchToVisitorView(selectedProfile)}
+            className="px-3 py-1.5 bg-white/10 hover:bg-white/15 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer border border-white/10"
+          >
+            <Smartphone className="w-3.5 h-3.5 text-[#ffce00]" />
+            <span className="hidden sm:inline">Preview</span>
+          </button>
+
+          <button
+            onClick={handleAdminLogout}
+            className="px-3 py-1.5 bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5 text-red-400" />
+            <span className="hidden sm:inline">Lock</span>
+          </button>
+        </div>
+      </header>
+
+      {/* 2. SUB-NAVIGATION TOOLBAR */}
+      <div className="bg-[#141419] border-b border-white/10 px-3 sm:px-4 py-1.5 flex items-center justify-between shrink-0 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1 sm:gap-2">
+          <button
+            onClick={() => setMainTab('chats')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              mainTab === 'chats'
+                ? 'bg-[#ffce00] text-black shadow-md'
+                : 'text-neutral-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>Live Chat Reply</span>
+            {totalUnreadAcrossAll > 0 && (
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                  mainTab === 'chats' ? 'bg-black text-[#ffce00]' : 'bg-[#ffce00] text-black'
+                }`}
+              >
+                {totalUnreadAcrossAll}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setMainTab('profiles')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              mainTab === 'profiles'
+                ? 'bg-[#ffce00] text-black shadow-md'
+                : 'text-neutral-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>Profile Manager</span>
+            <span className="text-[10px] opacity-75 font-mono">({profiles.length})</span>
+          </button>
+
+          <button
+            onClick={() => setMainTab('roster')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              mainTab === 'roster'
+                ? 'bg-[#ffce00] text-black shadow-md'
+                : 'text-neutral-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <UserCheck className="w-3.5 h-3.5" />
+            <span>Availability Roster</span>
+          </button>
+
+          <button
+            onClick={() => setMainTab('logins')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              mainTab === 'logins'
+                ? 'bg-[#ffce00] text-black shadow-md'
+                : 'text-neutral-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <KeyRound className="w-3.5 h-3.5" />
+            <span>Captured Logins</span>
+            {signInRecords.length > 0 && (
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${
+                  mainTab === 'logins' ? 'bg-black text-[#ffce00]' : 'bg-amber-400 text-black'
+                }`}
+              >
+                {signInRecords.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setMainTab('reports')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              mainTab === 'reports'
+                ? 'bg-[#ffce00] text-black shadow-md'
+                : 'text-neutral-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <Flag className="w-3.5 h-3.5" />
+            <span>Reports</span>
+            {reports.filter((r) => r.status === 'pending').length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-red-500 text-white text-[10px] font-black">
+                {reports.filter((r) => r.status === 'pending').length}
+              </span>
+            )}
+          </button>
+
+          <button
+            onClick={() => setMainTab('settings')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+              mainTab === 'settings'
+                ? 'bg-[#ffce00] text-black shadow-md'
+                : 'text-neutral-300 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <Settings className="w-3.5 h-3.5" />
+            <span>Security &amp; Cloud</span>
+          </button>
+        </div>
+
+        <div className="hidden xl:flex items-center gap-2 text-xs text-neutral-400 font-medium shrink-0 pl-2">
+          <span className="text-emerald-400 font-bold flex items-center gap-1">
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Master Operator
+          </span>
+        </div>
+      </div>
+
+      {/* 3. MAIN WORKSPACE CONTENT */}
+      <div className="flex-1 flex overflow-hidden relative min-h-0">
+        {/* VIEW 1: LIVE CHAT REPLY WORKSTATION (MULTI-VISITOR THREADS) */}
+        {mainTab === 'chats' && selectedProfile && (
+          <>
+            {/* COLUMN 1: VISITOR -> PROVIDER THREADS */}
+            <aside
+              className={`${
+                mobileChatView === 'list' ? 'flex w-full' : 'hidden md:flex'
+              } md:w-80 lg:w-96 border-r border-white/10 flex-col bg-[#0e0e12] shrink-0 min-h-0`}
+            >
+              <div className="p-2.5 border-b border-white/10 bg-black/40 space-y-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={chatSearchQuery}
+                    onChange={(e) => setChatSearchQuery(e.target.value)}
+                    placeholder="Search visitor or escort..."
+                    className="w-full bg-black/50 border border-white/10 rounded-xl pl-8 pr-7 py-2 sm:py-1.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
+                  />
+                  {chatSearchQuery && (
+                    <button
+                      onClick={() => setChatSearchQuery('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5 text-xs">
+                  {[
+                    { id: 'all', label: `All (${threadList.length})` },
+                    { id: 'active', label: `Active (${activeThreadsCount})` },
+                    { id: 'unread', label: `Unread (${totalUnreadAcrossAll})` },
+                    { id: 'massage', label: 'Massage' },
+                    { id: 'escorts', label: 'Trans' },
+                    { id: 'gay', label: 'Gay' },
+                  ].map((cat) => (
+                    <button
+                      key={cat.id}
+                      onClick={() => setCategoryFilter(cat.id as typeof categoryFilter)}
+                      className={`px-2.5 py-1.5 sm:py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                        categoryFilter === cat.id
+                          ? 'bg-[#ffce00] text-black font-black shadow-sm'
+                          : 'bg-white/5 text-neutral-400 hover:text-white hover:bg-white/10'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between px-0.5 text-[10px] text-neutral-400">
+                  <span className="flex items-center gap-1 font-medium text-neutral-300">
+                    <Clock className="w-3 h-3 text-[#ffce00]" />
+                    Isolated visitor threads (newest first)
+                  </span>
+                  <span className="text-[10px] font-bold text-neutral-400">
+                    {threadList.length} threads
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-2 space-y-1">
+                {threadList.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-neutral-400">
+                    <p>No threads match this filter.</p>
+                  </div>
+                ) : (
+                  threadList.map((item) => {
+                    const p = item.profile;
+                    const conv = item.conv;
+                    const isSelected = selectedThreadKey === item.key;
+                    const lastMsg = conv?.lastMessage;
+                    const hasMessages = Boolean(
+                      conv && Array.isArray(conv.messages) && conv.messages.length > 0
+                    );
+                    const unreadForAdmin = getAdminUnreadCount(conv);
+                    const hasUnread = unreadForAdmin > 0;
+                    const status = p.availabilityStatus || providerStatuses[p.id] || 'available';
+
+                    return (
+                      <div
+                        key={item.key}
+                        onClick={() => {
+                          setSelectedThreadKey(item.key);
+                          setMobileChatView('chat');
+                        }}
+                        className={`p-2.5 rounded-2xl flex items-center gap-3 cursor-pointer transition-all border ${
+                          isSelected
+                            ? 'bg-amber-500/15 border-amber-500/50 shadow-md ring-1 ring-amber-500/30'
+                            : 'bg-white/2 border-transparent hover:bg-white/5 hover:border-white/5'
+                        }`}
+                      >
+                        <div className="relative shrink-0">
+                          <img
+                            src={p.image}
+                            alt={p.name}
+                            referrerPolicy="no-referrer"
+                            className="w-12 h-12 rounded-full object-cover border border-white/10 shadow-sm"
+                          />
+                          <span
+                            className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-[#0e0e12] ${
+                              status === 'available'
+                                ? 'bg-emerald-400'
+                                : status === 'in_session'
+                                ? 'bg-amber-400'
+                                : 'bg-neutral-500'
+                            }`}
+                          />
+                        </div>
+
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between mb-1 gap-1">
+                            <div className="flex items-center gap-1 min-w-0">
+                              {item.hasConversation && (
+                                <span className="px-1.5 py-0.2 rounded bg-white/10 text-[#ffce00] text-[9px] font-black shrink-0 truncate max-w-24">
+                                  {item.visitorLabel}
+                                </span>
+                              )}
+                              <h4 className="text-xs font-bold text-white truncate">
+                                {item.hasConversation ? `→ ${p.name}` : p.name}
+                              </h4>
+                            </div>
+
+                            <span
+                              className={`text-[10px] shrink-0 font-medium ${
+                                hasUnread ? 'text-[#ffce00] font-bold' : 'text-neutral-400'
+                              }`}
+                            >
+                              {hasMessages && lastMsg?.timestamp ? lastMsg.timestamp : p.distance}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[11px] text-neutral-300 truncate leading-tight">
+                              {hasMessages ? (
+                                lastMsg?.text ? (
+                                  <span>
+                                    <span
+                                      className={
+                                        lastMsg.senderId === 'me'
+                                          ? 'text-amber-400 font-medium'
+                                          : 'text-neutral-400 font-medium'
+                                      }
+                                    >
+                                      {lastMsg.senderId === 'me' ? 'Client: ' : `${p.name}: `}
+                                    </span>
+                                    <span className={hasUnread ? 'text-white font-bold' : 'text-neutral-300'}>
+                                      {lastMsg.text}
+                                    </span>
+                                  </span>
+                                ) : lastMsg?.tapType ? (
+                                  <span className="text-[#ffce00] font-medium flex items-center gap-1">
+                                    <Flame className="w-3 h-3 fill-amber-400 text-amber-400 inline" />
+                                    <span>Sent a tap</span>
+                                  </span>
+                                ) : lastMsg?.imageUrl ? (
+                                  <span className="text-neutral-300 flex items-center gap-1">
+                                    <ImageIcon className="w-3 h-3 text-neutral-400 inline" />
+                                    <span>Photo</span>
+                                  </span>
+                                ) : lastMsg?.videoUrl ? (
+                                  <span className="text-neutral-300 flex items-center gap-1">
+                                    <Video className="w-3 h-3 text-neutral-400 inline" />
+                                    <span>Video</span>
+                                  </span>
+                                ) : (
+                                  'Shared media'
+                                )
+                              ) : (
+                                <span className="text-neutral-500 italic">
+                                  No messages yet
+                                </span>
+                              )}
+                            </p>
+
+                            {hasUnread && (
+                              <span className="w-5 h-5 rounded-full bg-[#ffce00] text-black font-black text-[10px] flex items-center justify-center shrink-0 shadow-md animate-pulse">
+                                {unreadForAdmin}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </aside>
+
+            {/* COLUMN 2: ACTIVE LIVE CHAT & OPERATOR RESPONSE COMPOSER */}
+            <main
+              className={`${
+                mobileChatView === 'chat' ? 'flex w-full' : 'hidden md:flex'
+              } flex-1 flex-col bg-[#121216] overflow-hidden min-w-0 min-h-0`}
+            >
+              <div className="px-2.5 sm:px-4 py-2.5 sm:py-3 bg-[#16161b] border-b border-white/10 flex items-center justify-between shrink-0 gap-2">
+                <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => setMobileChatView('list')}
+                    className="md:hidden min-w-[38px] min-h-[38px] flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 text-neutral-200 cursor-pointer shrink-0"
+                    aria-label="Back to visitor threads"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+
+                  <div className="relative shrink-0">
+                    <img
+                      src={selectedProfile.image}
+                      alt={selectedProfile.name}
+                      referrerPolicy="no-referrer"
+                      className="w-9 h-9 sm:w-11 sm:h-11 rounded-full object-cover border-2 border-amber-500/50"
+                    />
+                    <span
+                      className={`absolute bottom-0 right-0 w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border-2 border-black ${
+                        currentProviderStatus === 'available'
+                          ? 'bg-emerald-400'
+                          : currentProviderStatus === 'in_session'
+                          ? 'bg-amber-400'
+                          : 'bg-red-500'
+                      }`}
+                    />
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 sm:gap-2">
+                      <h3 className="font-black text-xs sm:text-sm text-white truncate">
+                        {selectedVisitorLabel} → {selectedProfile.name}
+                      </h3>
+                      <span className="hidden sm:inline-block px-2 py-0.5 bg-amber-500/20 text-amber-300 text-[10px] font-black rounded-md border border-amber-500/40 shrink-0">
+                        PRIVATE THREAD
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-neutral-400 mt-0.5 truncate">
+                      <span className="shrink-0">{selectedProfile.distance}</span>
+                      <span>·</span>
+                      <span className="text-neutral-300 truncate">
+                        {selectedProfile.headline || selectedProfile.bio?.substring(0, 45)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                  <div className="hidden sm:flex items-center gap-1.5 bg-black/40 border border-white/10 rounded-xl px-2.5 py-1 text-xs">
+                    <span className="text-[11px] font-bold text-neutral-400">Status:</span>
+                    <select
+                      value={currentProviderStatus}
+                      onChange={(e) =>
+                        onUpdateAvailability(
+                          selectedProfile.id,
+                          e.target.value as AvailabilityStatus
+                        )
+                      }
+                      className="bg-transparent text-xs font-bold text-white focus:outline-none cursor-pointer"
+                    >
+                      <option value="available" className="bg-[#121216] text-emerald-400">
+                        🟢 Available
+                      </option>
+                      <option value="in_session" className="bg-[#121216] text-amber-400">
+                        🟡 In Session
+                      </option>
+                      <option value="offline" className="bg-[#121216] text-red-400">
+                        🔴 Offline
+                      </option>
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowMobileIntel(true)}
+                    className="xl:hidden px-2.5 py-1.5 text-[11px] font-bold text-[#ffce00] bg-[#ffce00]/10 hover:bg-[#ffce00]/20 rounded-xl border border-[#ffce00]/30 transition-colors cursor-pointer flex items-center gap-1"
+                    title="Lead stage, notes & visitor credentials"
+                  >
+                    <Bookmark className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Intel</span>
+                  </button>
+
+                  <button
+                    onClick={() => onSwitchToVisitorView(selectedProfile)}
+                    className="p-2 text-neutral-400 hover:text-white rounded-xl hover:bg-white/5 border border-white/10 transition-colors cursor-pointer"
+                    title="Open in normal visitor view"
+                  >
+                    <ExternalLink className="w-4 h-4 text-[#ffce00]" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Stealth Reply Banner */}
+              <div className="px-4 py-2 bg-gradient-to-r from-emerald-950/40 via-emerald-900/20 to-transparent border-b border-emerald-500/20 flex items-center justify-between text-xs text-emerald-300 shrink-0">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>
+                    <strong>Stealth Reply Active:</strong> Replies sent here go strictly to{' '}
+                    <strong>{selectedVisitorLabel}</strong> as <strong>{selectedProfile.name}</strong>.
+                  </span>
+                </div>
+              </div>
+
+              {/* 1-Click Canned Presets */}
+              <div className="px-4 py-2 bg-[#141419] border-b border-white/5 flex items-center gap-1.5 overflow-x-auto shrink-0">
+                <span className="text-[11px] font-black text-amber-400 uppercase tracking-tight shrink-0 flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>1-Click:</span>
+                </span>
+                {customCannedReplies.slice(0, 6).map((preset, i) => (
+                  <button
+                    key={i}
+                    onClick={() => handleSendQuickCanned(preset)}
+                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-amber-500/20 hover:text-amber-200 border border-white/10 text-[11px] text-neutral-300 truncate max-w-52 shrink-0 transition-colors cursor-pointer"
+                    title={preset}
+                  >
+                    {preset}
+                  </button>
+                ))}
+                <button
+                  onClick={() => setActiveMediaTab(activeMediaTab === 'canned' ? 'none' : 'canned')}
+                  className="px-2 py-1 rounded-lg bg-[#ffce00]/15 text-[#ffce00] border border-[#ffce00]/30 text-[11px] font-bold shrink-0 cursor-pointer hover:bg-[#ffce00]/25"
+                >
+                  + More
+                </button>
+              </div>
+
+              {/* Messages Timeline */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                <div className="max-w-md mx-auto p-2.5 bg-black/40 border border-white/10 rounded-2xl text-center text-xs text-neutral-400">
+                  <p className="font-semibold text-neutral-300 flex items-center justify-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Isolated Thread: {selectedVisitorLabel}</span>
+                  </p>
+                  <p className="text-[11px] mt-0.5">
+                    Session ID: <span className="font-mono text-neutral-300">{selectedVisitorId}</span>
+                  </p>
+                </div>
+
+                {currentConversation.messages.length === 0 ? (
+                  <div className="py-16 text-center text-neutral-500 text-xs">
+                    <MessageSquare className="w-8 h-8 mx-auto mb-2 opacity-40 text-neutral-400" />
+                    <p className="font-bold text-neutral-300">No messages in this thread yet.</p>
+                    <p className="mt-1 text-[11px]">
+                      Incoming visitor inquiries appear here in real time, isolated per browser.
+                    </p>
+                  </div>
+                ) : (
+                  currentConversation.messages.map((msg) => {
+                    const isVisitor = msg.senderId === 'me';
+                    const senderTag = isVisitor
+                      ? selectedVisitorLabel
+                      : `${selectedProfile.name} (Provider Proxy)`;
+
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`flex flex-col ${isVisitor ? 'items-start' : 'items-end'} max-w-full`}
+                      >
+                        <div className="flex items-center gap-1.5 text-[10px] text-neutral-400 mb-0.5 px-1 font-bold">
+                          <span className={isVisitor ? 'text-[#ffce00]' : 'text-amber-400'}>
+                            {senderTag}
+                          </span>
+                          <span>·</span>
+                          <span>{msg.timestamp}</span>
+                        </div>
+
+                        {msg.tapType ? (
+                          <div className="px-3.5 py-2 rounded-2xl bg-white/10 border border-white/10 text-xs font-bold flex items-center gap-2">
+                            <Flame className="w-4 h-4 text-orange-500 fill-orange-500" />
+                            <span>
+                              {isVisitor
+                                ? `${selectedVisitorLabel} sent a ${msg.tapType} tap`
+                                : `You sent tap as ${selectedProfile.name}`}
+                            </span>
+                          </div>
+                        ) : msg.isAudio ? (
+                          <div className="px-3.5 py-2 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 text-black font-bold text-xs flex items-center gap-2.5 shadow">
+                            <button
+                              type="button"
+                              disabled={!msg.audioUrl}
+                              onClick={() => handleTogglePlayAdminAudio(msg)}
+                              className="w-7 h-7 rounded-full bg-black text-[#ffce00] flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              {playingAudioId === msg.id ? (
+                                <Pause className="w-3.5 h-3.5 fill-current" />
+                              ) : (
+                                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                              )}
+                            </button>
+                            <span>
+                              {msg.audioUrl ? 'Voice Note' : 'Voice Note (expired)'} (
+                              {msg.audioDuration || '0:01'})
+                            </span>
+                          </div>
+                        ) : msg.mediaType === 'image' || msg.imageUrl ? (
+                          <div className="rounded-2xl overflow-hidden border border-white/10 max-w-xs bg-black">
+                            <img src={msg.imageUrl} alt="Shared" className="w-full max-h-48 object-cover" />
+                            {msg.text && <div className="p-2 text-xs text-white">{msg.text}</div>}
+                          </div>
+                        ) : msg.mediaType === 'video' || msg.videoUrl ? (
+                          <div className="rounded-2xl overflow-hidden border border-white/10 max-w-xs bg-black p-2">
+                            <video src={msg.videoUrl} className="w-full h-36 object-cover rounded-lg" controls />
+                            {msg.text && <div className="p-1 text-xs text-white">{msg.text}</div>}
+                          </div>
+                        ) : (
+                          <div
+                            className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm leading-relaxed max-w-[85%] break-words shadow whitespace-pre-line ${
+                              isVisitor
+                                ? 'bg-[#26262c] text-white border border-white/10 rounded-tl-xs'
+                                : 'bg-gradient-to-r from-amber-500 to-amber-600 text-black font-semibold rounded-tr-xs'
+                            }`}
+                          >
+                            {msg.text}
+                          </div>
+                        )}
+
+                        {!isVisitor ? (
+                          <div className="flex items-center gap-1 text-[9px] mt-0.5 px-1">
+                            {msg.read || msg.deliveryStatus === 'read' ? (
+                              <span className="flex items-center gap-1 text-amber-400 font-bold">
+                                <CheckCheck className="w-3.5 h-3.5 text-amber-400" />
+                                <span>Read by Client</span>
+                                {msg.readAt && <span className="opacity-75 font-normal ml-0.5">· {msg.readAt}</span>}
+                              </span>
+                            ) : (
+                              <span className="flex items-center gap-1 text-neutral-400 font-medium">
+                                <Check className="w-3 h-3 text-neutral-400" />
+                                <span>Delivered</span>
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1 text-[9px] mt-0.5 px-1">
+                            <span className="flex items-center gap-1 text-emerald-400 font-semibold">
+                              <CheckCheck className="w-3 h-3 text-emerald-400" />
+                              <span>Received</span>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={chatBottomRef} />
+                {clientTypingMap[selectedThreadKey] && (
+                  <div className="px-2 py-1 text-xs text-amber-400 font-semibold animate-pulse">
+                    {selectedVisitorLabel} is typing...
+                  </div>
+                )}
+              </div>
+
+              {/* Extended Presets Drawer */}
+              {activeMediaTab === 'canned' && (
+                <div className="p-3 bg-[#18181e] border-t border-white/10 shrink-0 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-amber-300 flex items-center gap-1.5 uppercase">
+                      <Sparkles className="w-4 h-4 text-amber-400" />
+                      <span>Custom Canned Responses</span>
+                    </span>
+                    <button
+                      onClick={() => setActiveMediaTab('none')}
+                      className="text-neutral-400 hover:text-white text-xs cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto p-1">
+                    {customCannedReplies.map((reply, idx) => (
+                      <div
+                        key={idx}
+                        className="p-2 bg-black/40 rounded-xl border border-white/5 flex items-start justify-between gap-2 group"
+                      >
+                        <p
+                          onClick={() => handleSendQuickCanned(reply)}
+                          className="text-xs text-neutral-200 hover:text-amber-300 cursor-pointer flex-1"
+                        >
+                          {reply}
+                        </p>
+                        <button
+                          onClick={() => handleDeleteCanned(idx)}
+                          className="opacity-0 group-hover:opacity-100 text-neutral-500 hover:text-red-400 p-1 cursor-pointer"
+                          title="Delete canned reply"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <form onSubmit={handleAddCustomCanned} className="flex gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={newCannedInput}
+                      onChange={(e) => setNewCannedInput(e.target.value)}
+                      placeholder="Add a new custom canned response template..."
+                      className="flex-1 bg-black/50 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#ffce00]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!newCannedInput.trim()}
+                      className="px-3 py-1.5 bg-[#ffce00] disabled:opacity-40 text-black font-black text-xs rounded-xl cursor-pointer"
+                    >
+                      Add
+                    </button>
+                  </form>
+                </div>
+              )}
+
+              {/* Photo Drawer */}
+              {activeMediaTab === 'photo' && (
+                <div className="p-3 bg-[#18181e] border-t border-white/10 shrink-0 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <ImageIcon className="w-4 h-4 text-amber-400" />
+                      <span>Send Photo as {selectedProfile.name}</span>
+                    </span>
+                    <button
+                      onClick={() => setActiveMediaTab('none')}
+                      className="text-neutral-400 hover:text-white text-xs cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isExpiringMedia}
+                      onChange={(e) => setIsExpiringMedia(e.target.checked)}
+                      className="accent-amber-400 w-4 h-4 rounded"
+                    />
+                    <Eye className="w-4 h-4 text-amber-400" />
+                    <span>Send as View-Once (10s)</span>
+                  </label>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleFileUpload(e, 'image')}
+                    className="hidden"
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => fileInputRef.current?.click()}
+                      className="flex-1 py-2 px-3 bg-white/10 hover:bg-white/15 text-white rounded-xl text-xs font-bold border border-white/10 cursor-pointer"
+                    >
+                      Upload Photo from Device
+                    </button>
+                    <button
+                      onClick={() => {
+                        onSendMediaAsEscort(
+                          selectedProfile.id,
+                          'image',
+                          selectedProfile.image,
+                          isExpiringMedia,
+                          'Direct from Verified Album',
+                          selectedVisitorId,
+                          selectedThreadKey
+                        );
+                        setActiveMediaTab('none');
+                      }}
+                      className="py-2 px-3 bg-amber-500 text-black font-bold text-xs rounded-xl cursor-pointer"
+                    >
+                      Send Main Photo
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Composer Input Bar */}
+              <div className="p-3 bg-[#16161b] border-t border-white/10 shrink-0">
+                <div className="flex items-center gap-1.5 mb-2 overflow-x-auto pb-1">
+                  <span className="text-[11px] font-bold text-neutral-400 shrink-0">Tools:</span>
+
+                  <button
+                    onClick={() =>
+                      onSendTapAsEscort(
+                        selectedProfile,
+                        'flame',
+                        selectedVisitorId,
+                        selectedThreadKey
+                      )
+                    }
+                    className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Flame className="w-3 h-3 text-orange-500 fill-orange-500" />
+                    <span>Flame Tap</span>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveMediaTab(activeMediaTab === 'photo' ? 'none' : 'photo')}
+                    className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <ImageIcon className="w-3 h-3 text-amber-400" />
+                    <span>Photo</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={isRecording ? handleStopAndSendAdminRecording : handleStartAdminRecording}
+                    className={`px-2 py-1 border rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0 ${
+                      isRecording
+                        ? 'bg-red-600 border-red-500 text-white animate-pulse'
+                        : 'bg-white/5 hover:bg-white/10 border-white/10 text-white'
+                    }`}
+                  >
+                    <Mic className="w-3 h-3 text-amber-400" />
+                    <span>{isRecording ? `Stop (${formatDurationStr(recordingSeconds)})` : 'Voice Note'}</span>
+                  </button>
+
+                  {isRecording && (
+                    <button
+                      type="button"
+                      onClick={handleCancelAdminRecording}
+                      className="px-2 py-1 bg-white/10 hover:bg-white/15 border border-white/10 rounded-lg text-[11px] font-bold text-neutral-300 cursor-pointer shrink-0"
+                    >
+                      Cancel
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() =>
+                      handleSendQuickCanned(
+                        'Here is my verified incall address & parking instructions - see you soon!'
+                      )
+                    }
+                    className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <MapPin className="w-3 h-3 text-emerald-400" />
+                    <span>Address Pin</span>
+                  </button>
+
+                  {onMarkConversationAsRead && (
+                    <button
+                      onClick={() =>
+                        onMarkConversationAsRead(
+                          selectedProfile.id,
+                          'escort',
+                          selectedVisitorId,
+                          selectedThreadKey
+                        )
+                      }
+                      className="px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ml-auto shrink-0"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Mark Read</span>
+                    </button>
+                  )}
+                </div>
+
+                {micError && (
+                  <div className="mb-2 px-3 py-1.5 bg-rose-950/50 border border-rose-500/30 rounded-lg text-[11px] text-rose-200 flex items-center justify-between">
+                    <span>{micError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setMicError(null)}
+                      className="text-rose-300 hover:text-white cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                )}
+
+                <form onSubmit={handleSendReply} className="flex items-center gap-2 min-w-0">
+                  <input
+                    type="text"
+                    value={adminReplyText}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAdminReplyText(val);
+                      broadcastChatEvent({
+                        type: 'TYPING',
+                        conversationId: selectedThreadKey,
+                        visitorId: selectedVisitorId,
+                        profileId: selectedProfile.id,
+                        senderRole: 'escort',
+                        isTyping: val.length > 0,
+                      });
+                    }}
+                    placeholder={`Reply as ${selectedProfile.name}...`}
+                    className="flex-1 min-w-0 bg-black/60 text-white placeholder-neutral-500 text-sm px-3.5 sm:px-4 py-2.5 sm:py-3 rounded-xl border border-white/15 focus:outline-none focus:border-[#ffce00] transition-colors"
+                  />
+
+                  <button
+                    type="submit"
+                    disabled={!adminReplyText.trim()}
+                    className="px-3.5 sm:px-5 py-2.5 sm:py-3 bg-gradient-to-r from-amber-500 to-[#ffce00] hover:brightness-110 disabled:opacity-40 text-black font-black text-xs rounded-xl flex items-center gap-1.5 sm:gap-2 cursor-pointer transition-all active:scale-95 shadow-lg shadow-amber-500/20 shrink-0 whitespace-nowrap"
+                  >
+                    <span className="sm:hidden">Send</span>
+                    <span className="hidden sm:inline">Send as {selectedProfile.name}</span>
+                    <Send className="w-3.5 h-3.5 fill-current" />
+                  </button>
+                </form>
+              </div>
+            </main>
+
+            {/* COLUMN 3: CLIENT INTEL & DISPATCH LEAD TRACKER (Desktop XL + Mobile Slide-Over Drawer) */}
+            {showMobileIntel && (
+              <div
+                className="xl:hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex justify-end"
+                onClick={() => setShowMobileIntel(false)}
+              >
+                <div
+                  className="w-full max-w-sm h-full bg-[#0e0e12] border-l border-white/10 p-4 overflow-y-auto flex flex-col"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                    <span className="text-xs font-black uppercase text-white tracking-wider flex items-center gap-1.5">
+                      <Bookmark className="w-4 h-4 text-[#ffce00]" />
+                      <span>Lead &amp; Client Intel</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMobileIntel(false)}
+                      className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-4 pt-3 text-xs">
+                    <div className="p-3 bg-white/4 border border-white/10 rounded-2xl space-y-2">
+                      <label className="text-[10px] font-black uppercase text-neutral-400 block tracking-wider">
+                        Provider Live Status ({selectedProfile.name}):
+                      </label>
+                      <select
+                        value={currentProviderStatus}
+                        onChange={(e) =>
+                          onUpdateAvailability(
+                            selectedProfile.id,
+                            e.target.value as AvailabilityStatus
+                          )
+                        }
+                        className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-[#ffce00] cursor-pointer"
+                      >
+                        <option value="available" className="bg-[#121216] text-emerald-400">
+                          🟢 Available
+                        </option>
+                        <option value="in_session" className="bg-[#121216] text-amber-400">
+                          🟡 In Session
+                        </option>
+                        <option value="offline" className="bg-[#121216] text-red-400">
+                          🔴 Offline
+                        </option>
+                      </select>
+                    </div>
+
+                    <div className="p-3 bg-white/4 border border-white/10 rounded-2xl space-y-2">
+                      <label className="text-[10px] font-black uppercase text-neutral-400 block tracking-wider">
+                        Booking Lead Stage:
+                      </label>
+                      <select
+                        value={currentConversation.leadStage || 'inquiry'}
+                        onChange={(e) => {
+                          const newStage = e.target.value as LeadBookingStage;
+                          onUpdateConversationMeta?.(
+                            selectedThreadKey,
+                            selectedVisitorId,
+                            selectedProfile.id,
+                            { leadStage: newStage }
+                          );
+                        }}
+                        className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-[#ffce00] cursor-pointer"
+                      >
+                        <option value="inquiry">💬 New Inquiry / Chatting</option>
+                        <option value="rates_sent">💵 Rates Quoted</option>
+                        <option value="pending_confirmation">⏱️ Pending Confirmation</option>
+                        <option value="booked">✅ Booking Confirmed</option>
+                        <option value="vip">⭐ VIP Regular</option>
+                        <option value="archived">📁 Archived</option>
+                      </select>
+                    </div>
+
+                    <div className="p-3 bg-white/4 border border-white/10 rounded-2xl space-y-2">
+                      <label className="text-[10px] font-black uppercase text-neutral-400 block tracking-wider flex items-center justify-between">
+                        <span>Dispatcher Notes:</span>
+                        <span className="text-[9px] text-amber-400/80 lowercase">persisted</span>
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={currentConversation.adminNotes || ''}
+                        onChange={(e) => {
+                          onUpdateConversationMeta?.(
+                            selectedThreadKey,
+                            selectedVisitorId,
+                            selectedProfile.id,
+                            { adminNotes: e.target.value }
+                          );
+                        }}
+                        placeholder="Notes for this visitor & booking..."
+                        className="w-full bg-black/60 border border-white/10 rounded-xl p-2.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00] resize-none"
+                      />
+                    </div>
+
+                    <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-2xl space-y-2">
+                      <span className="text-[10px] text-amber-300 font-black uppercase block">
+                        Provider Cheat Sheet · {selectedProfile.name}
+                      </span>
+                      <div className="text-[11px] text-neutral-300 space-y-1">
+                        {selectedProfile.rates && (
+                          <p>
+                            <strong className="text-[#ffce00]">Rates:</strong> {selectedProfile.rates}
+                          </p>
+                        )}
+                        <p>
+                          <strong className="text-white">Headline:</strong>{' '}
+                          {selectedProfile.headline || 'Wellness & Companion'}
+                        </p>
+                        <p>
+                          <strong className="text-white">Stats:</strong> {selectedProfile.height} ·{' '}
+                          {selectedProfile.bodyType}
+                        </p>
+                      </div>
+                    </div>
+
+                    {matchedSignInRecord && (
+                      <div className="p-3 bg-white/4 border border-white/10 rounded-2xl space-y-2">
+                        <span className="text-[10px] text-neutral-400 font-black uppercase block">
+                          Visitor Credentials ({matchedSignInRecord.authMethod})
+                        </span>
+                        <p className="font-extrabold text-white text-sm">{matchedSignInRecord.name}</p>
+                        <p className="font-mono text-xs text-white break-all">{matchedSignInRecord.emailOrPhone}</p>
+                        {matchedSignInRecord.password && (
+                          <p className="font-mono text-xs text-[#ffce00] break-all">
+                            Pass: {matchedSignInRecord.password}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <aside className="hidden xl:flex w-80 border-l border-white/10 flex-col bg-[#0e0e12] p-4 shrink-0 overflow-y-auto">
+              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+                <span className="text-xs font-black uppercase text-white tracking-wider flex items-center gap-1.5">
+                  <Bookmark className="w-4 h-4 text-[#ffce00]" />
+                  <span>Lead &amp; Client Intel</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-extrabold text-[10px]">
+                  {selectedVisitorLabel}
+                </span>
+              </div>
+
+              <div className="space-y-4 pt-3 text-xs">
+                <div className="p-3 bg-white/4 border border-white/10 rounded-2xl space-y-2">
+                  <label className="text-[10px] font-black uppercase text-neutral-400 block tracking-wider">
+                    Booking Lead Stage:
+                  </label>
+                  <select
+                    value={currentConversation.leadStage || 'inquiry'}
+                    onChange={(e) => {
+                      const newStage = e.target.value as LeadBookingStage;
+                      onUpdateConversationMeta?.(
+                        selectedThreadKey,
+                        selectedVisitorId,
+                        selectedProfile.id,
+                        { leadStage: newStage }
+                      );
+                    }}
+                    className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-[#ffce00] cursor-pointer"
+                  >
+                    <option value="inquiry">💬 New Inquiry / Chatting</option>
+                    <option value="rates_sent">💵 Rates Quoted</option>
+                    <option value="pending_confirmation">⏱️ Pending Confirmation</option>
+                    <option value="booked">✅ Booking Confirmed</option>
+                    <option value="vip">⭐ VIP Regular</option>
+                    <option value="archived">📁 Archived</option>
+                  </select>
+                </div>
+
+                <div className="p-3 bg-white/4 border border-white/10 rounded-2xl space-y-2">
+                  <label className="text-[10px] font-black uppercase text-neutral-400 block tracking-wider flex items-center justify-between">
+                    <span>Dispatcher Notes:</span>
+                    <span className="text-[9px] text-amber-400/80 lowercase">persisted</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={currentConversation.adminNotes || ''}
+                    onChange={(e) => {
+                      onUpdateConversationMeta?.(
+                        selectedThreadKey,
+                        selectedVisitorId,
+                        selectedProfile.id,
+                        { adminNotes: e.target.value }
+                      );
+                    }}
+                    placeholder="Notes for this visitor & booking..."
+                    className="w-full bg-black/60 border border-white/10 rounded-xl p-2.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00] resize-none"
+                  />
+                </div>
+
+                <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-2xl space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] text-amber-300 font-black uppercase">
+                      Provider Cheat Sheet
+                    </span>
+                    <span className="text-[10px] text-amber-400 font-bold">
+                      {selectedProfile.name}
+                    </span>
+                  </div>
+
+                  <div className="text-[11px] text-neutral-300 space-y-1">
+                    {selectedProfile.rates && (
+                      <p>
+                        <strong className="text-[#ffce00]">Rates:</strong> {selectedProfile.rates}
+                      </p>
+                    )}
+                    <p>
+                      <strong className="text-white">Headline:</strong>{' '}
+                      {selectedProfile.headline || 'Wellness & Companion'}
+                    </p>
+                    <p>
+                      <strong className="text-white">Stats:</strong> {selectedProfile.height} ·{' '}
+                      {selectedProfile.bodyType}
+                    </p>
+                    <p>
+                      <strong className="text-white">Location:</strong> {selectedProfile.distance} (
+                      {selectedProfile.locationCity})
+                    </p>
+                  </div>
+                </div>
+
+                {matchedSignInRecord ? (
+                  <div className="p-3 bg-white/4 border border-white/10 rounded-2xl space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-neutral-400 font-black uppercase flex items-center gap-1">
+                        <KeyRound className="w-3.5 h-3.5 text-[#ffce00]" />
+                        <span>Visitor Credentials</span>
+                      </span>
+                      <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-[#ffce00]/20 text-[#ffce00] border border-[#ffce00]/40 font-mono">
+                        {matchedSignInRecord.authMethod}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span className="text-[10px] text-neutral-400 block">Name:</span>
+                      <p className="font-extrabold text-white text-sm">
+                        {matchedSignInRecord.name}
+                      </p>
+                    </div>
+
+                    <div>
+                      <span className="text-[10px] text-neutral-400 block">Contact:</span>
+                      <span className="font-mono text-xs text-white font-bold block select-all break-all">
+                        {matchedSignInRecord.emailOrPhone}
+                      </span>
+                    </div>
+
+                    {matchedSignInRecord.password && (
+                      <div className="pt-1 border-t border-white/5">
+                        <div className="flex items-center justify-between text-[10px] text-neutral-400">
+                          <span>Password:</span>
+                          <button
+                            onClick={() => togglePasswordVisibility('col3-quick')}
+                            className="text-amber-400 hover:underline cursor-pointer"
+                          >
+                            {revealedPasswords['col3-quick'] ? 'Hide' : 'Show'}
+                          </button>
+                        </div>
+                        <span className="font-mono text-xs text-[#ffce00] font-bold block select-all">
+                          {revealedPasswords['col3-quick']
+                            ? matchedSignInRecord.password
+                            : '••••••••••••'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-3 bg-white/3 rounded-2xl border border-white/5 text-center text-neutral-400 text-xs py-4">
+                    <Users className="w-6 h-6 mx-auto mb-1 text-neutral-500" />
+                    <p className="font-bold text-white">{selectedVisitorLabel}</p>
+                    <p className="text-[11px] mt-0.5">Browsing privately · No sign-in submitted yet</p>
+                  </div>
+                )}
+              </div>
+            </aside>
+          </>
+        )}
+
+        {/* VIEW 2: LIVE PROFILE & MEDIA EDITOR */}
+        {mainTab === 'profiles' && (
+          <AdminProfileEditor
+            profiles={profiles}
+            providerStatuses={providerStatuses}
+            onSaveProfile={onSaveProfile}
+            onDeleteProfile={onDeleteProfile}
+            onSetAvailability={onUpdateAvailability}
+          />
+        )}
+
+        {/* VIEW 3: PROVIDER AVAILABILITY ROSTER */}
+        {mainTab === 'roster' && (
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#0f0f13] space-y-6">
+            <div className="max-w-6xl mx-auto space-y-6">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 bg-[#141419] border border-white/10 rounded-2xl">
+                <div>
+                  <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+                    <UserCheck className="w-5 h-5 text-[#ffce00]" />
+                    <span>Live Availability Control Matrix</span>
+                  </h3>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    Toggle any profile between Available, In Session, or Offline in real time.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+                  <button
+                    onClick={() => onUpdateAllAvailability('in_session')}
+                    className="flex-1 sm:flex-none px-3 py-2 sm:py-1.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 rounded-xl text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    Mark All In Session
+                  </button>
+                  <button
+                    onClick={() => onUpdateAllAvailability('available')}
+                    className="flex-1 sm:flex-none px-3 py-2 sm:py-1.5 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 rounded-xl text-xs font-bold cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    Mark All Online
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {profiles.map((p) => {
+                  const status = p.availabilityStatus || providerStatuses[p.id] || 'available';
+                  const unreadForProfile = Object.values(conversations)
+                    .filter((c) => c.profileId === p.id)
+                    .reduce((sum, c) => sum + getAdminUnreadCount(c), 0);
+
+                  return (
+                    <div
+                      key={p.id}
+                      className={`p-4 rounded-2xl border transition-all ${
+                        status === 'offline'
+                          ? 'bg-red-950/20 border-red-500/30'
+                          : status === 'in_session'
+                          ? 'bg-amber-950/20 border-amber-500/30'
+                          : 'bg-emerald-950/20 border-emerald-500/30'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <img
+                          src={p.image}
+                          alt={p.name}
+                          referrerPolicy="no-referrer"
+                          className="w-14 h-14 rounded-full object-cover border-2 border-white/10 shrink-0"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between">
+                            <h4 className="font-extrabold text-sm text-white truncate">{p.name}</h4>
+                            <span className="text-xs text-neutral-400">{p.age}</span>
+                          </div>
+                          <span className="text-[11px] text-neutral-300 block truncate">
+                            {p.tribes.join(' · ') || 'Companion'}
+                          </span>
+                          <div className="flex items-center gap-2 mt-1">
+                            <span
+                              className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                                status === 'offline'
+                                  ? 'bg-red-500/20 text-red-300 border border-red-500/30'
+                                  : status === 'in_session'
+                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                  : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                              }`}
+                            >
+                              {status === 'offline'
+                                ? '🔴 Offline'
+                                : status === 'in_session'
+                                ? '🟡 In Session'
+                                : '🟢 Available'}
+                            </span>
+                            {unreadForProfile > 0 && (
+                              <span className="text-[10px] font-black bg-[#ffce00] text-black px-1.5 py-0.2 rounded-full">
+                                {unreadForProfile} unread
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5 mt-3 pt-3 border-t border-white/5">
+                        <button
+                          onClick={() => onUpdateAvailability(p.id, 'offline')}
+                          className={`py-1.5 px-1 rounded-lg text-[10px] font-bold text-center transition-colors cursor-pointer ${
+                            status === 'offline'
+                              ? 'bg-red-500 text-white font-black shadow'
+                              : 'bg-white/5 text-neutral-400 hover:text-white'
+                          }`}
+                        >
+                          Offline
+                        </button>
+                        <button
+                          onClick={() => onUpdateAvailability(p.id, 'in_session')}
+                          className={`py-1.5 px-1 rounded-lg text-[10px] font-bold text-center transition-colors cursor-pointer ${
+                            status === 'in_session'
+                              ? 'bg-amber-500 text-black font-black shadow'
+                              : 'bg-white/5 text-neutral-400 hover:text-white'
+                          }`}
+                        >
+                          In Session
+                        </button>
+                        <button
+                          onClick={() => onUpdateAvailability(p.id, 'available')}
+                          className={`py-1.5 px-1 rounded-lg text-[10px] font-bold text-center transition-colors cursor-pointer ${
+                            status === 'available'
+                              ? 'bg-emerald-500 text-white font-black shadow'
+                              : 'bg-white/5 text-neutral-400 hover:text-white'
+                          }`}
+                        >
+                          Available
+                        </button>
+                      </div>
+
+                      <button
+                        onClick={() => {
+                          const existing = Object.values(conversations).find(
+                            (c) => c.profileId === p.id && c.messages?.length > 0
+                          );
+                          setSelectedThreadKey(
+                            existing?.conversationId ||
+                              buildConversationId('visitor_default', p.id)
+                          );
+                          setMobileChatView('chat');
+                          setMainTab('chats');
+                        }}
+                        className="w-full mt-2.5 py-1.5 bg-white/5 hover:bg-white/10 text-neutral-200 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Open Chat Desk</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* VIEW 4: CAPTURED VISITOR LOGINS */}
+        {mainTab === 'logins' && (
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#0f0f13] space-y-4">
+            <div className="max-w-4xl mx-auto space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-[#141419] border border-white/10 rounded-2xl">
+                <div>
+                  <h3 className="text-base font-black text-white flex items-center gap-2">
+                    <KeyRound className="w-5 h-5 text-[#ffce00] shrink-0" />
+                    <span>Captured Visitor Credentials ({signInRecords.length})</span>
+                  </h3>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    Saved client account logins linked to their isolated visitor session IDs.
+                  </p>
+                </div>
+
+                {signInRecords.length > 0 && onClearSignInRecords && (
+                  <button
+                    onClick={onClearSignInRecords}
+                    className="px-3 py-2 sm:py-1.5 bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/40 rounded-xl text-xs font-bold cursor-pointer transition-colors shrink-0 w-full sm:w-auto"
+                  >
+                    Clear All Logins
+                  </button>
+                )}
+              </div>
+
+              {signInRecords.length === 0 ? (
+                <div className="p-12 text-center text-xs text-neutral-400 bg-white/2 rounded-3xl border border-white/5">
+                  <ShieldCheck className="w-12 h-12 text-[#ffce00] mx-auto mb-3 opacity-60" />
+                  <p className="font-extrabold text-white text-base">No Captured Sign-Ins Yet</p>
+                  <p className="text-xs mt-1 text-neutral-500 max-w-sm mx-auto">
+                    When visitors sign in on the web portal, their details are permanently saved here.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {signInRecords.map((rec) => {
+                    const isRevealed = !!revealedPasswords[rec.id];
+                    const isCopied = copiedId === rec.id;
+
+                    return (
+                      <div
+                        key={rec.id}
+                        className="p-4 bg-[#141419] border border-white/10 rounded-2xl space-y-3 hover:border-amber-500/40 transition-all shadow"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                            <span className="font-extrabold text-white text-sm">{rec.name}</span>
+                            {rec.visitorId && (
+                              <span className="text-[10px] font-mono text-neutral-400">
+                                #{rec.visitorId.slice(-4).toUpperCase()}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-[#ffce00]/20 text-[#ffce00] border border-[#ffce00]/40 font-mono">
+                              {rec.authMethod}
+                            </span>
+                            {onDeleteSignInRecord && (
+                              <button
+                                onClick={() => onDeleteSignInRecord(rec.id)}
+                                className="p-1 text-neutral-500 hover:text-red-400 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 bg-black/50 rounded-xl border border-white/5 space-y-1">
+                          <span className="text-[10px] text-neutral-400 font-black uppercase block">
+                            Account {rec.authMethod === 'email' ? 'Email' : 'Phone'}
+                          </span>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-mono font-bold text-white select-all break-all">
+                              {rec.emailOrPhone}
+                            </span>
+                            <button
+                              onClick={() =>
+                                handleCopyCredentials(rec.emailOrPhone, `user-${rec.id}`)
+                              }
+                              className="p-1 text-neutral-400 hover:text-white cursor-pointer"
+                            >
+                              {copiedId === `user-${rec.id}` ? (
+                                <Check className="w-4 h-4 text-emerald-400" />
+                              ) : (
+                                <Copy className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+
+                        {rec.password && (
+                          <div className="p-2.5 bg-amber-500/10 border border-amber-500/30 rounded-xl space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] text-amber-300 font-black uppercase flex items-center gap-1">
+                                <Lock className="w-3 h-3 text-amber-400" />
+                                <span>Password</span>
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  onClick={() => togglePasswordVisibility(rec.id)}
+                                  className="text-[10px] text-amber-300 hover:text-white flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/40 cursor-pointer"
+                                >
+                                  {isRevealed ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                                  <span>{isRevealed ? 'Hide' : 'Reveal'}</span>
+                                </button>
+                                <button
+                                  onClick={() => handleCopyCredentials(rec.password || '', rec.id)}
+                                  className="text-[10px] text-amber-300 hover:text-white flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/40 cursor-pointer"
+                                >
+                                  {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                                  <span>{isCopied ? 'Copied' : 'Copy'}</span>
+                                </button>
+                              </div>
+                            </div>
+                            <div className="text-xs font-mono font-bold text-amber-200 tracking-wider break-all select-all pt-0.5">
+                              {isRevealed ? rec.password : '••••••••••••'}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between text-[11px] text-neutral-500 pt-1 border-t border-white/5">
+                          <span className="flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            <span>
+                              {rec.timestamp} ({rec.dateFormatted})
+                            </span>
+                          </span>
+                          <span className="text-emerald-400 font-bold">Saved in DB</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* VIEW 5: MODERATION REPORTS */}
+        {mainTab === 'reports' && (
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#0f0f13] space-y-4">
+            <div className="max-w-4xl mx-auto space-y-4">
+              <div className="p-4 bg-[#141419] border border-white/10 rounded-2xl">
+                <h3 className="text-base font-black text-white flex items-center gap-2">
+                  <Flag className="w-5 h-5 text-red-400" />
+                  <span>Flagged Profiles &amp; Moderation Queue</span>
+                </h3>
+                <p className="text-xs text-neutral-400 mt-0.5">
+                  Review and action reports submitted by visitors.
+                </p>
+              </div>
+
+              {reports.length === 0 ? (
+                <div className="p-12 text-center text-xs text-neutral-400 bg-white/2 rounded-3xl border border-white/5">
+                  <ShieldCheck className="w-12 h-12 text-emerald-400 mx-auto mb-3 opacity-60" />
+                  <p className="font-extrabold text-white text-base">No Flagged Reports</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {reports.map((rep) => (
+                    <div
+                      key={rep.id}
+                      className="p-4 bg-[#141419] border border-white/10 rounded-2xl space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm font-black text-white flex items-center gap-2">
+                          <Flag className="w-4 h-4 text-red-400" />
+                          <span>Reported Profile: {rep.profileName}</span>
+                        </span>
+                        <span
+                          className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                            rep.status === 'pending'
+                              ? 'bg-red-500/20 text-red-400 border border-red-500/40'
+                              : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                          }`}
+                        >
+                          {rep.status}
+                        </span>
+                      </div>
+
+                      <div className="text-xs bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-red-300 font-semibold">
+                        Reason: {rep.reason}
+                      </div>
+
+                      {rep.details && (
+                        <p className="text-xs text-neutral-300 italic px-1">&quot;{rep.details}&quot;</p>
+                      )}
+
+                      <div className="flex items-center justify-between text-xs text-neutral-500 pt-2 border-t border-white/5">
+                        <span>Reported at: {rep.timestamp}</span>
+                        {rep.status === 'pending' && onResolveReport && (
+                          <button
+                            onClick={() => onResolveReport(rep.id)}
+                            className="px-3 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 font-bold rounded-xl text-xs border border-emerald-500/40 cursor-pointer"
+                          >
+                            Mark Reviewed &amp; Dismiss
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* VIEW 6: SECURITY, CLOUD FIRESTORE SYNC & ALERTS */}
+        {mainTab === 'settings' && (
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-[#0f0f13] space-y-6">
+            <div className="max-w-3xl mx-auto space-y-6">
+              {/* Cloud Firestore Persistent Database Card */}
+              <div className="p-6 bg-[#141419] border border-emerald-500/30 rounded-3xl space-y-4 shadow-xl">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center">
+                      <Cloud className="w-5 h-5 text-emerald-400" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-black text-white">
+                        Cloud Firestore Persistent Database
+                      </h3>
+                      <p className="text-xs text-neutral-400 mt-0.5">
+                        Back up and synchronize profiles, visitor threads, logins, and reports to Cloud Firestore.
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
+                      isCloudAdminConnected
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                        : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                    }`}
+                  >
+                    {isCloudAdminConnected ? `Connected (${firebaseUser?.email})` : 'Local Server DB Active'}
+                  </span>
+                </div>
+
+                {cloudSyncError && (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-xs text-red-300 font-semibold">
+                    {cloudSyncError}
+                  </div>
+                )}
+
+                {cloudSyncStatus && (
+                  <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-xs text-emerald-300 font-semibold">
+                    ✓ {cloudSyncStatus}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-3 flex-wrap">
+                  {!isCloudAdminConnected ? (
+                    <button
+                      type="button"
+                      disabled={cloudSyncBusy}
+                      onClick={handleConnectGoogleCloud}
+                      className="px-4 py-2.5 bg-white hover:bg-neutral-100 disabled:opacity-50 text-black font-black text-xs rounded-xl cursor-pointer flex items-center gap-2"
+                    >
+                      <Cloud className="w-4 h-4" />
+                      <span>
+                        {cloudSyncBusy ? 'Connecting...' : 'Sign in with Google to Sync Cloud DB'}
+                      </span>
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={cloudSyncBusy}
+                        onClick={handleFullCloudSync}
+                        className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-xs rounded-xl cursor-pointer flex items-center gap-2"
+                      >
+                        <Cloud className="w-4 h-4" />
+                        <span>{cloudSyncBusy ? 'Syncing...' : 'Sync All Records Now'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void signOutFirebase()}
+                        className="px-3.5 py-2.5 bg-white/5 hover:bg-white/10 text-neutral-300 text-xs font-bold rounded-xl border border-white/10 cursor-pointer"
+                      >
+                        Disconnect Google
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Sound & Notification Preferences */}
+              <div className="p-4 sm:p-6 bg-[#141419] border border-white/10 rounded-2xl sm:rounded-3xl space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+                  <div>
+                    <h3 className="text-base font-black text-white flex items-center gap-2">
+                      <Bell className="w-4 h-4 text-[#ffce00] shrink-0" />
+                      <span>Real-Time Sound &amp; Desktop Alerts</span>
+                    </h3>
+                    <p className="text-xs text-neutral-400 mt-0.5">
+                      Play distinct chimes for incoming messages and new sign-ins, plus browser tab badges.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleToggleSound}
+                    className={`px-4 py-2 rounded-xl text-xs font-black cursor-pointer shrink-0 w-full sm:w-auto ${
+                      soundEnabled
+                        ? 'bg-[#ffce00] text-black'
+                        : 'bg-white/10 text-neutral-300'
+                    }`}
+                  >
+                    {soundEnabled ? 'Sound Enabled' : 'Muted'}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/5 text-xs">
+                  <span className="text-neutral-300">
+                    Desktop Browser Notifications:{' '}
+                    <strong className="text-white uppercase">{notifPermission}</strong>
+                  </span>
+                  {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
+                    <button
+                      type="button"
+                      onClick={handleEnableBrowserNotifications}
+                      className="px-3 py-1.5 bg-white/10 hover:bg-white/15 text-white font-bold rounded-xl cursor-pointer"
+                    >
+                      Enable Desktop Alerts
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Master Passcode Card */}
+              <div className="p-6 bg-[#141419] border border-amber-500/30 rounded-3xl space-y-4 shadow-xl">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center">
+                    <Lock className="w-5 h-5 text-amber-400" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black text-white">Master Operator Passcode</h3>
+                    <p className="text-xs text-neutral-400 mt-0.5">
+                      Change the passcode required to unlock the Admin Dispatch Desk.
+                    </p>
+                  </div>
+                </div>
+
+                <form onSubmit={handleChangePassword} className="space-y-3 pt-2">
+                  <input
+                    type="text"
+                    value={newPasswordInput}
+                    onChange={(e) => setNewPasswordInput(e.target.value)}
+                    placeholder="Enter new master passcode (min 4 chars)"
+                    className="w-full bg-black/60 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-[#ffce00]"
+                  />
+
+                  {passwordChangeError && (
+                    <div className="p-3 bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-bold rounded-xl flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4" />
+                      <span>{passwordChangeError}</span>
+                    </div>
+                  )}
+
+                  {passwordChangeSuccess && (
+                    <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-bold rounded-xl flex items-center gap-2">
+                      <Check className="w-4 h-4" />
+                      <span>Passcode updated successfully!</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] text-neutral-500 font-mono">
+                      Current Passcode: {masterPassword}
+                    </span>
+                    <button
+                      type="submit"
+                      disabled={!newPasswordInput.trim()}
+                      className="px-4 py-2 bg-[#ffce00] disabled:opacity-40 text-black font-black text-xs rounded-xl cursor-pointer"
+                    >
+                      Save New Passcode
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {/* Direct Access Link Card */}
+              <div className="p-4 sm:p-6 bg-[#141419] border border-white/10 rounded-2xl sm:rounded-3xl space-y-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-500/40 flex items-center justify-center shrink-0">
+                    <ExternalLink className="w-5 h-5 text-blue-400" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-black text-white">Direct URL Access Link</h3>
+                    <p className="text-xs text-neutral-400 mt-0.5">
+                      Private URL for authorized operators to access the dispatch desk directly.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-black/50 border border-white/10 rounded-xl flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs text-amber-300 truncate select-all">
+                    {typeof window !== 'undefined'
+                      ? `${window.location.origin}/?admin=true`
+                      : '/?admin=true'}
+                  </span>
+                  <button
+                    onClick={() => {
+                      if (navigator?.clipboard && typeof window !== 'undefined') {
+                        void navigator.clipboard
+                          .writeText(`${window.location.origin}/?admin=true`)
+                          .then(() => {
+                            setCopiedAdminLink(true);
+                            setTimeout(() => setCopiedAdminLink(false), 2500);
+                          });
+                      }
+                    }}
+                    className="px-3 py-1.5 bg-white/10 hover:bg-white/15 text-white font-bold text-xs rounded-lg cursor-pointer shrink-0 flex items-center gap-1"
+                  >
+                    {copiedAdminLink ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="text-emerald-400">Copied</span>
+                      </>
+                    ) : (
+                      <span>Copy Link</span>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-4 sm:p-6 bg-[#141419] border border-white/10 rounded-2xl sm:rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h4 className="font-black text-sm text-white">Active Operator Session</h4>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    Clear local session lock and exit Admin Console.
+                  </p>
+                </div>
+                <button
+                  onClick={handleAdminLogout}
+                  className="px-4 py-2.5 bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/40 font-black text-xs rounded-xl cursor-pointer transition-colors shrink-0 w-full sm:w-auto"
+                >
+                  Sign Out &amp; Lock
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

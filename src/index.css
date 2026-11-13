@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+  h1, h2, h3, .font-display {
+    font-family: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Custom background gold dot matrix pattern mimicking world gayborhood map */
+.bg-world-dots {
+  background-color: #0b0b0c;
+  background-image: 
+    radial-gradient(circle at 75% 25%, rgba(255, 206, 0, 0.14) 0%, transparent 45%),
+    radial-gradient(circle at 30% 70%, rgba(255, 206, 0, 0.08) 0%, transparent 40%),
+    radial-gradient(rgba(255, 206, 0, 0.18) 1.5px, transparent 1.5px);
+  background-size: 100% 100%, 100% 100%, 18px 18px;
+}
+
+.bg-grindr-yellow {
+  background-color: #ffce00;
+}
+
+.text-grindr-yellow {
+  color: #ffce00;
+}
+
+.border-grindr-yellow {
+  border-color: #ffce00;
+}
+
+/* Subtle clean scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.03);
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 206, 0, 0.4);
+}
+

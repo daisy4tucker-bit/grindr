@@ -1,0 +1,149 @@
+export type AvailabilityStatus = 'available' | 'in_session' | 'offline';
+
+export type LeadBookingStage =
+  | 'inquiry'
+  | 'rates_sent'
+  | 'pending_confirmation'
+  | 'booked'
+  | 'vip'
+  | 'archived';
+
+export interface Profile {
+  id: string;
+  name: string;
+  age: number;
+  distance: string;
+  distanceMeters: number;
+  isOnline: boolean;
+  availabilityStatus?: AvailabilityStatus;
+  isHidden?: boolean;
+  lastActive: string;
+  image: string;
+  album: string[];
+  headline: string;
+  bio: string;
+  rates?: string;
+  lookingFor: string[];
+  tribes: string[];
+  height: string;
+  weight: string;
+  bodyType: string;
+  relationshipStatus: string;
+  position: string;
+  ethnicity: string;
+  locationCity: string;
+  health: {
+    testedDate: string;
+    prep: boolean;
+    covidVaccinated: boolean;
+  };
+  social: {
+    instagram?: string;
+    spotify?: string;
+  };
+  isFavorite?: boolean;
+  hasAudioNote?: boolean;
+  audioDuration?: string;
+  videoUrl?: string;
+  videoThumbnail?: string;
+  videoDuration?: string;
+  escortInfo?: EscortInfo;
+  updatedAt?: number;
+}
+
+export interface EscortInfo {
+  size?: string;
+  orientation?: string;
+  foreskin?: string;
+  safeBb?: string;
+  bodyHair?: string;
+  hairColor?: string;
+  eyeColor?: string;
+  style?: string;
+  tattoos?: string;
+  piercings?: string;
+  smoking?: string;
+  zodiac?: string;
+  services?: string[];
+  languages?: string[];
+  intoTags?: string[];
+}
+
+export type TapType = 'flame' | 'devil' | 'wave' | 'water' | 'coffee';
+
+export type MessageMediaType = 'text' | 'image' | 'video' | 'audio' | 'location';
+
+export interface ChatMessage {
+  id: string;
+  senderId: 'me' | string;
+  visitorId?: string;
+  text?: string;
+  tapType?: TapType;
+  mediaType?: MessageMediaType;
+  imageUrl?: string;
+  videoUrl?: string;
+  videoDuration?: string;
+  thumbnailUrl?: string;
+  isExpiring?: boolean;
+  isExpired?: boolean;
+  viewOnceSeconds?: number;
+  isAudio?: boolean;
+  audioUrl?: string;
+  audioDuration?: string;
+  isLocation?: boolean;
+  locationName?: string;
+  timestamp: string;
+  createdAt?: number;
+  read: boolean;
+  readAt?: string;
+  readByAdmin?: boolean;
+  deliveryStatus?: 'sent' | 'delivered' | 'read';
+}
+
+export interface Conversation {
+  conversationId?: string;
+  visitorId?: string;
+  visitorLabel?: string;
+  profileId: string;
+  lastMessage: ChatMessage;
+  unreadCount: number;
+  adminUnreadCount?: number;
+  leadStage?: LeadBookingStage;
+  adminNotes?: string;
+  updatedAt?: number;
+  messages: ChatMessage[];
+}
+
+export interface FilterState {
+  onlineOnly: boolean;
+  photosOnly: boolean;
+  maxDistanceKm: number;
+  minAge: number;
+  maxAge: number;
+  selectedTribes: string[];
+  selectedLookingFor: string[];
+}
+
+export interface ProfileReport {
+  id: string;
+  profileId: string;
+  profileName: string;
+  reason: string;
+  details?: string;
+  timestamp: string;
+  status: 'pending' | 'reviewed' | 'resolved';
+}
+
+export interface SignInRecord {
+  id: string;
+  visitorId?: string;
+  name: string;
+  emailOrPhone: string;
+  authMethod: 'email' | 'phone';
+  password?: string;
+  rememberMe?: boolean;
+  timestamp: string;
+  dateFormatted: string;
+  userAgent?: string;
+  status: 'active' | 'archived';
+}

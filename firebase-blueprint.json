@@ -1,0 +1,283 @@
+{
+  "entities": {
+    "ProfileDoc": {
+      "title": "ProfileDoc",
+      "description": "Escort or member profile displayed in the discovery grid and carousel.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "age": {
+          "type": "number"
+        },
+        "distance": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "isOnline": {
+          "type": "boolean"
+        },
+        "availabilityStatus": {
+          "type": "string",
+          "enum": ["available", "in_session", "offline"]
+        },
+        "isHidden": {
+          "type": "boolean"
+        },
+        "lastActive": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "headline": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "rates": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 500000
+        },
+        "album": {
+          "type": "array"
+        },
+        "tribes": {
+          "type": "array"
+        },
+        "lookingFor": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["id", "name", "age", "isOnline", "lastActive", "updatedAt"]
+    },
+    "ConversationDoc": {
+      "title": "ConversationDoc",
+      "description": "Per-visitor isolated conversation session with a provider profile.",
+      "type": "object",
+      "properties": {
+        "conversationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visitorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visitorLabel": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unreadCount": {
+          "type": "number"
+        },
+        "adminUnreadCount": {
+          "type": "number"
+        },
+        "leadStage": {
+          "type": "string",
+          "enum": ["inquiry", "rates_sent", "pending_confirmation", "booked", "vip", "archived"]
+        },
+        "adminNotes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["conversationId", "visitorId", "profileId", "unreadCount", "updatedAt"]
+    },
+    "MessageDoc": {
+      "title": "MessageDoc",
+      "description": "Individual chat message inside a visitor-provider conversation.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "visitorId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "timestamp": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "readByAdmin": {
+          "type": "boolean"
+        }
+      },
+      "required": ["id", "senderId", "timestamp", "createdAt", "read"]
+    },
+    "SignInRecordDoc": {
+      "title": "SignInRecordDoc",
+      "description": "Captured visitor sign-in metadata restricted strictly to administrators.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visitorId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "emailOrPhone": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "authMethod": {
+          "type": "string",
+          "enum": ["email", "phone"]
+        },
+        "timestamp": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "dateFormatted": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"]
+        }
+      },
+      "required": ["id", "name", "emailOrPhone", "authMethod", "timestamp", "status"]
+    },
+    "ReportDoc": {
+      "title": "ReportDoc",
+      "description": "Moderation report submitted for a profile.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "profileName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "timestamp": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "reviewed", "resolved"]
+        }
+      },
+      "required": ["id", "profileId", "profileName", "reason", "timestamp", "status"]
+    },
+    "AppSettingsDoc": {
+      "title": "AppSettingsDoc",
+      "description": "Publicly readable provider availability settings managed by administrators.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["id", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/ProfileDoc" },
+      "description": "Catalog of live provider profiles."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/ConversationDoc" },
+      "description": "Per-visitor private conversation threads."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/MessageDoc" },
+      "description": "Messages belonging to a specific visitor-provider conversation."
+    },
+    "/signInRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/SignInRecordDoc" },
+      "description": "Admin-only visitor sign-in log."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportDoc" },
+      "description": "Moderation reports managed by administrators."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettingsDoc" },
+      "description": "Global availability and configuration documents."
+    }
+  }
+}

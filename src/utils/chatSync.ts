@@ -1,0 +1,318 @@
+/**
+ * Real-Time Cross-Device & Cross-Tab Live Chat Synchronization
+ * Combines Server-Sent Events (/api/chat/events) with BroadcastChannel + localStorage
+ * and strict per-visitor session isolation.
+ */
+
+import {
+  ChatMessage,
+  TapType,
+  SignInRecord,
+  Conversation,
+  ProfileReport,
+  Profile,
+  LeadBookingStage,
+} from '../types';
+
+export interface VisitorSession {
+  visitorId: string;
+  visitorLabel: string;
+}
+
+const VISITOR_ID_KEY = 'grindr_visitor_session_id';
+const VISITOR_LABEL_KEY = 'grindr_visitor_session_label';
+
+export function getOrCreateVisitorSession(): VisitorSession {
+  if (typeof window === 'undefined') {
+    return { visitorId: 'vis_server', visitorLabel: 'Visitor #0000' };
+  }
+  try {
+    let visitorId = localStorage.getItem(VISITOR_ID_KEY) || '';
+    if (!visitorId || !/^[a-zA-Z0-9_\-]+$/.test(visitorId)) {
+      const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+      const tsPart = Date.now().toString(36).slice(-4).toUpperCase();
+      visitorId = `vis_${tsPart}${rand}`;
+      localStorage.setItem(VISITOR_ID_KEY, visitorId);
+    }
+    let visitorLabel = localStorage.getItem(VISITOR_LABEL_KEY) || '';
+    if (!visitorLabel) {
+      visitorLabel = `Visitor #${visitorId.slice(-4).toUpperCase()}`;
+      localStorage.setItem(VISITOR_LABEL_KEY, visitorLabel);
+    }
+    return { visitorId, visitorLabel };
+  } catch {
+    const fallbackId = `vis_${Date.now().toString(36).toUpperCase()}`;
+    return {
+      visitorId: fallbackId,
+      visitorLabel: `Visitor #${fallbackId.slice(-4).toUpperCase()}`,
+    };
+  }
+}
+
+export function updateVisitorSessionLabel(name: string): VisitorSession {
+  const session = getOrCreateVisitorSession();
+  const cleanName = name.trim();
+  if (!cleanName) return session;
+  const tag = session.visitorId.slice(-4).toUpperCase();
+  const updatedLabel = `${cleanName} · #${tag}`;
+  try {
+    localStorage.setItem(VISITOR_LABEL_KEY, updatedLabel);
+  } catch {
+    // Ignore storage error
+  }
+  return { ...session, visitorLabel: updatedLabel };
+}
+
+export function buildConversationId(visitorId: string, profileId: string): string {
+  const cleanVisitor = (visitorId || 'visitor_default').replace(/[^a-zA-Z0-9_\-]/g, '_');
+  const cleanProfile = (profileId || 'profile').replace(/[^a-zA-Z0-9_\-]/g, '_');
+  return `${cleanVisitor}__${cleanProfile}`;
+}
+
+export function parseConversationId(conversationId: string): {
+  visitorId: string;
+  profileId: string;
+} {
+  const sepIndex = conversationId.indexOf('__');
+  if (sepIndex === -1) {
+    return { visitorId: 'visitor_default', profileId: conversationId };
+  }
+  return {
+    visitorId: conversationId.slice(0, sepIndex),
+    profileId: conversationId.slice(sepIndex + 2),
+  };
+}
+
+export interface ChatSyncEvent {
+  type:
+    | 'NEW_MESSAGE'
+    | 'SEND_TAP'
+    | 'TYPING'
+    | 'MEDIA_EXPIRED'
+    | 'MESSAGES_READ'
+    | 'SIGN_IN'
+    | 'PROFILES_UPDATED'
+    | 'PROVIDER_STATUSES_UPDATED'
+    | 'REPORT_CREATED'
+    | 'CONNECTED';
+  conversationId?: string;
+  visitorId?: string;
+  visitorLabel?: string;
+  profileId?: string;
+  senderRole?: 'visitor' | 'escort';
+  message?: ChatMessage;
+  tapType?: TapType;
+  isTyping?: boolean;
+  messageId?: string;
+  readAt?: string;
+  signInRecord?: SignInRecord;
+  profiles?: Profile[];
+  providerStatuses?: Record<string, string>;
+  report?: ProfileReport;
+  timestamp: number;
+}
+
+export interface ServerChatState {
+  conversations: Record<string, Conversation>;
+  signInRecords: SignInRecord[];
+  reports: ProfileReport[];
+  providerStatuses: Record<string, string>;
+  profiles?: Profile[];
+}
+
+const CHANNEL_NAME = 'grindr_private_chat_sync_v1';
+let channel: BroadcastChannel | null = null;
+
+try {
+  if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+    channel = new BroadcastChannel(CHANNEL_NAME);
+  }
+} catch {
+  // Ignore BroadcastChannel unavailability
+}
+
+async function postJSON(url: string, body: unknown, method: 'POST' | 'PUT' | 'DELETE' = 'POST') {
+  try {
+    await fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: method === 'DELETE' ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    // Fallback to local sync if network temporarily unavailable
+  }
+}
+
+export async function fetchServerChatState(options?: {
+  visitorId?: string;
+  admin?: boolean;
+}): Promise<ServerChatState | null> {
+  try {
+    const params = new URLSearchParams();
+    if (options?.admin) {
+      params.set('admin', 'true');
+    } else if (options?.visitorId) {
+      params.set('visitorId', options.visitorId);
+    }
+    const qs = params.toString();
+    const res = await fetch(`/api/chat/state${qs ? `?${qs}` : ''}`);
+    if (!res.ok) return null;
+    return (await res.json()) as ServerChatState;
+  } catch {
+    return null;
+  }
+}
+
+export async function seedServerProfilesIfEmpty(profiles: Profile[]): Promise<void> {
+  await postJSON('/api/profiles/bulk', { profiles });
+}
+
+export async function saveProfileToServer(profile: Profile): Promise<void> {
+  await postJSON(`/api/profiles/${encodeURIComponent(profile.id)}`, { profile }, 'PUT');
+}
+
+export async function deleteProfileFromServer(profileId: string): Promise<void> {
+  await postJSON(`/api/profiles/${encodeURIComponent(profileId)}`, {}, 'DELETE');
+}
+
+export async function syncConversationMetaToServer(meta: {
+  conversationId: string;
+  visitorId: string;
+  visitorLabel?: string;
+  profileId: string;
+  leadStage?: LeadBookingStage;
+  adminNotes?: string;
+}): Promise<void> {
+  await postJSON('/api/admin/conversation-meta', meta);
+}
+
+export async function deleteServerSignInRecord(id: string): Promise<void> {
+  await postJSON(`/api/admin/signin/${encodeURIComponent(id)}`, {}, 'DELETE');
+}
+
+export async function clearServerSignInRecords(): Promise<void> {
+  await postJSON('/api/admin/signin', {}, 'DELETE');
+}
+
+export async function syncReportToServer(report: ProfileReport): Promise<void> {
+  await postJSON('/api/reports', { report });
+}
+
+export async function resolveServerReport(reportId: string): Promise<void> {
+  await postJSON(`/api/reports/${encodeURIComponent(reportId)}/resolve`, {});
+}
+
+export async function syncProviderStatusesToServer(
+  providerStatuses: Record<string, string>
+): Promise<void> {
+  await postJSON('/api/provider-statuses', { providerStatuses });
+}
+
+export function broadcastChatEvent(event: Omit<ChatSyncEvent, 'timestamp'>) {
+  const payload: ChatSyncEvent = {
+    ...event,
+    timestamp: Date.now(),
+  };
+
+  // 1. Broadcast via native BroadcastChannel (same browser instant sync)
+  if (channel) {
+    try {
+      channel.postMessage(payload);
+    } catch {
+      // Ignore
+    }
+  }
+
+  // 2. Storage event fallback for cross-tab sync
+  try {
+    localStorage.setItem('grindr_chat_sync_event', JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota
+  }
+
+  // 3. Persist & fan out via backend SSE so separate browsers/devices stay in sync
+  if (event.type === 'NEW_MESSAGE' && event.profileId && event.message) {
+    void postJSON('/api/chat/message', {
+      conversationId: event.conversationId,
+      visitorId: event.visitorId,
+      visitorLabel: event.visitorLabel,
+      profileId: event.profileId,
+      senderRole: event.senderRole || (event.message.senderId === 'me' ? 'visitor' : 'escort'),
+      message: event.message,
+    });
+  } else if (event.type === 'MESSAGES_READ' && event.profileId) {
+    void postJSON('/api/chat/read', {
+      conversationId: event.conversationId,
+      visitorId: event.visitorId,
+      profileId: event.profileId,
+      byRole: event.senderRole || 'visitor',
+      readAt: event.readAt,
+    });
+  } else if (event.type === 'MEDIA_EXPIRED' && event.messageId) {
+    void postJSON('/api/chat/expire', { messageId: event.messageId });
+  } else if (event.type === 'TYPING' && event.profileId) {
+    void postJSON('/api/chat/typing', {
+      conversationId: event.conversationId,
+      visitorId: event.visitorId,
+      profileId: event.profileId,
+      senderRole: event.senderRole || 'visitor',
+      isTyping: Boolean(event.isTyping),
+    });
+  } else if (event.type === 'SIGN_IN' && event.signInRecord) {
+    void postJSON('/api/admin/signin', { signInRecord: event.signInRecord });
+  }
+}
+
+export function subscribeToChatEvents(callback: (event: ChatSyncEvent) => void): () => void {
+  const onBroadcastMessage = (e: MessageEvent<ChatSyncEvent>) => {
+    if (e.data && e.data.type) {
+      callback(e.data);
+    }
+  };
+
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === 'grindr_chat_sync_event' && e.newValue) {
+      try {
+        const data: ChatSyncEvent = JSON.parse(e.newValue);
+        callback(data);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  if (channel) {
+    channel.addEventListener('message', onBroadcastMessage);
+  }
+  window.addEventListener('storage', onStorage);
+
+  // Subscribe to Server-Sent Events for cross-browser / cross-device sync
+  let eventSource: EventSource | null = null;
+  if (typeof window !== 'undefined' && 'EventSource' in window) {
+    try {
+      eventSource = new EventSource('/api/chat/events');
+      eventSource.onmessage = (e) => {
+        try {
+          const data: ChatSyncEvent = JSON.parse(e.data);
+          if (data && data.type && data.type !== 'CONNECTED') {
+            callback(data);
+          }
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      // ignore SSE fallback failure
+    }
+  }
+
+  return () => {
+    if (channel) {
+      channel.removeEventListener('message', onBroadcastMessage);
+    }
+    window.removeEventListener('storage', onStorage);
+    if (eventSource) {
+      eventSource.close();
+    }
+  };
+}

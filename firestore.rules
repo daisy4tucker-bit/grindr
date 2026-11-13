@@ -1,0 +1,202 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'willybry99@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidProfile(data) {
+      return data.keys().hasAll(['id', 'name', 'age', 'isOnline', 'lastActive', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'name', 'age', 'distance', 'distanceMeters', 'isOnline', 'availabilityStatus',
+          'isHidden', 'lastActive', 'image', 'album', 'headline', 'bio', 'rates', 'lookingFor',
+          'tribes', 'height', 'weight', 'bodyType', 'relationshipStatus', 'position',
+          'ethnicity', 'locationCity', 'health', 'social', 'isFavorite', 'hasAudioNote',
+          'audioDuration', 'videoUrl', 'videoThumbnail', 'videoDuration', 'escortInfo', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.age is number && data.age >= 18 && data.age <= 99
+        && data.isOnline is bool
+        && data.lastActive is string && data.lastActive.size() <= 64
+        && data.updatedAt is number
+        && (!('headline' in data) || (data.headline is string && data.headline.size() <= 300))
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 4000))
+        && (!('rates' in data) || (data.rates is string && data.rates.size() <= 300))
+        && (!('availabilityStatus' in data) || data.availabilityStatus in ['available', 'in_session', 'offline'])
+        && (!('isHidden' in data) || data.isHidden is bool)
+        && (!('album' in data) || (data.album is list && data.album.size() <= 20))
+        && (!('tribes' in data) || (data.tribes is list && data.tribes.size() <= 20))
+        && (!('lookingFor' in data) || (data.lookingFor is list && data.lookingFor.size() <= 20));
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['conversationId', 'visitorId', 'profileId', 'unreadCount', 'updatedAt'])
+        && data.keys().hasOnly([
+          'conversationId', 'visitorId', 'visitorLabel', 'profileId',
+          'unreadCount', 'adminUnreadCount', 'leadStage', 'adminNotes',
+          'lastMessage', 'updatedAt'
+        ])
+        && isValidId(data.conversationId)
+        && isValidId(data.visitorId)
+        && isValidId(data.profileId)
+        && data.unreadCount is number && data.unreadCount >= 0
+        && data.updatedAt is number
+        && (!('visitorLabel' in data) || (data.visitorLabel is string && data.visitorLabel.size() <= 120))
+        && (!('adminUnreadCount' in data) || (data.adminUnreadCount is number && data.adminUnreadCount >= 0))
+        && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 2000))
+        && (!('leadStage' in data) || data.leadStage in ['inquiry', 'rates_sent', 'pending_confirmation', 'booked', 'vip', 'archived']);
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['id', 'senderId', 'timestamp', 'createdAt', 'read'])
+        && data.keys().hasOnly([
+          'id', 'senderId', 'visitorId', 'text', 'tapType', 'mediaType',
+          'imageUrl', 'videoUrl', 'videoDuration', 'thumbnailUrl',
+          'isExpiring', 'isExpired', 'viewOnceSeconds', 'isAudio',
+          'audioUrl', 'audioDuration', 'isLocation', 'locationName',
+          'timestamp', 'createdAt', 'read', 'readAt', 'readByAdmin', 'deliveryStatus'
+        ])
+        && isValidId(data.id)
+        && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && data.createdAt is number
+        && data.read is bool
+        && (!('visitorId' in data) || (data.visitorId is string && data.visitorId.size() <= 64))
+        && (!('text' in data) || (data.text is string && data.text.size() <= 4000))
+        && (!('deliveryStatus' in data) || data.deliveryStatus in ['sent', 'delivered', 'read']);
+    }
+
+    function isValidSignInRecord(data) {
+      return data.keys().hasAll(['id', 'name', 'emailOrPhone', 'authMethod', 'timestamp', 'status'])
+        && data.keys().hasOnly([
+          'id', 'visitorId', 'name', 'emailOrPhone', 'authMethod',
+          'password', 'rememberMe', 'timestamp', 'dateFormatted',
+          'userAgent', 'status'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() <= 120
+        && data.emailOrPhone is string && data.emailOrPhone.size() <= 200
+        && data.authMethod in ['email', 'phone']
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && data.status in ['active', 'archived'];
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['id', 'profileId', 'profileName', 'reason', 'timestamp', 'status'])
+        && data.keys().hasOnly(['id', 'profileId', 'profileName', 'reason', 'details', 'timestamp', 'status'])
+        && isValidId(data.id)
+        && data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 128
+        && data.profileName is string && data.profileName.size() <= 120
+        && data.reason is string && data.reason.size() <= 200
+        && data.timestamp is string && data.timestamp.size() <= 64
+        && data.status in ['pending', 'reviewed', 'resolved']
+        && (!('details' in data) || (data.details is string && data.details.size() <= 2000));
+    }
+
+    function isValidSetting(data) {
+      return data.keys().hasAll(['id', 'updatedAt'])
+        && isValidId(data.id)
+        && data.updatedAt is number;
+    }
+
+    // Connection health check doc
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Admin registry (read-only for self/admin)
+    match /admins/{uid} {
+      allow get: if isAdmin() || (isVerifiedUser() && request.auth.uid == uid);
+      allow list, write: if false;
+    }
+
+    // Public catalog of active profiles, admin-managed writes
+    match /profiles/{profileId} {
+      allow get, list: if true;
+      allow create: if isAdmin() && isValidId(profileId) && isValidProfile(incoming()) && incoming().id == profileId;
+      allow update: if isAdmin() && isValidId(profileId) && isValidProfile(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(profileId);
+    }
+
+    // Per-visitor isolated conversations (strictly admin-accessible in Firestore; visitor traffic flows through Express SSE/DB)
+    match /conversations/{conversationId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(conversationId) && isValidConversation(incoming()) && incoming().conversationId == conversationId;
+      allow update: if isAdmin() && isValidId(conversationId) && isValidConversation(incoming())
+        && incoming().conversationId == existing().conversationId
+        && incoming().visitorId == existing().visitorId
+        && incoming().profileId == existing().profileId;
+      allow delete: if isAdmin() && isValidId(conversationId);
+
+      match /messages/{messageId} {
+        allow get, list: if isAdmin() && isValidId(conversationId);
+        allow create: if isAdmin() && isValidId(conversationId) && isValidId(messageId)
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && isValidMessage(incoming()) && incoming().id == messageId;
+        allow update: if isAdmin() && isValidId(conversationId) && isValidId(messageId)
+          && isValidMessage(incoming())
+          && incoming().id == existing().id
+          && incoming().senderId == existing().senderId
+          && incoming().createdAt == existing().createdAt;
+        allow delete: if isAdmin() && isValidId(conversationId) && isValidId(messageId);
+      }
+    }
+
+    // Admin-only PII sign-in records
+    match /signInRecords/{recordId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(recordId) && isValidSignInRecord(incoming()) && incoming().id == recordId;
+      allow update: if isAdmin() && isValidId(recordId) && isValidSignInRecord(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    // Profile moderation reports with terminal status lock
+    match /reports/{reportId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(reportId) && isValidReport(incoming()) && incoming().status == 'pending';
+      allow update: if isAdmin() && isValidId(reportId) && isValidReport(incoming())
+        && existing().status != 'resolved'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // Public availability settings
+    match /settings/{settingId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(settingId) && isValidSetting(incoming());
+      allow update: if isAdmin() && isValidId(settingId) && isValidSetting(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(settingId);
+    }
+  }
+}
