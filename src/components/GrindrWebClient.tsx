@@ -1030,7 +1030,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
 
       {/* Mobile Full Screen Chat Screen overlay */}
       {activeChatProfile && (
-        <div className="lg:hidden fixed inset-0 z-40 h-[100dvh] w-full bg-[#121214]">
+        <div className="lg:hidden fixed inset-0 z-40 h-[100dvh] w-full bg-black">
             <ChatView
               profile={activeChatProfile}
               messages={conversations[activeChatProfile.id]?.messages || []}

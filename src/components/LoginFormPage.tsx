@@ -14,7 +14,7 @@ import {
 import { GrindrLogo } from './GrindrLogo';
 import { InfoModalType } from './InfoModal';
 
-type AuthStepMode = 'chooser' | 'email' | 'create' | 'facebook' | 'google' | 'apple';
+type AuthStepMode = 'main' | 'signup' | 'facebook' | 'google' | 'apple';
 
 export interface ExactCoordsPayload {
   lat: number;
@@ -89,15 +89,14 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
   onBackToHome,
   onOpenInfo,
 }) => {
-  const [stepMode, setStepMode] = useState<AuthStepMode>('chooser');
+  const [stepMode, setStepMode] = useState<AuthStepMode>('main');
   const [authMethod, setAuthMethod] = useState<'email' | 'phone'>('email');
   const [displayNameInput, setDisplayNameInput] = useState('');
   const [emailOrPhone, setEmailOrPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
+  const [rememberMe] = useState(true);
   const [userCoords, setUserCoords] = useState<ExactCoordsPayload | undefined>(undefined);
-  const [locationEnabled, setLocationEnabled] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -118,25 +117,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
     setStepMode(next);
   };
 
-  const requestRadarCoords = () => {
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          setUserCoords({
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: Math.round(pos.coords.accuracy),
-          });
-          setLocationEnabled(true);
-        },
-        () => {
-          setLocationEnabled(false);
-        },
-        { timeout: 12000, enableHighAccuracy: true, maximumAge: 0 }
-      );
-    }
-  };
-
+  // Location access is strictly requested AFTER signing in or signing up
   const promptExactLocation = (payload: PendingLoginData) => {
     setLocationGateActive(true);
     setLocationPhase('requesting');
@@ -156,7 +137,6 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
           accuracy: Math.round(pos.coords.accuracy),
         };
         setUserCoords(exactCoords);
-        setLocationEnabled(true);
         setLocationPhase('verified');
         setLocationError(null);
         setIsSubmitting(true);
@@ -173,12 +153,12 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
         if (err.code === err.PERMISSION_DENIED) {
           setLocationPhase('denied');
           setLocationError(
-            'Location permission is required to verify nearby radar. Please tap Allow in your browser address bar or site settings, then click "Allow Exact Location".'
+            'Location permission is required to find profiles nearby. Please tap Allow in your browser prompt or site settings, then tap "Allow Exact Location".'
           );
         } else {
           setLocationPhase('unavailable');
           setLocationError(
-            'Unable to lock onto your exact GPS coordinates. Please click "Allow Exact Location" to try again.'
+            'Unable to lock onto your exact GPS coordinates. Please tap "Allow Exact Location" to try again.'
           );
         }
       },
@@ -189,10 +169,11 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    setResetNotice(null);
 
     if (!emailOrPhone.trim()) {
       setFormError(
-        authMethod === 'phone'
+        authMethod === 'phone' && (stepMode === 'main' || stepMode === 'signup')
           ? 'Please enter your phone number.'
           : 'Please enter your email address.'
       );
@@ -222,31 +203,22 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
         ? 'Facebook'
         : stepMode === 'apple'
         ? 'Apple'
-        : stepMode === 'create'
-        ? (authMethod === 'phone' ? 'Phone (Sign Up)' : 'Email (Sign Up)')
-        : (authMethod === 'phone' ? 'Phone' : 'Email');
+        : stepMode === 'signup'
+        ? authMethod === 'phone'
+          ? 'Phone (Sign Up)'
+          : 'Email (Sign Up)'
+        : authMethod === 'phone'
+        ? 'Phone'
+        : 'Email';
 
     const payload: PendingLoginData = {
       name: derivedName || 'Member',
       emailOrPhone: emailOrPhone.trim(),
       password: password || undefined,
-      authMethod: stepMode === 'email' || stepMode === 'create' ? authMethod : 'email',
+      authMethod: stepMode === 'main' || stepMode === 'signup' ? authMethod : 'email',
       provider: resolvedProvider,
       rememberMe,
     };
-
-    if (userCoords && locationEnabled) {
-      setIsSubmitting(true);
-      setTimeout(() => {
-        setIsSubmitting(false);
-        onLoginSuccess({
-          ...payload,
-          coords: userCoords,
-          locationStatus: 'granted',
-        });
-      }, 200);
-      return;
-    }
 
     setPendingLogin(payload);
     promptExactLocation(payload);
@@ -259,141 +231,68 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
       ? 'Google'
       : stepMode === 'apple'
       ? 'Apple'
-      : stepMode === 'create'
-      ? 'Create Account'
-      : 'Email';
+      : '';
+
+  const isFormReady =
+    emailOrPhone.trim().length > 0 &&
+    (stepMode === 'google' || stepMode === 'facebook' || stepMode === 'apple'
+      ? true
+      : password.trim().length >= 6);
 
   return (
-    <div className="min-h-[100dvh] w-full bg-[#13181a] text-white flex flex-col items-center justify-between relative overflow-hidden select-none px-5 py-7 sm:py-10">
-      {/* Atmospheric Soft-Focus Backdrop Matching Screenshot */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 overflow-hidden"
-      >
-        <div className="absolute inset-0 bg-gradient-to-b from-[#1a2224] via-[#13181a] to-[#0d1113]" />
-        <div className="absolute -top-16 left-1/4 w-[380px] h-[380px] rounded-full bg-[#8b6b43]/35 blur-[95px]" />
-        <div className="absolute top-1/4 -left-16 w-[320px] h-[420px] rounded-full bg-[#4b5b53]/30 blur-[90px]" />
-        <div className="absolute top-1/3 right-0 w-[340px] h-[440px] rounded-full bg-[#74563a]/30 blur-[100px]" />
-        <div className="absolute bottom-0 left-1/3 w-[360px] h-[280px] rounded-full bg-[#5a4e36]/25 blur-[95px]" />
-        <div className="absolute inset-0 bg-black/35 backdrop-blur-2xl" />
+    <div className="min-h-[100dvh] w-full bg-[#09090b] text-white flex flex-col justify-between relative overflow-hidden select-none px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      {/* Subtle dark atmospheric gradient */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-b from-[#131316] via-[#09090b] to-[#050507]" />
+        <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[360px] h-[220px] rounded-full bg-white/[0.03] blur-[90px]" />
       </div>
 
-      {/* Top Navigation Bar with Obvious Home Button (Mobile & Laptop) */}
-      <div className="relative z-20 w-full max-w-5xl mx-auto flex items-center justify-between">
-        <button
-          type="button"
-          onClick={onBackToHome}
-          className="inline-flex items-center gap-2 px-4 py-2 min-h-[42px] rounded-full bg-white/15 hover:bg-[#ffce00] hover:text-black text-white font-bold text-xs sm:text-sm border border-white/30 backdrop-blur-md shadow-lg transition-all active:scale-95 cursor-pointer"
-          aria-label="Back to Home"
-        >
-          <Home className="w-4 h-4 shrink-0" />
-          <span>Home</span>
-        </button>
-      </div>
+      {/* Top Bar: Subtle Explore/Home on left + Sign Up / Sign In on right */}
+      <header className="relative z-20 w-full max-w-[420px] mx-auto flex items-center justify-between pt-1">
+        {stepMode === 'google' || stepMode === 'facebook' || stepMode === 'apple' ? (
+          <button
+            type="button"
+            onClick={() => openStep('main')}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-1 text-sm font-semibold text-neutral-300 hover:text-white transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4 text-[#ffce00]" />
+            <span>Back</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onBackToHome}
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-1 text-xs font-medium text-neutral-500 hover:text-neutral-200 transition-colors cursor-pointer"
+            aria-label="Home"
+          >
+            <Home className="w-4 h-4" />
+          </button>
+        )}
 
-      {/* Top Brand Bar */}
-      <header className="relative z-10 flex flex-col items-center pt-3 sm:pt-4">
-        <div className="flex items-center gap-2">
-          <GrindrLogo iconOnly size={22} color="#ffce00" />
-          <span className="text-xl sm:text-2xl font-extrabold tracking-tight text-white leading-none">
+        {!locationGateActive && (stepMode === 'main' || stepMode === 'signup') && (
+          <button
+            type="button"
+            onClick={() => openStep(stepMode === 'main' ? 'signup' : 'main')}
+            className="min-h-[40px] px-2 text-sm font-semibold text-[#ffce00] hover:text-[#ffe14d] transition-colors cursor-pointer"
+          >
+            {stepMode === 'main' ? 'Sign Up' : 'Sign In'}
+          </button>
+        )}
+      </header>
+
+      {/* Main Auth Stack */}
+      <main className="relative z-10 w-full max-w-[390px] mx-auto flex-1 flex flex-col justify-center py-6">
+        {/* Centered Brand Logo & Wordmark matching mobile Sign-In screen */}
+        <div className="flex items-center justify-center gap-2.5 mb-8">
+          <GrindrLogo iconOnly size={30} color="#ffce00" />
+          <span className="text-[32px] font-extrabold tracking-tight text-white leading-none font-display">
             Grindr
-          </span>
-          <span className="px-2 py-0.5 rounded-full bg-[#ffce00] text-black text-[10px] font-black leading-none tracking-tight">
-            beta
           </span>
         </div>
 
-        <h1 className="mt-4 sm:mt-5 text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
-          Grindr
-        </h1>
-      </header>
-
-      {/* Center Auth Stack */}
-      <main className="relative z-10 w-full max-w-[360px] my-auto py-6 flex flex-col items-center">
-        {stepMode === 'chooser' ? (
-          <div className="w-full flex flex-col items-center">
-            <div className="w-full space-y-3.5">
-              {/* Primary Yellow Pill CTA */}
-              <button
-                type="button"
-                onClick={() => openStep('email')}
-                className="w-full h-12 rounded-full bg-[#ffce00] hover:bg-[#f2c300] active:scale-[0.99] text-[#18181b] font-semibold text-sm tracking-tight transition-all shadow-lg shadow-black/25 cursor-pointer flex items-center justify-center"
-              >
-                Sign In With Email
-              </button>
-
-              {/* Facebook Pill */}
-              <button
-                type="button"
-                onClick={() => openStep('facebook')}
-                className="w-full h-12 rounded-full bg-[#2c3639]/85 hover:bg-[#364246] active:scale-[0.99] border border-white/45 text-white font-semibold text-sm tracking-tight transition-all cursor-pointer flex items-center justify-center gap-2.5"
-              >
-                <FacebookIcon />
-                <span>Log In With Facebook</span>
-              </button>
-
-              {/* Google Pill */}
-              <button
-                type="button"
-                onClick={() => openStep('google')}
-                className="w-full h-12 rounded-full bg-[#2c3639]/85 hover:bg-[#364246] active:scale-[0.99] border border-white/45 text-white font-semibold text-sm tracking-tight transition-all cursor-pointer flex items-center justify-center gap-2.5"
-              >
-                <GoogleIcon />
-                <span>Log In With Google</span>
-              </button>
-
-              {/* Apple Pill */}
-              <button
-                type="button"
-                onClick={() => openStep('apple')}
-                className="w-full h-12 rounded-full bg-[#2c3639]/85 hover:bg-[#364246] active:scale-[0.99] border border-white/45 text-white font-semibold text-sm tracking-tight transition-all cursor-pointer flex items-center justify-center gap-2.5"
-              >
-                <AppleIcon />
-                <span>Log In With Apple</span>
-              </button>
-            </div>
-
-            {/* Create Account Link */}
-            <button
-              type="button"
-              onClick={() => openStep('create')}
-              className="mt-6 py-1.5 px-4 text-[#ffce00] hover:underline font-bold text-sm tracking-tight cursor-pointer"
-            >
-              Create Account
-            </button>
-
-            {/* Legal Disclaimer */}
-            <p className="mt-6 text-center text-xs text-neutral-200/95 leading-relaxed max-w-[310px]">
-              By logging in, you continue to agree to our{' '}
-              <button
-                type="button"
-                onClick={() => onOpenInfo?.('terms')}
-                className="text-[#ffce00] underline underline-offset-2 font-medium hover:opacity-80 cursor-pointer"
-              >
-                Terms
-              </button>
-              . Learn how we process your data in our{' '}
-              <button
-                type="button"
-                onClick={() => onOpenInfo?.('privacy')}
-                className="text-[#ffce00] underline underline-offset-2 font-medium hover:opacity-80 cursor-pointer"
-              >
-                Privacy Policy
-              </button>{' '}
-              and{' '}
-              <button
-                type="button"
-                onClick={() => onOpenInfo?.('privacy')}
-                className="text-[#ffce00] underline underline-offset-2 font-medium hover:opacity-80 cursor-pointer"
-              >
-                Cookie Policy
-              </button>
-              . You must be at least 18 years old to enter.
-            </p>
-          </div>
-        ) : locationGateActive && pendingLogin ? (
-          /* Post-Sign-In Exact Location Verification Card */
-          <div className="w-full bg-[#1a2023]/90 border border-white/20 rounded-3xl p-5 sm:p-6 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-200">
+        {locationGateActive && pendingLogin ? (
+          /* Post–Sign-In / Sign-Up Location Permission Gate */
+          <div className="w-full bg-[#141417] border border-white/15 rounded-3xl p-6 shadow-2xl animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between mb-4">
               <button
                 type="button"
@@ -407,14 +306,14 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                 <span>Back</span>
               </button>
 
-              <span className="text-[11px] font-black tracking-wider uppercase text-[#ffce00]">
-                Radar Verification
+              <span className="text-[11px] font-bold tracking-wider uppercase text-[#ffce00]">
+                Location Access
               </span>
             </div>
 
             <div className="flex flex-col items-center text-center">
               <div className="relative my-3">
-                <div className="w-16 h-16 rounded-2xl bg-[#ffce00]/15 border border-[#ffce00]/35 flex items-center justify-center text-[#ffce00] shadow-lg shadow-[#ffce00]/20">
+                <div className="w-16 h-16 rounded-2xl bg-[#ffce00]/15 border border-[#ffce00]/35 flex items-center justify-center text-[#ffce00]">
                   {locationPhase === 'verified' ? (
                     <Check className="w-8 h-8 text-emerald-400" />
                   ) : (
@@ -426,16 +325,16 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                 )}
               </div>
 
-              <h2 className="text-xl font-black text-white tracking-tight mt-1">
+              <h2 className="text-xl font-bold text-white tracking-tight mt-1">
                 {locationPhase === 'verified'
                   ? 'Location Verified'
                   : 'Allow Location Access'}
               </h2>
 
-              <p className="text-xs text-neutral-300 mt-1.5 leading-relaxed max-w-[290px]">
+              <p className="text-xs text-neutral-300 mt-1.5 leading-relaxed max-w-[280px]">
                 {locationPhase === 'verified'
-                  ? 'Exact radar coordinates confirmed. Entering Grindr Web...'
-                  : 'Tap Allow in your browser prompt to share your exact location and finish signing in.'}
+                  ? 'Your exact location is confirmed. Opening nearby profiles...'
+                  : 'Tap Allow in your browser prompt to find guys nearby and finish signing in.'}
               </p>
 
               {locationPhase === 'requesting' && (
@@ -467,7 +366,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                   <button
                     type="button"
                     onClick={() => promptExactLocation(pendingLogin)}
-                    className="w-full h-12 rounded-full bg-[#ffce00] hover:bg-[#f2c300] active:scale-[0.99] text-[#18181b] font-bold text-sm transition-all shadow-lg shadow-black/30 cursor-pointer flex items-center justify-center gap-2"
+                    className="w-full h-12 rounded-full bg-[#ffce00] hover:bg-[#f2c300] active:scale-[0.99] text-[#18181b] font-bold text-sm transition-all cursor-pointer flex items-center justify-center gap-2"
                   >
                     <MapPin className="w-4 h-4" />
                     <span>
@@ -496,236 +395,257 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
 
               <div className="mt-5 pt-3.5 w-full border-t border-white/10 flex items-center justify-center gap-2 text-[11px] text-neutral-400">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>High-accuracy radar verification</span>
+                <span>Nearby radar access</span>
               </div>
             </div>
           </div>
-        ) : (
-          /* Credential / Provider Form Card */
-          <div className="w-full bg-[#1a2023]/90 border border-white/20 rounded-3xl p-5 sm:p-6 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between mb-4">
-              <button
-                type="button"
-                onClick={() => openStep('chooser')}
-                className="flex items-center gap-1.5 text-xs font-bold text-neutral-300 hover:text-white py-1 cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4 text-[#ffce00]" />
-                <span>Back</span>
-              </button>
-
-              <div className="flex items-center gap-2 text-xs font-bold text-white">
-                {stepMode === 'facebook' && <FacebookIcon />}
-                {stepMode === 'google' && <GoogleIcon />}
-                {stepMode === 'apple' && <AppleIcon />}
-                <span>
-                  {stepMode === 'create'
-                    ? 'Create Account'
-                    : stepMode === 'email'
-                    ? 'Sign In With Email'
-                    : `Log In With ${providerLabel}`}
-                </span>
-              </div>
+        ) : stepMode === 'google' || stepMode === 'facebook' || stepMode === 'apple' ? (
+          /* Social Provider Sign-In Step */
+          <div className="w-full space-y-5 animate-in fade-in duration-150">
+            <div className="flex items-center justify-center gap-2.5 text-base font-semibold text-white pb-2 border-b border-white/10">
+              {stepMode === 'google' && <GoogleIcon />}
+              {stepMode === 'facebook' && <FacebookIcon />}
+              {stepMode === 'apple' && <AppleIcon />}
+              <span>Sign In With {providerLabel}</span>
             </div>
 
-            {(stepMode === 'email' || stepMode === 'create') && (
-              <div className="grid grid-cols-2 p-1 bg-black/40 rounded-full border border-white/10 mb-4 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setAuthMethod('email')}
-                  className={`py-2 rounded-full font-bold transition-colors cursor-pointer ${
-                    authMethod === 'email'
-                      ? 'bg-[#ffce00] text-black'
-                      : 'text-neutral-300 hover:text-white'
-                  }`}
-                >
-                  Email
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAuthMethod('phone')}
-                  className={`py-2 rounded-full font-bold transition-colors cursor-pointer ${
-                    authMethod === 'phone'
-                      ? 'bg-[#ffce00] text-black'
-                      : 'text-neutral-300 hover:text-white'
-                  }`}
-                >
-                  Phone
-                </button>
-              </div>
-            )}
-
             {formError && (
-              <div className="mb-3.5 p-3 bg-rose-950/60 border border-rose-500/40 text-rose-200 rounded-2xl text-xs flex items-center gap-2">
+              <div className="p-3 bg-rose-950/60 border border-rose-500/40 text-rose-200 rounded-2xl text-xs flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
                 <span>{formError}</span>
               </div>
             )}
 
-            {resetNotice && (
-              <div className="mb-3.5 p-3 bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 rounded-2xl text-xs flex items-center gap-2">
-                <Check className="w-4 h-4 shrink-0 text-emerald-400" />
-                <span>{resetNotice}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-3.5">
-              {stepMode === 'create' && (
-                <div>
-                  <label className="block text-xs font-bold text-neutral-300 mb-1">
-                    Display Name
-                  </label>
-                  <input
-                    type="text"
-                    value={displayNameInput}
-                    onChange={(e) => setDisplayNameInput(e.target.value)}
-                    placeholder="Your profile name"
-                    className="w-full bg-black/50 border border-white/15 rounded-2xl px-4 py-3 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-bold text-neutral-300 mb-1">
-                  {stepMode === 'facebook'
-                    ? 'Facebook Email or Phone'
-                    : stepMode === 'google'
-                    ? 'Google Email Address'
-                    : stepMode === 'apple'
-                    ? 'Apple ID Email'
-                    : authMethod === 'phone'
-                    ? 'Phone Number'
-                    : 'Email Address'}
-                </label>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="border-b border-white/20 focus-within:border-white transition-colors">
                 <input
-                  type={authMethod === 'phone' && (stepMode === 'email' || stepMode === 'create') ? 'tel' : 'email'}
+                  type="email"
                   value={emailOrPhone}
                   onChange={(e) => setEmailOrPhone(e.target.value)}
                   placeholder={
-                    authMethod === 'phone' && (stepMode === 'email' || stepMode === 'create')
-                      ? '+1 (555) 000-0000'
-                      : stepMode === 'google'
-                      ? 'name@gmail.com'
+                    stepMode === 'google'
+                      ? 'Google email address'
                       : stepMode === 'apple'
-                      ? 'name@icloud.com'
-                      : 'name@example.com'
+                      ? 'Apple ID email'
+                      : 'Facebook email or phone'
                   }
-                  className="w-full bg-black/50 border border-white/15 rounded-2xl px-4 py-3 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
+                  className="w-full bg-transparent py-3 text-[15px] text-white placeholder-neutral-400 focus:outline-none"
                   autoFocus
                   required
                 />
               </div>
 
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-bold text-neutral-300">Password</label>
-                  {(stepMode === 'email' || stepMode === 'create') && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormError(null);
-                        setResetNotice(
-                          emailOrPhone.trim()
-                            ? `If an account matches ${emailOrPhone.trim()}, reset instructions have been sent.`
-                            : 'Enter your email or phone above first to reset your password.'
-                        );
-                      }}
-                      className="text-[11px] text-[#ffce00] hover:underline font-semibold cursor-pointer"
-                    >
-                      Forgot Password?
-                    </button>
-                  )}
-                </div>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full bg-black/50 border border-white/15 rounded-2xl pl-4 pr-11 py-3 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
-                    required={stepMode === 'email' || stepMode === 'create'}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-0.5 text-xs">
-                <label className="flex items-center gap-2 cursor-pointer text-neutral-300">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="accent-[#ffce00] w-4 h-4 rounded"
-                  />
-                  <span>Keep me signed in</span>
-                </label>
-
+              <div className="relative border-b border-white/20 focus-within:border-white transition-colors">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Password (optional)"
+                  className="w-full bg-transparent py-3 pr-10 text-[15px] text-white placeholder-neutral-400 focus:outline-none"
+                />
                 <button
                   type="button"
-                  onClick={requestRadarCoords}
-                  className={`flex items-center gap-1 text-[11px] font-bold cursor-pointer ${
-                    locationEnabled ? 'text-emerald-400' : 'text-[#ffce00] hover:underline'
-                  }`}
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 text-neutral-400 hover:text-white cursor-pointer"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
-                  <MapPin className="w-3.5 h-3.5" />
-                  <span>{locationEnabled ? 'Location Ready' : 'Use Nearby Radar'}</span>
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
 
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full h-12 rounded-full bg-[#ffce00] hover:bg-[#f2c300] active:scale-[0.99] text-[#18181b] font-bold text-sm transition-all shadow-lg shadow-black/30 disabled:opacity-50 cursor-pointer flex items-center justify-center mt-1"
+                className="w-full h-12 mt-4 rounded-full bg-[#ffce00] hover:bg-[#f2c300] active:scale-[0.99] text-black font-bold text-[15px] transition-all cursor-pointer flex items-center justify-center"
               >
-                {isSubmitting
-                  ? 'Signing In...'
-                  : stepMode === 'create'
-                  ? 'Create Account & Enter'
-                  : stepMode === 'email'
-                  ? 'Sign In'
-                  : `Continue with ${providerLabel}`}
+                {isSubmitting ? 'Signing In...' : `Continue With ${providerLabel}`}
               </button>
             </form>
+          </div>
+        ) : (
+          /* Primary Email / Phone Sign-In & Sign-Up Screen matching screenshot */
+          <div className="w-full">
+            {/* Email | Phone Underline Tabs */}
+            <div className="grid grid-cols-2 border-b border-white/15 mb-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMethod('email');
+                  setFormError(null);
+                }}
+                className={`py-3 text-sm font-semibold text-center relative transition-colors cursor-pointer ${
+                  authMethod === 'email' ? 'text-white' : 'text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                Email
+                {authMethod === 'email' && (
+                  <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-white rounded-full" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMethod('phone');
+                  setFormError(null);
+                }}
+                className={`py-3 text-sm font-semibold text-center relative transition-colors cursor-pointer ${
+                  authMethod === 'phone' ? 'text-white' : 'text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                Phone
+                {authMethod === 'phone' && (
+                  <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-white rounded-full" />
+                )}
+              </button>
+            </div>
+
+            {formError && (
+              <div className="mb-3 p-3 bg-rose-950/60 border border-rose-500/40 text-rose-200 rounded-2xl text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                <span>{formError}</span>
+              </div>
+            )}
+
+            {resetNotice && (
+              <div className="mb-3 p-3 bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 rounded-2xl text-xs flex items-center gap-2">
+                <Check className="w-4 h-4 shrink-0 text-emerald-400" />
+                <span>{resetNotice}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-1">
+              {stepMode === 'signup' && (
+                <div className="border-b border-white/15 focus-within:border-white/80 transition-colors">
+                  <input
+                    type="text"
+                    value={displayNameInput}
+                    onChange={(e) => setDisplayNameInput(e.target.value)}
+                    placeholder="Display Name"
+                    className="w-full bg-transparent py-3.5 text-[15px] text-white placeholder-neutral-400 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="border-b border-white/15 focus-within:border-white/80 transition-colors">
+                <input
+                  type={authMethod === 'phone' ? 'tel' : 'email'}
+                  value={emailOrPhone}
+                  onChange={(e) => setEmailOrPhone(e.target.value)}
+                  placeholder={authMethod === 'phone' ? 'Phone' : 'Email'}
+                  className="w-full bg-transparent py-3.5 text-[15px] text-white placeholder-neutral-400 focus:outline-none"
+                  required
+                />
+              </div>
+
+              <div className="relative border-b border-white/15 focus-within:border-white/80 transition-colors">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Password"
+                  className="w-full bg-transparent py-3.5 pr-10 text-[15px] text-white placeholder-neutral-400 focus:outline-none"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 text-neutral-400 hover:text-white cursor-pointer"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+
+              <div className="pt-5">
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className={`w-full h-12 rounded-full font-semibold text-[15px] transition-all cursor-pointer flex items-center justify-center active:scale-[0.99] ${
+                    isFormReady
+                      ? 'bg-[#ffce00] hover:bg-[#f2c300] text-black font-bold'
+                      : 'bg-[#222226] hover:bg-[#2c2c31] text-neutral-300'
+                  }`}
+                >
+                  {isSubmitting
+                    ? 'Please wait...'
+                    : stepMode === 'signup'
+                    ? 'Sign Up'
+                    : 'Login'}
+                </button>
+              </div>
+            </form>
+
+            {/* Centered Forgot Password? */}
+            <div className="mt-5 text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setFormError(null);
+                  setResetNotice(
+                    emailOrPhone.trim()
+                      ? `If an account matches ${emailOrPhone.trim()}, reset instructions have been sent.`
+                      : 'Enter your email or phone above first to reset your password.'
+                  );
+                }}
+                className="text-sm font-semibold text-white hover:text-[#ffce00] transition-colors cursor-pointer py-1"
+              >
+                Forgot Password?
+              </button>
+            </div>
+
+            {/* Social Sign-In Pills */}
+            <div className="mt-7 space-y-3">
+              <button
+                type="button"
+                onClick={() => openStep('google')}
+                className="w-full h-12 rounded-full bg-[#1e1e22] hover:bg-[#28282d] active:scale-[0.99] border border-white/5 text-white font-semibold text-[15px] transition-all cursor-pointer flex items-center justify-center gap-2.5"
+              >
+                <GoogleIcon />
+                <span>Sign In With Google</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openStep('facebook')}
+                className="w-full h-12 rounded-full bg-[#1e1e22] hover:bg-[#28282d] active:scale-[0.99] border border-white/5 text-white font-semibold text-[15px] transition-all cursor-pointer flex items-center justify-center gap-2.5"
+              >
+                <FacebookIcon />
+                <span>Sign In With Facebook</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openStep('apple')}
+                className="w-full h-12 rounded-full bg-[#1e1e22] hover:bg-[#28282d] active:scale-[0.99] border border-white/5 text-white font-semibold text-[15px] transition-all cursor-pointer flex items-center justify-center gap-2.5"
+              >
+                <AppleIcon />
+                <span>Sign In With Apple</span>
+              </button>
+            </div>
           </div>
         )}
       </main>
 
-      {/* Bottom Footer Links Matching Screenshot */}
-      <footer className="relative z-10 w-full max-w-[360px] flex flex-col items-center gap-5 pb-1">
-        <div className="w-full grid grid-cols-3 gap-4 text-center text-xs text-neutral-200 leading-snug">
+      {/* Quiet Legal Footer */}
+      <footer className="relative z-10 w-full max-w-[390px] mx-auto text-center pt-2">
+        <p className="text-[11px] text-neutral-500 leading-relaxed">
+          By continuing, you agree to our{' '}
           <button
             type="button"
-            onClick={() => onOpenInfo?.('guidelines')}
-            className="underline underline-offset-2 hover:text-[#ffce00] transition-colors cursor-pointer"
+            onClick={() => onOpenInfo?.('terms')}
+            className="text-neutral-300 underline underline-offset-2 hover:text-[#ffce00] cursor-pointer"
           >
-            Community Guidelines
-          </button>
-
+            Terms
+          </button>{' '}
+          &amp;{' '}
           <button
             type="button"
             onClick={() => onOpenInfo?.('privacy')}
-            className="underline underline-offset-2 hover:text-[#ffce00] transition-colors cursor-pointer"
+            className="text-neutral-300 underline underline-offset-2 hover:text-[#ffce00] cursor-pointer"
           >
-            Consumer Health Data Privacy Policy
+            Privacy Policy
           </button>
-
-          <button
-            type="button"
-            onClick={onBackToHome}
-            className="underline underline-offset-2 hover:text-[#ffce00] transition-colors cursor-pointer"
-          >
-            Grindr Home
-          </button>
-        </div>
-
-        <p className="text-xs text-neutral-300/90 text-center">
-          Copyright Grindr LLC, 2026
+          .
         </p>
       </footer>
     </div>

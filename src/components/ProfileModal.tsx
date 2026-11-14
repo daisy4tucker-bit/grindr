@@ -1,37 +1,99 @@
-import React, { useState } from 'react';
-import { 
-  X, MessageSquare, Flame, Sparkles, Heart, Star, 
-  MapPin, ShieldCheck, Check, Volume2, Play, Pause,
-  Instagram, Music, Share2, Info, Flag, ShieldAlert, ArrowLeft, AlertTriangle,
-  ChevronLeft, ChevronRight, Images, Video
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  X,
+  MessageSquare,
+  Flame,
+  Star,
+  Navigation,
+  Ruler,
+  ArrowUp,
+  ArrowDownLeft,
+  ArrowUpDown,
+  Users,
+  Globe,
+  Heart,
+  Home,
+  Camera,
+  Clock,
+  ShieldCheck,
+  Flag,
+  ShieldAlert,
+  ArrowLeft,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+  Sparkles,
+  Send,
+  Instagram,
+  Music,
+  Syringe,
+  Ribbon,
+  UserX,
+  Info,
 } from 'lucide-react';
-import { Profile, TapType } from '../types';
+import { Profile, ChatMessage, TapType } from '../types';
 import { IdVerifiedBadge } from './IdVerifiedBadge';
 
 interface ProfileModalProps {
   profile: Profile | null;
   onClose: () => void;
   onStartChat: (profile: Profile) => void;
+  onSendMessage?: (profileId: string, text: string, options?: Partial<ChatMessage>) => void;
   onSendTap: (profile: Profile, tap: TapType) => void;
   onToggleFavorite: (profileId: string) => void;
   onBlockProfile: (profileId: string) => void;
-  onReportProfile?: (profileId: string, reason: string, details?: string, autoBlock?: boolean) => void;
+  onReportProfile?: (
+    profileId: string,
+    reason: string,
+    details?: string,
+    autoBlock?: boolean
+  ) => void;
 }
 
 const REPORT_REASONS = [
-  { id: 'underage', label: 'Underage or Minor Concern', desc: 'Anyone under 18 is strictly prohibited on Grindr' },
-  { id: 'harassment', label: 'Harassment, Hate Speech or Bullying', desc: 'Threats, abusive language, or discrimination' },
-  { id: 'nudity', label: 'Inappropriate Photos or Content', desc: 'Prohibited public nudity, non-consensual media, or violence' },
-  { id: 'scam', label: 'Spam, Commercial Advertising or Scam', desc: 'Phishing links, selling services, or fraudulent requests' },
-  { id: 'impersonation', label: 'Impersonation or Stolen Pictures', desc: 'Pretending to be someone else or using celebrity photos' },
-  { id: 'solicitation', label: 'Illegal Substances or Solicitation', desc: 'Buying/selling controlled items or illegal services' },
-  { id: 'other', label: 'Other Guideline Violation', desc: 'Behavior that makes the community unsafe' },
+  {
+    id: 'underage',
+    label: 'Underage or Minor Concern',
+    desc: 'Anyone under 18 is strictly prohibited on Grindr',
+  },
+  {
+    id: 'harassment',
+    label: 'Harassment, Hate Speech or Bullying',
+    desc: 'Threats, abusive language, or discrimination',
+  },
+  {
+    id: 'nudity',
+    label: 'Inappropriate Photos or Content',
+    desc: 'Prohibited public nudity, non-consensual media, or violence',
+  },
+  {
+    id: 'scam',
+    label: 'Spam, Commercial Advertising or Scam',
+    desc: 'Phishing links, selling services, or fraudulent requests',
+  },
+  {
+    id: 'impersonation',
+    label: 'Impersonation or Stolen Pictures',
+    desc: 'Pretending to be someone else or using celebrity photos',
+  },
+  {
+    id: 'solicitation',
+    label: 'Illegal Substances or Solicitation',
+    desc: 'Buying/selling controlled items or illegal services',
+  },
+  {
+    id: 'other',
+    label: 'Other Guideline Violation',
+    desc: 'Behavior that makes the community unsafe',
+  },
 ];
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({
   profile,
   onClose,
   onStartChat,
+  onSendMessage,
   onSendTap,
   onToggleFavorite,
   onBlockProfile,
@@ -39,8 +101,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 }) => {
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [tapSentMessage, setTapSentMessage] = useState<string | null>(null);
+  const [quickMessage, setQuickMessage] = useState('');
+  const [isScrolledPastPhoto, setIsScrolledPastPhoto] = useState(false);
 
-  // Reporting State
+  // Reporting & Block State
   const [isReporting, setIsReporting] = useState(false);
   const [selectedReason, setSelectedReason] = useState<string>(REPORT_REASONS[0].id);
   const [reportDetails, setReportDetails] = useState('');
@@ -48,39 +112,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
 
+  const touchStartX = useRef<number | null>(null);
+  const touchStartY = useRef<number | null>(null);
+
+  useEffect(() => {
+    setActivePhotoIdx(0);
+    setIsScrolledPastPhoto(false);
+    setConfirmBlock(false);
+    setIsReporting(false);
+    setIsSubmitted(false);
+    setQuickMessage('');
+  }, [profile?.id]);
+
   if (!profile) return null;
-
-  const handleTap = (type: TapType) => {
-    onSendTap(profile, type);
-    const tapLabels: Record<TapType, string> = {
-      flame: 'Flame sent 🔥',
-      devil: 'Looking sent 😈',
-      wave: 'Wave sent 👋',
-      water: 'Water sent 💦',
-      coffee: 'Coffee sent ☕',
-    };
-    setTapSentMessage(tapLabels[type]);
-    setTimeout(() => setTapSentMessage(null), 2500);
-  };
-
-  const handleSubmitReport = (e: React.FormEvent) => {
-    e.preventDefault();
-    const reasonObj = REPORT_REASONS.find((r) => r.id === selectedReason);
-    const reasonLabel = reasonObj?.label || selectedReason;
-
-    if (onReportProfile) {
-      onReportProfile(profile.id, reasonLabel, reportDetails.trim(), alsoBlock);
-    }
-
-    if (alsoBlock) {
-      onBlockProfile(profile.id);
-    }
-
-    setIsSubmitted(true);
-    setTimeout(() => {
-      onClose();
-    }, 2400);
-  };
 
   const albumPhotos = profile.album && profile.album.length > 0 ? profile.album : [profile.image];
   const mediaItems: Array<{
@@ -104,29 +148,115 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         ]
       : []),
   ];
-  const currentMedia = mediaItems[activePhotoIdx] || mediaItems[0] || { type: 'image' as const, url: profile.image };
+  const currentMedia =
+    mediaItems[activePhotoIdx] || mediaItems[0] || { type: 'image' as const, url: profile.image };
+
+  const handleTap = (type: TapType) => {
+    onSendTap(profile, type);
+    const tapLabels: Record<TapType, string> = {
+      flame: 'Flame sent 🔥',
+      devil: 'Looking sent 😈',
+      wave: 'Wave sent 👋',
+      water: 'Water sent 💦',
+      coffee: 'Coffee sent ☕',
+    };
+    setTapSentMessage(tapLabels[type]);
+    setTimeout(() => setTapSentMessage(null), 2400);
+  };
+
+  const handleQuickSend = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = quickMessage.trim();
+    if (!trimmed) {
+      onStartChat(profile);
+      return;
+    }
+    if (onSendMessage) {
+      onSendMessage(profile.id, trimmed, { senderId: 'me' });
+    }
+    setQuickMessage('');
+    onStartChat(profile);
+  };
+
+  const handleSubmitReport = (e: React.FormEvent) => {
+    e.preventDefault();
+    const reasonObj = REPORT_REASONS.find((r) => r.id === selectedReason);
+    const reasonLabel = reasonObj?.label || selectedReason;
+
+    if (onReportProfile) {
+      onReportProfile(profile.id, reasonLabel, reportDetails.trim(), alsoBlock);
+    }
+
+    if (alsoBlock) {
+      onBlockProfile(profile.id);
+    }
+
+    setIsSubmitted(true);
+    setTimeout(() => {
+      onClose();
+    }, 2400);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartX.current = e.touches[0].clientX;
+    touchStartY.current = e.touches[0].clientY;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartX.current === null || touchStartY.current === null || mediaItems.length <= 1) return;
+    const dx = e.changedTouches[0].clientX - touchStartX.current;
+    const dy = e.changedTouches[0].clientY - touchStartY.current;
+    if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0) {
+        setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0));
+      } else {
+        setActivePhotoIdx((prev) => (prev > 0 ? prev - 1 : mediaItems.length - 1));
+      }
+    }
+    touchStartX.current = null;
+    touchStartY.current = null;
+  };
+
+  const mergedTags = Array.from(
+    new Set([
+      ...(profile.tribes || []),
+      ...(profile.escortInfo?.intoTags || []),
+      ...(profile.lookingFor || []),
+    ])
+  )
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 12);
+
+  const PositionIcon =
+    profile.position?.toLowerCase() === 'top'
+      ? ArrowUp
+      : profile.position?.toLowerCase().includes('bottom')
+      ? ArrowDownLeft
+      : ArrowUpDown;
+
+  const isAvailable = profile.availabilityStatus !== 'offline' && profile.isOnline;
 
   return (
-    <div 
-      className="fixed inset-0 z-50 flex items-center justify-center p-0 md:p-4 bg-black/85 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200"
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-0 md:p-4 bg-black/90 backdrop-blur-md animate-in fade-in duration-200"
       onClick={onClose}
     >
-      <div 
-        className="relative w-full max-w-2xl bg-[#141416] border border-white/10 rounded-none md:rounded-3xl shadow-2xl overflow-hidden flex flex-col my-auto max-h-[100dvh] md:max-h-[92vh]"
+      <div
+        className="relative w-full max-w-[460px] bg-black border-0 md:border md:border-white/10 rounded-none md:rounded-3xl shadow-2xl overflow-hidden flex flex-col h-[100dvh] md:h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* ============================================================ */}
-        {/* REPORT FORM VIEW */}
-        {/* ============================================================ */}
         {isReporting ? (
-          <div className="flex flex-col h-full overflow-hidden">
-            {/* Header */}
-            <div className="px-5 py-4 bg-[#18181c] border-b border-white/10 flex items-center justify-between shrink-0">
+          /* ============================================================ */
+          /* REPORT FORM VIEW */
+          /* ============================================================ */
+          <div className="flex flex-col h-full overflow-hidden bg-[#0c0c0e]">
+            <div className="px-4 py-3.5 bg-[#121215] border-b border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
                 {!isSubmitted && (
                   <button
                     onClick={() => setIsReporting(false)}
-                    className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+                    className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
                     aria-label="Back to profile"
                   >
                     <ArrowLeft className="w-5 h-5" />
@@ -134,31 +264,29 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 )}
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="w-5 h-5 text-amber-400" />
-                  <h3 className="text-base font-extrabold text-white">
-                    Report {profile.name}
-                  </h3>
+                  <h3 className="text-base font-bold text-white">Report {profile.name}</h3>
                 </div>
               </div>
 
               <button
                 onClick={onClose}
-                className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+                className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
                 aria-label="Close"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Content */}
             <div className="flex-1 overflow-y-auto p-5">
               {isSubmitted ? (
                 <div className="py-12 px-4 text-center max-w-md mx-auto space-y-4 animate-in zoom-in-95 duration-200">
                   <div className="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto border border-emerald-500/30">
                     <ShieldCheck className="w-8 h-8" />
                   </div>
-                  <h4 className="text-xl font-black text-white">Report Submitted</h4>
+                  <h4 className="text-xl font-bold text-white">Report Submitted</h4>
                   <p className="text-xs text-neutral-300 leading-relaxed">
-                    Thank you for keeping Grindr safe. Our safety and moderation team has received your report regarding <strong>{profile.name}</strong> and will review their profile and activity within 24 hours.
+                    Thank you for helping keep the community safe. Our safety team has received your
+                    report regarding <strong>{profile.name}</strong>.
                   </p>
                   {alsoBlock && (
                     <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-xs text-red-300">
@@ -167,7 +295,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   )}
                   <button
                     onClick={onClose}
-                    className="px-6 py-2.5 bg-[#ffce00] hover:bg-[#e6ba00] text-black font-extrabold text-xs rounded-xl shadow transition-transform active:scale-95"
+                    className="px-6 py-2.5 bg-[#ffce00] hover:bg-[#e6ba00] text-black font-bold text-xs rounded-full transition-transform active:scale-95 cursor-pointer"
                   >
                     Done
                   </button>
@@ -178,11 +306,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                     <div className="text-xs text-neutral-200 leading-relaxed">
                       <p className="font-bold text-amber-300 mb-0.5">Community Safety Notice</p>
-                      Your report is anonymous. The user will not know who reported them. Select the reason that best describes the issue:
+                      Your report is anonymous. Select the reason that best describes the issue:
                     </div>
                   </div>
 
-                  {/* Reasons Radio list */}
                   <div className="space-y-2">
                     <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider block">
                       Reason for Report
@@ -195,8 +322,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                             key={reason.id}
                             className={`flex items-start gap-3 p-3 rounded-2xl border cursor-pointer transition-all ${
                               isSelected
-                                ? 'bg-amber-500/15 border-amber-400 text-white shadow-sm'
-                                : 'bg-white/3 border-white/5 hover:bg-white/5 text-neutral-300'
+                                ? 'bg-amber-500/15 border-amber-400 text-white'
+                                : 'bg-white/[0.03] border-white/10 hover:bg-white/[0.06] text-neutral-300'
                             }`}
                           >
                             <input
@@ -221,7 +348,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Additional details */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider block">
                       Additional Details (Optional)
@@ -230,13 +356,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       rows={3}
                       value={reportDetails}
                       onChange={(e) => setReportDetails(e.target.value)}
-                      placeholder="Provide any additional context or describe what was violated..."
-                      className="w-full bg-black/50 border border-white/10 rounded-2xl p-3 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 transition-colors resize-none"
+                      placeholder="Provide any additional context..."
+                      className="w-full bg-black/60 border border-white/15 rounded-2xl p-3 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 resize-none"
                     />
                   </div>
 
-                  {/* Auto block checkbox */}
-                  <label className="flex items-center gap-2.5 p-3 bg-white/3 rounded-xl border border-white/5 cursor-pointer">
+                  <label className="flex items-center gap-2.5 p-3 bg-white/[0.03] rounded-xl border border-white/10 cursor-pointer">
                     <input
                       type="checkbox"
                       checked={alsoBlock}
@@ -244,27 +369,24 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       className="accent-amber-400 w-4 h-4 rounded"
                     />
                     <div className="text-xs">
-                      <span className="font-bold text-white block">
-                        Also block {profile.name}
-                      </span>
+                      <span className="font-bold text-white block">Also block {profile.name}</span>
                       <span className="text-[11px] text-neutral-400">
-                        They will be removed from your grid and unable to send you messages
+                        Remove from grid and block messages
                       </span>
                     </div>
                   </label>
 
-                  {/* Submit actions */}
                   <div className="flex items-center justify-end gap-3 pt-2">
                     <button
                       type="button"
                       onClick={() => setIsReporting(false)}
-                      className="px-4 py-2.5 text-xs font-bold text-neutral-300 hover:text-white transition-colors"
+                      className="px-4 py-2.5 text-xs font-bold text-neutral-300 hover:text-white cursor-pointer"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="px-6 py-2.5 bg-red-600 hover:bg-red-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition-transform active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                      className="px-6 py-2.5 bg-red-600 hover:bg-red-500 text-white font-bold text-xs rounded-full transition-transform active:scale-95 flex items-center gap-1.5 cursor-pointer"
                     >
                       <Flag className="w-3.5 h-3.5 fill-current" />
                       <span>Submit Report</span>
@@ -276,663 +398,604 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </div>
         ) : (
           /* ============================================================ */
-          /* STANDARD PROFILE VIEW */
+          /* NATIVE PROFILE VIEW */
           /* ============================================================ */
           <>
-            {/* Sticky Header with Close button & Profile Name */}
-            <div className="sticky top-0 z-20 flex items-center justify-between gap-2 px-3.5 sm:px-4 py-3 bg-[#141416]/90 backdrop-blur-md border-b border-white/10">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <span
-                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                    profile.availabilityStatus === 'in_session'
-                      ? 'bg-amber-400'
-                      : profile.availabilityStatus === 'offline' || !profile.isOnline
-                      ? 'bg-neutral-500'
-                      : 'bg-[#00e676]'
-                  }`}
-                />
-                <div className="min-w-0 flex items-center gap-1.5 truncate">
-                  <h2 className="text-base sm:text-lg font-bold text-white tracking-tight truncate">
-                    {profile.name}, {profile.age}
-                  </h2>
-                  {profile.isIdVerified !== false && <IdVerifiedBadge variant="inline" />}
-                  <span className="text-[11px] sm:text-xs text-neutral-400 font-medium truncate">
-                    · {profile.availabilityStatus === 'in_session' ? 'In Session' : profile.isOnline ? 'Active now' : profile.lastActive} · {profile.distance}
-                  </span>
-                </div>
+            {/* Floating Overlay Header (becomes compact sticky bar when scrolled past photo) */}
+            <div
+              className={`absolute top-0 inset-x-0 z-30 flex items-center justify-between px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 transition-colors duration-200 ${
+                isScrolledPastPhoto
+                  ? 'bg-black/95 backdrop-blur-md border-b border-white/10'
+                  : 'bg-gradient-to-b from-black/70 via-black/30 to-transparent'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  onClick={onClose}
+                  className="w-10 h-10 -ml-1 flex items-center justify-center text-white hover:opacity-80 transition-opacity cursor-pointer shrink-0"
+                  aria-label="Close"
+                >
+                  <X className="w-6 h-6 drop-shadow" />
+                </button>
+
+                {isScrolledPastPhoto && (
+                  <div className="min-w-0 animate-in fade-in duration-150">
+                    <div className="flex items-baseline gap-1.5 truncate">
+                      <span className="text-[17px] font-bold text-white truncate">
+                        {profile.name}
+                      </span>
+                      <span className="text-[16px] font-normal text-white/90 shrink-0">
+                        {profile.age}
+                      </span>
+                    </div>
+                    <span className="text-[12px] text-neutral-300 block truncate">
+                      {profile.distance}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                {/* Report icon in header */}
                 <button
-                  onClick={() => setIsReporting(true)}
-                  className="p-2 text-neutral-400 hover:text-amber-400 hover:bg-white/10 rounded-full transition-colors"
-                  title="Report Profile"
+                  onClick={() => setConfirmBlock((prev) => !prev)}
+                  className="w-10 h-10 flex items-center justify-center text-white hover:text-red-400 transition-colors cursor-pointer"
+                  title="Block Profile"
+                  aria-label="Block Profile"
                 >
-                  <Flag className="w-4 h-4" />
+                  <UserX className="w-5 h-5 drop-shadow" />
                 </button>
 
-                {/* Favorite */}
                 <button
                   onClick={() => onToggleFavorite(profile.id)}
-                  className={`p-2 rounded-full transition-colors ${
-                    profile.isFavorite 
-                      ? 'text-[#ffce00] bg-[#ffce00]/15' 
-                      : 'text-neutral-400 hover:text-white hover:bg-white/10'
+                  className={`w-10 h-10 flex items-center justify-center transition-colors cursor-pointer ${
+                    profile.isFavorite ? 'text-[#ffce00]' : 'text-white hover:text-[#ffce00]'
                   }`}
                   title={profile.isFavorite ? 'Favorited' : 'Add to Favorites'}
+                  aria-label="Toggle Favorite"
                 >
-                  <Star className={`w-5 h-5 ${profile.isFavorite ? 'fill-[#ffce00]' : ''}`} />
-                </button>
-
-                {/* Close */}
-                <button 
-                  onClick={onClose}
-                  className="p-2 text-neutral-400 hover:text-white hover:bg-white/10 rounded-full transition-colors"
-                  aria-label="Close"
-                >
-                  <X className="w-5 h-5" />
+                  <Star
+                    className={`w-6 h-6 drop-shadow ${
+                      profile.isFavorite ? 'fill-[#ffce00]' : ''
+                    }`}
+                  />
                 </button>
               </div>
             </div>
 
-            {/* Scrollable Content */}
-            <div className="overflow-y-auto flex-1">
-              {/* Main Photo / Video Gallery */}
-              <div className="relative aspect-square sm:aspect-4/3 w-full bg-black overflow-hidden group">
+            {/* Inline Block Confirmation Bar */}
+            {confirmBlock && (
+              <div className="absolute top-16 inset-x-4 z-40 bg-[#1a1a1d] border border-red-500/40 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3 animate-in fade-in duration-150">
+                <span className="text-xs font-semibold text-white">
+                  Block {profile.name} from grid &amp; messages?
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBlock(false)}
+                    className="px-3 py-1.5 text-xs font-semibold text-neutral-300 hover:text-white rounded-full bg-white/10 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onBlockProfile(profile.id);
+                      onClose();
+                    }}
+                    className="px-3.5 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-500 rounded-full cursor-pointer"
+                  >
+                    Block
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Scrollable Profile Feed */}
+            <div
+              className="flex-1 overflow-y-auto bg-black"
+              onScroll={(e) => {
+                const top = e.currentTarget.scrollTop;
+                setIsScrolledPastPhoto(top > 240);
+              }}
+            >
+              {/* Full-bleed Portrait Carousel */}
+              <div
+                className="relative w-full h-[54vh] min-h-[370px] max-h-[500px] bg-[#0a0a0c] overflow-hidden group select-none"
+                onTouchStart={handleTouchStart}
+                onTouchEnd={handleTouchEnd}
+              >
                 {currentMedia.type === 'video' ? (
-                  <div className="relative w-full h-full bg-black flex items-center justify-center">
-                    <video
-                      key={currentMedia.url}
-                      src={currentMedia.url}
-                      poster={currentMedia.thumbnail}
-                      autoPlay
-                      loop
-                      playsInline
-                      controls
-                      className="w-full h-full object-contain sm:object-cover"
-                    />
-                  </div>
+                  <video
+                    key={currentMedia.url}
+                    src={currentMedia.url}
+                    poster={currentMedia.thumbnail}
+                    autoPlay
+                    loop
+                    playsInline
+                    controls
+                    className="w-full h-full object-cover"
+                  />
                 ) : (
-                  <img 
-                    src={currentMedia.url} 
+                  <img
+                    src={currentMedia.url}
                     alt={profile.name}
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-102"
+                    className="w-full h-full object-cover"
                   />
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/20 pointer-events-none" />
 
-                {/* Media navigation bars if multiple */}
+                <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black via-black/40 to-transparent pointer-events-none" />
+
+                {/* Tap Confirmation Toast */}
+                {tapSentMessage && (
+                  <div className="absolute top-16 left-1/2 -translate-x-1/2 z-30 bg-black/85 backdrop-blur-md border border-[#ffce00]/40 text-[#ffce00] text-xs font-bold px-4 py-2 rounded-full shadow-lg animate-in fade-in">
+                    {tapSentMessage}
+                  </div>
+                )}
+
+                {/* Left / Right Tap Zones for Carousel */}
                 {mediaItems.length > 1 && (
                   <>
-                    <div className="absolute top-3 left-4 right-4 flex gap-1.5 z-20">
-                      {mediaItems.map((item, idx) => (
-                        <button
-                          key={idx}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActivePhotoIdx(idx);
-                          }}
-                          className={`h-1 flex-1 rounded-full transition-all cursor-pointer ${
-                            activePhotoIdx === idx
-                              ? item.type === 'video'
-                                ? 'bg-[#ffce00] h-1.5 shadow'
-                                : 'bg-white h-1.5 shadow'
-                              : 'bg-white/40 hover:bg-white/70'
-                          }`}
-                          aria-label={`Media ${idx + 1}`}
-                        />
-                      ))}
-                    </div>
-
-                    {/* Counter Badge */}
-                    <div className="absolute top-7 right-4 z-20 px-2 py-0.5 rounded-full bg-black/65 backdrop-blur-md text-[10px] font-extrabold text-white flex items-center gap-1 border border-white/20">
-                      {currentMedia.type === 'video' ? (
-                        <>
-                          <Video className="w-3 h-3 text-[#ffce00]" />
-                          <span className="text-[#ffce00]">Video</span>
-                        </>
-                      ) : (
-                        <Images className="w-3 h-3 text-[#ffce00]" />
-                      )}
-                      <span>{activePhotoIdx + 1} / {mediaItems.length}</span>
-                    </div>
-
-                    {/* Left Tap Zone & Arrow */}
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActivePhotoIdx((prev) => (prev > 0 ? prev - 1 : mediaItems.length - 1));
-                      }}
-                      className="absolute inset-y-0 left-0 w-1/4 z-10 flex items-center justify-start pl-3 text-white/70 hover:text-white transition-opacity group/nav cursor-pointer"
-                      aria-label="Previous media"
+                      onClick={() =>
+                        setActivePhotoIdx((prev) => (prev > 0 ? prev - 1 : mediaItems.length - 1))
+                      }
+                      className="absolute inset-y-0 left-0 w-1/3 z-10 flex items-center justify-start pl-3 text-white/75 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      aria-label="Previous photo"
                     >
-                      <span className="w-8 h-8 rounded-full bg-black/50 backdrop-blur-sm border border-white/20 flex items-center justify-center opacity-0 group-hover:opacity-100 group-hover/nav:scale-110 transition-all">
-                        <ChevronLeft className="w-5 h-5 text-white" />
+                      <span className="w-8 h-8 rounded-full bg-black/50 backdrop-blur-sm border border-white/20 flex items-center justify-center">
+                        <ChevronLeft className="w-5 h-5" />
                       </span>
                     </button>
 
-                    {/* Right Tap Zone & Arrow */}
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0));
-                      }}
-                      className="absolute inset-y-0 right-0 w-1/4 z-10 flex items-center justify-end pr-3 text-white/70 hover:text-white transition-opacity group/nav cursor-pointer"
-                      aria-label="Next media"
+                      onClick={() =>
+                        setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0))
+                      }
+                      className="absolute inset-y-0 right-12 w-1/3 z-10 flex items-center justify-end pr-3 text-white/75 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      aria-label="Next photo"
                     >
-                      <span className="w-8 h-8 rounded-full bg-black/50 backdrop-blur-sm border border-white/20 flex items-center justify-center opacity-0 group-hover:opacity-100 group-hover/nav:scale-110 transition-all">
-                        <ChevronRight className="w-5 h-5 text-white" />
+                      <span className="w-8 h-8 rounded-full bg-black/50 backdrop-blur-sm border border-white/20 flex items-center justify-center">
+                        <ChevronRight className="w-5 h-5" />
                       </span>
                     </button>
                   </>
                 )}
 
-                {/* Tap Alert Banner */}
-                {tapSentMessage && (
-                  <div className="absolute top-8 left-1/2 -translate-x-1/2 z-20 bg-black/80 backdrop-blur-md border border-[#ffce00]/40 text-[#ffce00] text-xs font-bold px-4 py-2 rounded-full shadow-lg animate-in fade-in slide-in-from-top-2">
-                    {tapSentMessage}
-                  </div>
-                )}
-
-                {/* Bottom Overlay on Photo */}
-                <div className="absolute bottom-4 left-4 right-4 z-10 flex items-end justify-between pointer-events-none">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-2xl font-black text-white drop-shadow-md">
-                        {profile.name}, {profile.age}
-                      </h3>
-                      {profile.isIdVerified !== false && (
-                        <IdVerifiedBadge variant="overlay" className="text-[10px] px-2 py-0.5" />
-                      )}
-                    </div>
-                    <p className="text-sm text-neutral-200 drop-shadow flex items-center gap-1 mt-0.5">
-                      <span className="font-semibold text-[#ffce00]">{profile.distance}</span>
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Album Media Thumbnails Strip */}
-              {mediaItems.length > 1 && (
-                <div className="px-4 sm:px-6 pt-4 pb-2 border-b border-white/5 bg-[#121214]/60 flex items-center gap-3 overflow-x-auto">
-                  <span className="text-[10px] font-black text-neutral-400 uppercase tracking-wider shrink-0 flex items-center gap-1.5">
-                    <Images className="w-3.5 h-3.5 text-[#ffce00]" />
-                    <span>Album ({mediaItems.length})</span>
-                  </span>
-                  <div className="flex items-center gap-2.5 pb-1">
-                    {mediaItems.map((item, idx) => (
+                {/* Vertical Translucent Right-Edge Carousel Indicator Pill */}
+                <div className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2 px-1.5 py-2.5 rounded-full bg-black/45 backdrop-blur-md border border-white/10">
+                  <div className="flex flex-col items-center gap-1.5">
+                    {mediaItems.map((_, idx) => (
                       <button
                         key={idx}
                         type="button"
-                        onClick={() => setActivePhotoIdx(idx)}
-                        className={`relative w-14 h-14 rounded-xl overflow-hidden border-2 transition-all cursor-pointer shrink-0 ${
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActivePhotoIdx(idx);
+                        }}
+                        aria-label={`View photo ${idx + 1}`}
+                        className={`w-1.5 rounded-full transition-all cursor-pointer ${
                           activePhotoIdx === idx
-                            ? 'border-[#ffce00] scale-105 shadow-md shadow-[#ffce00]/20 ring-2 ring-[#ffce00]/40'
-                            : 'border-white/15 opacity-65 hover:opacity-100 hover:border-white/30'
+                            ? 'h-4 bg-white shadow'
+                            : 'h-2 bg-white/40 hover:bg-white/75'
                         }`}
-                      >
-                        {item.type === 'video' ? (
-                          <>
-                            <img
-                              src={item.thumbnail}
-                              alt={`${profile.name} video`}
-                              className="w-full h-full object-cover"
-                            />
-                            <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                              <span className="w-5 h-5 rounded-full bg-[#ffce00] text-black flex items-center justify-center shadow">
-                                <Play className="w-3 h-3 fill-black ml-0.5" />
-                              </span>
-                            </div>
-                            <span className="absolute bottom-0 inset-x-0 bg-[#ffce00] text-[8px] font-black text-center text-black py-0.2">
-                              Video
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <img
-                              src={item.url}
-                              alt={`${profile.name} photo ${idx + 1}`}
-                              className="w-full h-full object-cover"
-                            />
-                            <span className="absolute bottom-0 inset-x-0 bg-black/75 text-[8px] font-bold text-center text-white py-0.2">
-                              {idx === 0 ? 'Main' : idx === 1 ? '2nd' : idx === 2 ? '3rd' : idx === 3 ? '4th' : `#${idx + 1}`}
-                            </span>
-                          </>
-                        )}
-                      </button>
+                      />
                     ))}
                   </div>
-                </div>
-              )}
 
-              {/* Profile Details Body */}
-              <div className="p-4 sm:p-6 space-y-6">
-                {/* Quick Taps Bar */}
-                <div>
-                  <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider block mb-2.5">
-                    Send a Tap
+                  {mediaItems.length > 1 && (
+                    <div className="pt-1.5 border-t border-white/15 flex flex-col items-center gap-2 text-white/75">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0))
+                        }
+                        title={`${mediaItems.length} photos in album`}
+                        className="hover:text-white cursor-pointer"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0))
+                        }
+                        title="Next photo"
+                        className="hover:text-[#ffce00] cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Profile Header Block (Name + Age, Online status + distance, Position + Height/Weight/Body) */}
+              <div className="px-4 pt-3.5 pb-5 space-y-1.5 bg-black">
+                <div className="flex items-baseline gap-2 flex-wrap">
+                  <h2 className="text-[26px] font-bold tracking-tight text-white leading-tight font-display">
+                    {profile.name}
+                  </h2>
+                  <span className="text-[25px] font-normal text-white/95 leading-tight tabular-nums">
+                    {profile.age}
                   </span>
-                  <div className="grid grid-cols-5 gap-2">
-                    <button
-                      onClick={() => handleTap('flame')}
-                      className="py-2.5 bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 rounded-2xl flex flex-col items-center gap-1 text-xs font-bold text-neutral-200 transition-all cursor-pointer"
-                    >
-                      <Flame className="w-5 h-5 text-orange-500 fill-orange-500" />
-                      <span className="text-[10px]">Flame</span>
-                    </button>
-                    <button
-                      onClick={() => handleTap('devil')}
-                      className="py-2.5 bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 rounded-2xl flex flex-col items-center gap-1 text-xs font-bold text-neutral-200 transition-all cursor-pointer"
-                    >
-                      <span className="text-base">😈</span>
-                      <span className="text-[10px]">Looking</span>
-                    </button>
-                    <button
-                      onClick={() => handleTap('wave')}
-                      className="py-2.5 bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 rounded-2xl flex flex-col items-center gap-1 text-xs font-bold text-neutral-200 transition-all cursor-pointer"
-                    >
-                      <span className="text-base">👋</span>
-                      <span className="text-[10px]">Wave</span>
-                    </button>
-                    <button
-                      onClick={() => handleTap('water')}
-                      className="py-2.5 bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 rounded-2xl flex flex-col items-center gap-1 text-xs font-bold text-neutral-200 transition-all cursor-pointer"
-                    >
-                      <span className="text-base">💦</span>
-                      <span className="text-[10px]">Wet</span>
-                    </button>
-                    <button
-                      onClick={() => handleTap('coffee')}
-                      className="py-2.5 bg-white/5 hover:bg-white/10 active:scale-95 border border-white/10 rounded-2xl flex flex-col items-center gap-1 text-xs font-bold text-neutral-200 transition-all cursor-pointer"
-                    >
-                      <span className="text-base">☕</span>
-                      <span className="text-[10px]">Coffee</span>
-                    </button>
-                  </div>
+                  {profile.isIdVerified !== false && <IdVerifiedBadge variant="inline" />}
                 </div>
 
-                {/* Headline, Bio & Rates */}
+                <div className="flex items-center gap-2.5 text-[13px] pt-0.5 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                        profile.availabilityStatus === 'in_session'
+                          ? 'bg-amber-400'
+                          : isAvailable
+                          ? 'bg-[#00e676]'
+                          : 'bg-neutral-500'
+                      }`}
+                    />
+                    <span
+                      className={
+                        profile.availabilityStatus === 'in_session'
+                          ? 'text-amber-400 font-medium'
+                          : isAvailable
+                          ? 'text-[#00e676] font-medium'
+                          : 'text-neutral-300'
+                      }
+                    >
+                      {profile.availabilityStatus === 'in_session'
+                        ? 'In Session'
+                        : isAvailable
+                        ? 'Online now'
+                        : profile.lastActive}
+                    </span>
+                  </span>
+
+                  <span className="inline-flex items-center gap-1 text-white/90">
+                    <Navigation className="w-3 h-3 fill-white text-white" />
+                    <span>{profile.distance}</span>
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-3 text-[13px] text-white/90 pt-0.5 flex-wrap tabular-nums">
+                  <span className="inline-flex items-center gap-1.5">
+                    <PositionIcon className="w-3.5 h-3.5 text-neutral-300" />
+                    <span>{profile.position}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Ruler className="w-3.5 h-3.5 text-neutral-400" />
+                    <span>
+                      {profile.height} | {profile.weight} | {profile.bodyType}
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              {/* Stacked Profile Sections matching screenshot arrangement */}
+              <div className="px-4 pb-8 space-y-7 bg-black">
+                {/* MY TAGS */}
+                {mergedTags.length > 0 && (
+                  <section>
+                    <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase mb-3">
+                      MY TAGS
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      {mergedTags.map((tag, idx) => (
+                        <span
+                          key={idx}
+                          className="px-4 py-1.5 rounded-full bg-[#202024] text-white text-[13px] font-medium"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* ABOUT ME */}
                 {(profile.headline || profile.bio || profile.rates) && (
-                  <div className="space-y-2.5 pb-4 border-b border-white/10">
-                    {profile.headline && (
-                      <h4 className="text-base font-extrabold text-white leading-snug">
-                        {profile.headline}
-                      </h4>
-                    )}
-                    {profile.rates && (
-                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#ffce00]/10 border border-[#ffce00]/30 text-xs text-[#ffce00] font-bold">
-                        <span>Rates:</span>
-                        <span className="text-white font-semibold">{profile.rates}</span>
+                  <section>
+                    <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase mb-2.5">
+                      ABOUT ME
+                    </h3>
+                    <div className="bg-[#1c1c1e] rounded-2xl p-4 text-[14px] leading-relaxed text-white/95 space-y-2">
+                      {profile.headline && (
+                        <p className="font-semibold text-white">{profile.headline}</p>
+                      )}
+                      {profile.bio && (
+                        <p className="text-neutral-200 whitespace-pre-line">{profile.bio}</p>
+                      )}
+                      {profile.rates && (
+                        <p className="text-[13px] text-[#ffce00] font-semibold pt-1">
+                          Rates: <span className="text-white font-medium">{profile.rates}</span>
+                        </p>
+                      )}
+                    </div>
+                  </section>
+                )}
+
+                {/* STATS */}
+                <section>
+                  <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase mb-3.5">
+                    STATS
+                  </h3>
+                  <div className="space-y-4 text-[14px] text-white">
+                    <div className="flex items-center gap-3.5 tabular-nums">
+                      <Ruler className="w-4 h-4 text-neutral-400 shrink-0" />
+                      <span>
+                        {profile.height} <span className="text-neutral-600 px-1.5">|</span>{' '}
+                        {profile.weight} <span className="text-neutral-600 px-1.5">|</span>{' '}
+                        {profile.bodyType}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-3.5">
+                      <PositionIcon className="w-4 h-4 text-neutral-400 shrink-0" />
+                      <span>{profile.position}</span>
+                    </div>
+
+                    <div className="flex items-center gap-3.5">
+                      <Info className="w-4 h-4 text-neutral-400 shrink-0" />
+                      <span>
+                        {profile.escortInfo?.orientation || 'Cis Man'}{' '}
+                        <span className="text-neutral-600 px-1.5">|</span> He/Him/His
+                      </span>
+                    </div>
+
+                    {profile.tribes && profile.tribes.length > 0 && (
+                      <div className="flex items-center gap-3.5">
+                        <Users className="w-4 h-4 text-neutral-400 shrink-0" />
+                        <span>{profile.tribes.join(', ')}</span>
                       </div>
                     )}
-                    {profile.bio && (
-                      <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed whitespace-pre-line">
-                        {profile.bio}
-                      </p>
-                    )}
-                  </div>
-                )}
 
-                {/* Looking For Tags */}
-                {profile.lookingFor && profile.lookingFor.length > 0 && (
-                  <div>
-                    <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider block mb-2">
-                      Looking For
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {profile.lookingFor.map((item, idx) => (
-                        <span 
-                          key={idx}
-                          className="px-3 py-1 bg-[#ffce00]/15 text-[#ffce00] border border-[#ffce00]/30 rounded-full text-xs font-extrabold"
-                        >
-                          {item}
-                        </span>
-                      ))}
+                    <div className="flex items-center gap-3.5">
+                      <Globe className="w-4 h-4 text-neutral-400 shrink-0" />
+                      <span>{profile.ethnicity}</span>
                     </div>
-                  </div>
-                )}
 
-                {/* Tribes */}
-                {profile.tribes && profile.tribes.length > 0 && (
-                  <div>
-                    <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider block mb-2">
-                      Tribes
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {profile.tribes.map((tribe, idx) => (
-                        <span 
-                          key={idx}
-                          className="px-3 py-1 bg-white/10 text-neutral-200 border border-white/10 rounded-full text-xs font-semibold"
-                        >
-                          {tribe}
-                        </span>
-                      ))}
+                    <div className="flex items-center gap-3.5">
+                      <Heart className="w-4 h-4 text-neutral-400 shrink-0" />
+                      <span>{profile.relationshipStatus}</span>
                     </div>
-                  </div>
-                )}
 
-                {/* Stats / Stats Grid */}
-                <div>
-                  <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider block mb-2">
-                    Stats
-                  </span>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs bg-white/3 border border-white/5 p-4 rounded-2xl">
-                    <div>
-                      <span className="text-[10px] text-neutral-400 uppercase block">Height</span>
-                      <span className="font-bold text-white">{profile.height}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-neutral-400 uppercase block">Weight</span>
-                      <span className="font-bold text-white">{profile.weight}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-neutral-400 uppercase block">Body Type</span>
-                      <span className="font-bold text-white">{profile.bodyType}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-neutral-400 uppercase block">Position</span>
-                      <span className="font-bold text-white">{profile.position}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-neutral-400 uppercase block">Relationship</span>
-                      <span className="font-bold text-white">{profile.relationshipStatus}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-neutral-400 uppercase block">Ethnicity</span>
-                      <span className="font-bold text-white">{profile.ethnicity}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Escort Info (Matching Screenshots) */}
-                {profile.escortInfo && (
-                  <div className="space-y-5 pt-4 border-t border-white/10">
-                    {/* Gay Escort Info Header */}
-                    <div>
-                      <div className="flex items-center gap-2 mb-3">
-                        <span className="w-1.5 h-4 bg-red-600 rounded-full" />
-                        <h4 className="text-sm font-extrabold text-white tracking-wide">
-                          Gay Escort Info
-                        </h4>
-                      </div>
-
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-y-4 gap-x-6 text-xs bg-white/3 border border-white/5 p-4 rounded-2xl">
-                        <div>
-                          <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Age</span>
-                          <span className="font-extrabold text-white text-sm">{profile.age}</span>
-                        </div>
-                        <div>
-                          <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Height</span>
-                          <span className="font-extrabold text-white text-sm">{profile.height}</span>
-                        </div>
-                        <div>
-                          <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Weight</span>
-                          <span className="font-extrabold text-white text-sm">{profile.weight}</span>
-                        </div>
+                    {profile.escortInfo && (
+                      <div className="pt-2 grid grid-cols-2 gap-y-2.5 gap-x-4 text-xs text-neutral-300 border-t border-white/10">
                         {profile.escortInfo.size && (
                           <div>
-                            <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Size</span>
-                            <span className="font-extrabold text-white text-sm">{profile.escortInfo.size}</span>
+                            <span className="text-neutral-500 mr-1.5">Size:</span>
+                            <span className="text-white font-medium">{profile.escortInfo.size}</span>
                           </div>
                         )}
-                        {profile.escortInfo.orientation && (
-                          <div>
-                            <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Orientation</span>
-                            <span className="font-extrabold text-white text-sm">{profile.escortInfo.orientation}</span>
-                          </div>
-                        )}
-                        <div>
-                          <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Position</span>
-                          <span className="font-extrabold text-white text-sm">{profile.position}</span>
-                        </div>
                         {profile.escortInfo.foreskin && (
                           <div>
-                            <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Foreskin</span>
-                            <span className="font-extrabold text-white text-sm">{profile.escortInfo.foreskin}</span>
-                          </div>
-                        )}
-                        {profile.escortInfo.safeBb && (
-                          <div>
-                            <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Safe/bb</span>
-                            <span className="font-extrabold text-white text-sm">{profile.escortInfo.safeBb}</span>
+                            <span className="text-neutral-500 mr-1.5">Foreskin:</span>
+                            <span className="text-white font-medium">
+                              {profile.escortInfo.foreskin}
+                            </span>
                           </div>
                         )}
                         {profile.escortInfo.bodyHair && (
                           <div>
-                            <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Body Hair</span>
-                            <span className="font-extrabold text-white text-sm">{profile.escortInfo.bodyHair}</span>
-                          </div>
-                        )}
-                        {profile.escortInfo.hairColor && (
-                          <div>
-                            <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Hair color</span>
-                            <span className="font-extrabold text-white text-sm">{profile.escortInfo.hairColor}</span>
-                          </div>
-                        )}
-                        {profile.escortInfo.eyeColor && (
-                          <div>
-                            <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Eye color</span>
-                            <span className="font-extrabold text-white text-sm">{profile.escortInfo.eyeColor}</span>
-                          </div>
-                        )}
-                        {profile.escortInfo.style && (
-                          <div>
-                            <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Style</span>
-                            <span className="font-extrabold text-white text-sm">{profile.escortInfo.style}</span>
-                          </div>
-                        )}
-                        <div>
-                          <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Body</span>
-                          <span className="font-extrabold text-white text-sm">{profile.bodyType}</span>
-                        </div>
-                        <div>
-                          <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Race</span>
-                          <span className="font-extrabold text-white text-sm">{profile.ethnicity}</span>
-                        </div>
-                        {profile.escortInfo.tattoos && (
-                          <div>
-                            <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Tattoos</span>
-                            <span className="font-extrabold text-white text-sm">{profile.escortInfo.tattoos}</span>
-                          </div>
-                        )}
-                        {profile.escortInfo.piercings && (
-                          <div>
-                            <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Piercings</span>
-                            <span className="font-extrabold text-white text-sm">{profile.escortInfo.piercings}</span>
+                            <span className="text-neutral-500 mr-1.5">Body Hair:</span>
+                            <span className="text-white font-medium">
+                              {profile.escortInfo.bodyHair}
+                            </span>
                           </div>
                         )}
                         {profile.escortInfo.smoking && (
                           <div>
-                            <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Smoking</span>
-                            <span className="font-extrabold text-white text-sm">{profile.escortInfo.smoking}</span>
+                            <span className="text-neutral-500 mr-1.5">Smoking:</span>
+                            <span className="text-white font-medium">
+                              {profile.escortInfo.smoking}
+                            </span>
                           </div>
                         )}
                         {profile.escortInfo.zodiac && (
                           <div>
-                            <span className="text-[11px] text-neutral-400 block mb-0.5 font-medium">Zodiac</span>
-                            <span className="font-extrabold text-white text-sm">{profile.escortInfo.zodiac}</span>
+                            <span className="text-neutral-500 mr-1.5">Zodiac:</span>
+                            <span className="text-white font-medium">
+                              {profile.escortInfo.zodiac}
+                            </span>
+                          </div>
+                        )}
+                        {profile.escortInfo.tattoos && (
+                          <div>
+                            <span className="text-neutral-500 mr-1.5">Tattoos:</span>
+                            <span className="text-white font-medium">
+                              {profile.escortInfo.tattoos}
+                            </span>
                           </div>
                         )}
                       </div>
+                    )}
+                  </div>
+                </section>
+
+                {/* PREFERENCES */}
+                <section>
+                  <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase mb-3.5">
+                    PREFERENCES
+                  </h3>
+                  <div className="space-y-4 text-[14px]">
+                    <div className="flex items-start gap-3.5">
+                      <Users className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="text-neutral-400 mr-1.5">I&apos;m into</span>
+                        <span className="text-white">
+                          {(profile.escortInfo?.intoTags?.length
+                            ? profile.escortInfo.intoTags
+                            : profile.tribes
+                          ).join(', ')}
+                        </span>
+                      </div>
                     </div>
 
-                    {/* Services */}
-                    {profile.escortInfo.services && profile.escortInfo.services.length > 0 && (
-                      <div>
-                        <div className="flex items-center gap-2 mb-2">
-                          <span className="w-1.5 h-4 bg-red-600 rounded-full" />
-                          <h4 className="text-xs font-extrabold text-white tracking-wide uppercase">
-                            RentMen Services
-                          </h4>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {profile.escortInfo.services.map((srv, idx) => (
-                            <span
-                              key={idx}
-                              className="px-3.5 py-1.5 bg-white/10 text-neutral-200 border border-white/10 rounded-full text-xs font-bold"
-                            >
-                              {srv}
-                            </span>
-                          ))}
+                    {profile.lookingFor && profile.lookingFor.length > 0 && (
+                      <div className="flex items-start gap-3.5">
+                        <Sparkles className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
+                        <div>
+                          <span className="text-neutral-400 mr-1.5">Looking for</span>
+                          <span className="text-white">{profile.lookingFor.join(', ')}</span>
                         </div>
                       </div>
                     )}
 
-                    {/* Spoken Languages */}
-                    {profile.escortInfo.languages && profile.escortInfo.languages.length > 0 && (
+                    <div className="flex items-start gap-3.5">
+                      <Home className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
                       <div>
-                        <div className="flex items-center gap-2 mb-1.5">
-                          <span className="w-1.5 h-4 bg-red-600 rounded-full" />
-                          <h4 className="text-xs font-extrabold text-white tracking-wide uppercase">
-                            Spoken Languages
-                          </h4>
-                        </div>
-                        <p className="text-xs text-neutral-300 font-semibold pl-3.5">
-                          {profile.escortInfo.languages.join(' • ')}
-                        </p>
+                        <span className="text-neutral-400 mr-1.5">Meet in</span>
+                        <span className="text-white">{profile.locationCity}</span>
                       </div>
-                    )}
+                    </div>
 
-                    {/* I Am Into */}
-                    {profile.escortInfo.intoTags && profile.escortInfo.intoTags.length > 0 && (
+                    <div className="flex items-start gap-3.5">
+                      <Camera className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
                       <div>
-                        <div className="flex items-center gap-2 mb-2.5">
-                          <span className="w-1.5 h-4 bg-red-600 rounded-full" />
-                          <h4 className="text-xs font-extrabold text-white tracking-wide uppercase">
-                            I Am Into
-                          </h4>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {profile.escortInfo.intoTags.map((tag, idx) => (
-                            <span
-                              key={idx}
-                              className="px-3.5 py-1.5 bg-[#252528] text-neutral-200 border border-white/10 rounded-full text-xs font-semibold hover:bg-white/15 transition-colors"
-                            >
-                              {tag}
-                            </span>
-                          ))}
+                        <span className="text-neutral-400 mr-1.5">NSFW pics?</span>
+                        <span className="text-white">
+                          {profile.escortInfo?.safeBb || 'Yes Please'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {profile.escortInfo?.services && profile.escortInfo.services.length > 0 && (
+                      <div className="flex items-start gap-3.5">
+                        <Info className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
+                        <div>
+                          <span className="text-neutral-400 mr-1.5">Services</span>
+                          <span className="text-white">
+                            {profile.escortInfo.services.join(', ')}
+                          </span>
                         </div>
                       </div>
                     )}
                   </div>
-                )}
+                </section>
 
-                {/* Sexual Health & Safety */}
-                <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-emerald-400 font-extrabold text-xs">
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>Sexual Health &amp; ID Verification</span>
-                    </div>
-                    {profile.isIdVerified !== false && <IdVerifiedBadge variant="inline" />}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs text-neutral-300">
-                    {profile.isIdVerified !== false && (
-                      <div className="flex items-center gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <span>Government ID: <strong className="text-emerald-300">Verified</strong></span>
+                {/* HEALTH */}
+                <section>
+                  <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase mb-3.5">
+                    HEALTH
+                  </h3>
+                  <div className="space-y-4 text-[14px]">
+                    <div className="flex items-center gap-3.5">
+                      <Ribbon className="w-4 h-4 text-neutral-400 shrink-0" />
+                      <div>
+                        <span className="text-neutral-400 mr-1.5">HIV status</span>
+                        <span className="text-white">
+                          {profile.health.prep ? 'Negative, on PrEP' : 'Negative'}
+                        </span>
                       </div>
-                    )}
-                    <div className="flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span>On PrEP: <strong>{profile.health.prep ? 'Yes' : 'No'}</strong></span>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span>Last Tested: <strong>{profile.health.testedDate}</strong></span>
+
+                    <div className="flex items-center gap-3.5">
+                      <Clock className="w-4 h-4 text-neutral-400 shrink-0" />
+                      <div>
+                        <span className="text-neutral-400 mr-1.5">Last tested</span>
+                        <span className="text-white">{profile.health.testedDate}</span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span>COVID Vaccinated</span>
+
+                    <div className="flex items-start gap-3.5">
+                      <Syringe className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="text-neutral-400 mr-1.5">Vaccinated for</span>
+                        <span className="text-white">
+                          {profile.health.covidVaccinated
+                            ? 'COVID-19, Mpox, Meningitis'
+                            : 'Standard'}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
+                </section>
 
-                {/* Social handles if available */}
+                {/* Social handles */}
                 {profile.social && (profile.social.instagram || profile.social.spotify) && (
-                  <div className="flex items-center gap-4 pt-2 border-t border-white/5">
+                  <div className="flex items-center gap-5 pt-2 border-t border-white/10 text-xs text-neutral-300">
                     {profile.social.instagram && (
-                      <div className="flex items-center gap-1.5 text-xs text-neutral-300">
+                      <div className="flex items-center gap-1.5">
                         <Instagram className="w-4 h-4 text-pink-400" />
                         <span>{profile.social.instagram}</span>
                       </div>
                     )}
                     {profile.social.spotify && (
-                      <div className="flex items-center gap-1.5 text-xs text-neutral-300">
+                      <div className="flex items-center gap-1.5">
                         <Music className="w-4 h-4 text-emerald-400" />
                         <span>{profile.social.spotify}</span>
                       </div>
                     )}
                   </div>
                 )}
+
+                {/* Report & Block links */}
+                <div className="pt-2 border-t border-white/10 flex items-center justify-between text-xs text-neutral-400">
+                  <button
+                    type="button"
+                    onClick={() => setIsReporting(true)}
+                    className="inline-flex items-center gap-1.5 py-2 hover:text-amber-400 transition-colors cursor-pointer"
+                  >
+                    <Flag className="w-3.5 h-3.5" />
+                    <span>Report Profile</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmBlock(true)}
+                    className="inline-flex items-center gap-1.5 py-2 hover:text-red-400 transition-colors cursor-pointer"
+                  >
+                    <UserX className="w-3.5 h-3.5" />
+                    <span>Block Profile</span>
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* Bottom CTA */}
-            <div className="p-3 bg-[#141416] border-t border-white/10 flex flex-col gap-2 shrink-0">
-              <div className="flex items-center justify-between gap-3">
-                <button 
-                  onClick={() => onToggleFavorite(profile.id)}
-                  className={`flex-1 py-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
-                    profile.isFavorite 
-                      ? 'border-[#ffce00] text-[#ffce00] bg-[#ffce00]/10' 
-                      : 'border-white/10 text-neutral-300 hover:bg-white/5'
-                  }`}
-                >
-                  <Star className={`w-4 h-4 ${profile.isFavorite ? 'fill-[#ffce00]' : ''}`} />
-                  <span>{profile.isFavorite ? 'Favorited' : 'Favorite'}</span>
-                </button>
-                
-                <button
-                  onClick={() => onStartChat(profile)}
-                  className="flex-2 py-2.5 bg-[#ffce00] hover:bg-[#e6ba00] text-black font-extrabold text-sm rounded-xl flex items-center justify-center gap-2 shadow-md transition-all active:scale-98 cursor-pointer"
-                >
-                  <MessageSquare className="w-4 h-4 fill-black" />
-                  <span>Message {profile.name}</span>
-                </button>
-              </div>
-
-              {/* Safety & Moderation Actions */}
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setIsReporting(true)}
-                  className="flex-1 py-2 bg-white/5 hover:bg-amber-500/15 hover:border-amber-500/30 text-neutral-300 hover:text-amber-300 text-xs font-bold rounded-xl border border-white/10 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Flag className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Report Profile</span>
-                </button>
-                {confirmBlock ? (
-                  <div className="flex-1 flex items-center gap-1.5">
-                    <button
-                      onClick={() => {
-                        onBlockProfile(profile.id);
-                        onClose();
-                      }}
-                      className="flex-1 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold rounded-xl transition-colors cursor-pointer"
-                    >
-                      Confirm Block
-                    </button>
-                    <button
-                      onClick={() => setConfirmBlock(false)}
-                      className="px-3 py-2 bg-white/5 hover:bg-white/10 text-neutral-300 text-xs font-bold rounded-xl border border-white/10 transition-colors cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ) : (
+            {/* Sticky Bottom Bar matching screenshots: Say something... + Flame outline + Chat outline */}
+            <form
+              onSubmit={handleQuickSend}
+              className="shrink-0 bg-black/95 backdrop-blur-md border-t border-white/10 px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-3"
+            >
+              <div className="flex-1 h-11 bg-[#1e1e21] rounded-full px-4 flex items-center gap-2 border border-white/5 focus-within:border-[#ffce00]/50">
+                <input
+                  type="text"
+                  value={quickMessage}
+                  onChange={(e) => setQuickMessage(e.target.value)}
+                  placeholder="Say something..."
+                  className="w-full bg-transparent text-[14px] text-white placeholder-[#ffce00]/90 focus:outline-none"
+                />
+                {quickMessage.trim().length > 0 && (
                   <button
-                    onClick={() => setConfirmBlock(true)}
-                    className="flex-1 py-2 bg-red-900/20 hover:bg-red-900/40 text-red-400 text-xs font-bold rounded-xl border border-red-900/30 transition-colors cursor-pointer"
+                    type="submit"
+                    className="text-[#ffce00] hover:text-white p-1 shrink-0 cursor-pointer"
+                    aria-label="Send message"
                   >
-                    Block Profile
+                    <Send className="w-4 h-4" />
                   </button>
                 )}
               </div>
-            </div>
+
+              <button
+                type="button"
+                onClick={() => handleTap('flame')}
+                className="w-10 h-10 flex items-center justify-center text-[#ffce00] hover:scale-110 active:scale-95 transition-transform cursor-pointer shrink-0"
+                title="Send Flame Tap"
+                aria-label="Send Flame Tap"
+              >
+                <Flame className="w-6 h-6 stroke-[1.8]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onStartChat(profile)}
+                className="w-10 h-10 flex items-center justify-center text-[#ffce00] hover:scale-110 active:scale-95 transition-transform cursor-pointer shrink-0"
+                title={`Chat with ${profile.name}`}
+                aria-label={`Chat with ${profile.name}`}
+              >
+                <MessageSquare className="w-6 h-6 stroke-[1.8]" />
+              </button>
+            </form>
           </>
         )}
       </div>

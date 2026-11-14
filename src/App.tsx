@@ -7,6 +7,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { LandingPage } from './components/LandingPage';
 import { GrindrWebClient } from './components/GrindrWebClient';
 import { LoginFormPage } from './components/LoginFormPage';
+import { GrindrLogo } from './components/GrindrLogo';
 import { ProfileModal } from './components/ProfileModal';
 import { GetAppModal } from './components/GetAppModal';
 import { UnlimitedModal } from './components/UnlimitedModal';
@@ -209,14 +210,26 @@ export default function App() {
     getOrCreateVisitorSession()
   );
 
+  const [showSplash, setShowSplash] = useState(true);
+  const [splashFading, setSplashFading] = useState(false);
+
+  useEffect(() => {
+    const fadeTimer = window.setTimeout(() => setSplashFading(true), 1100);
+    const hideTimer = window.setTimeout(() => setShowSplash(false), 1450);
+    return () => {
+      window.clearTimeout(fadeTimer);
+      window.clearTimeout(hideTimer);
+    };
+  }, []);
+
   const [viewMode, setViewMode] = useState<'landing' | 'login' | 'web'>(() => {
     try {
       const saved = localStorage.getItem('grindr_view_mode_v2');
-      if (saved === 'web' || saved === 'login' || saved === 'landing') return saved;
+      if (saved === 'web' || saved === 'login') return saved;
     } catch {
       /* ignore */
     }
-    return 'landing';
+    return 'login';
   });
 
   useEffect(() => {
@@ -1416,11 +1429,48 @@ export default function App() {
           profile={activeProfileModal}
           onClose={() => setActiveProfileModal(null)}
           onStartChat={handleStartChat}
+          onSendMessage={handleSendMessage}
           onSendTap={handleSendTap}
           onToggleFavorite={handleToggleFavorite}
           onBlockProfile={handleBlockProfile}
           onReportProfile={handleReportProfile}
         />
+      )}
+
+      {showSplash && (
+        <div
+          aria-hidden="true"
+          className={`fixed inset-0 z-[100] flex items-center justify-center bg-[#181e1d] transition-opacity duration-300 pointer-events-auto ${
+            splashFading ? 'opacity-0' : 'opacity-100'
+          }`}
+        >
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div className="absolute inset-0 bg-gradient-to-b from-[#252d2b] via-[#191f1e] to-[#0f1312]" />
+            <div className="absolute top-1/3 right-1/4 w-72 h-72 rounded-full bg-amber-500/15 blur-[100px]" />
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-56 h-56 rounded-full bg-[#ffce00]/15 blur-[65px]" />
+          </div>
+
+          <div className="relative flex items-center justify-center w-28 h-28">
+            <svg
+              className="w-24 h-24 animate-spin drop-shadow-[0_0_18px_rgba(255,206,0,0.6)]"
+              viewBox="0 0 100 100"
+            >
+              <circle
+                cx="50"
+                cy="50"
+                r="42"
+                fill="none"
+                stroke="#ffce00"
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeDasharray="195 264"
+              />
+            </svg>
+            <div className="absolute inset-0 flex items-center justify-center drop-shadow-[0_0_14px_rgba(255,206,0,0.55)]">
+              <GrindrLogo iconOnly size={40} color="#ffce00" />
+            </div>
+          </div>
+        </div>
       )}
 
       {isGetAppOpen && (

@@ -1,12 +1,30 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  X, Send, ArrowLeft, Flame, Image as ImageIcon,
-  MapPin, Mic, Video, Eye, Lock, Check, CheckCheck, Play, Pause,
-  Upload, Square, Trash2
+  X,
+  Send,
+  ChevronLeft,
+  Flame,
+  Image as ImageIcon,
+  MapPin,
+  Mic,
+  Video,
+  Eye,
+  Lock,
+  Check,
+  CheckCheck,
+  Play,
+  Pause,
+  Upload,
+  Square,
+  Trash2,
+  Camera,
+  Smile,
+  MoreHorizontal,
+  User,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { Profile, ChatMessage, TapType } from '../types';
 import { MediaViewerModal } from './MediaViewerModal';
-import { IdVerifiedBadge } from './IdVerifiedBadge';
 import { broadcastChatEvent } from '../utils/chatSync';
 import { sortMessagesByTime } from '../utils/timeUtils';
 
@@ -46,9 +64,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const safeMessages = sortMessagesByTime(Array.isArray(messages) ? messages : []);
   const [inputText, setInputText] = useState('');
 
-  // Media drawers
+  // Drawers & menu
   const [showImagePicker, setShowImagePicker] = useState(false);
   const [showVideoPicker, setShowVideoPicker] = useState(false);
+  const [showTapsDrawer, setShowTapsDrawer] = useState(false);
+  const [showHeaderMenu, setShowHeaderMenu] = useState(false);
   const [mediaCaption, setMediaCaption] = useState('');
   const [isViewOnceChecked, setIsViewOnceChecked] = useState(false);
 
@@ -92,19 +112,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
     };
   }, []);
 
-  // When visitor opens this chat or receives new messages while open, mark incoming messages as read
+  // Mark incoming messages as read when opened
   useEffect(() => {
     if (onMarkConversationAsRead) {
-      const hasUnreadFromPartner = safeMessages.some(
-        (m) => m.senderId !== 'me' && !m.read
-      );
+      const hasUnreadFromPartner = safeMessages.some((m) => m.senderId !== 'me' && !m.read);
       if (hasUnreadFromPartner) {
         onMarkConversationAsRead(profile.id, 'visitor');
       }
     }
   }, [profile.id, safeMessages.length]);
 
-  // Handle visitor text submit
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputText.trim()) return;
@@ -112,7 +129,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const text = inputText.trim();
     setInputText('');
 
-    broadcastChatEvent({ type: 'TYPING', profileId: profile.id, senderRole: 'visitor', isTyping: false });
+    broadcastChatEvent({
+      type: 'TYPING',
+      profileId: profile.id,
+      senderRole: 'visitor',
+      isTyping: false,
+    });
 
     onSendMessage(profile.id, text, {
       senderId: 'me',
@@ -129,7 +151,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     });
   };
 
-  // Handle real local image file upload
   const handleImageFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -138,13 +159,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
     reader.onload = (event) => {
       const dataUrl = event.target?.result as string;
       if (dataUrl) {
-        onSendMessage(profile.id, mediaCaption.trim() || (isViewOnceChecked ? 'Expiring Photo (View Once)' : ''), {
-          senderId: 'me',
-          mediaType: 'image',
-          imageUrl: dataUrl,
-          isExpiring: isViewOnceChecked,
-          viewOnceSeconds: 10,
-        });
+        onSendMessage(
+          profile.id,
+          mediaCaption.trim() || (isViewOnceChecked ? 'Expiring Photo (View Once)' : ''),
+          {
+            senderId: 'me',
+            mediaType: 'image',
+            imageUrl: dataUrl,
+            isExpiring: isViewOnceChecked,
+            viewOnceSeconds: 10,
+          }
+        );
         setShowImagePicker(false);
         setMediaCaption('');
         setIsViewOnceChecked(false);
@@ -154,19 +179,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
     e.target.value = '';
   };
 
-  // Handle real local video file upload
   const handleVideoFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     const sendVideo = (videoUrl: string) => {
-      onSendMessage(profile.id, mediaCaption.trim() || (isViewOnceChecked ? 'Expiring Video (View Once)' : ''), {
-        senderId: 'me',
-        mediaType: 'video',
-        videoUrl,
-        isExpiring: isViewOnceChecked,
-        viewOnceSeconds: 10,
-      });
+      onSendMessage(
+        profile.id,
+        mediaCaption.trim() || (isViewOnceChecked ? 'Expiring Video (View Once)' : ''),
+        {
+          senderId: 'me',
+          mediaType: 'video',
+          videoUrl,
+          isExpiring: isViewOnceChecked,
+          viewOnceSeconds: 10,
+        }
+      );
       setShowVideoPicker(false);
       setMediaCaption('');
       setIsViewOnceChecked(false);
@@ -185,10 +213,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     e.target.value = '';
   };
 
-  // Start real microphone recording
   const handleStartRecording = async () => {
     setMicError(null);
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    if (
+      !navigator.mediaDevices ||
+      !navigator.mediaDevices.getUserMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
       setMicError('Voice recording is not supported in this browser.');
       return;
     }
@@ -296,139 +327,157 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setPlayingAudioId(msg.id);
   };
 
+  const statusDotColor =
+    profile.availabilityStatus === 'in_session'
+      ? 'bg-amber-400'
+      : profile.availabilityStatus === 'offline' || !profile.isOnline
+      ? 'bg-neutral-500'
+      : 'bg-[#00e676]';
+
   return (
-    <div className="flex flex-col h-full bg-[#0d0d0f] border-l border-white/10 select-none relative overflow-hidden">
+    <div className="flex flex-col h-full bg-black text-white lg:border-l border-white/10 select-none relative overflow-hidden">
       {/* ============================================================ */}
-      {/* 1. TOP HEADER */}
+      {/* 1. COMPACT NATIVE TOP HEADER */}
       {/* ============================================================ */}
-      <div className="flex items-center justify-between px-3 sm:px-4 py-2.5 bg-[#141416] border-b border-white/10 shrink-0 z-10">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="flex items-center justify-between px-2.5 sm:px-3.5 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2.5 bg-black border-b border-white/10 shrink-0 z-20">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             onClick={onClose}
-            className="p-1.5 text-neutral-400 hover:text-white rounded-lg transition-colors md:hidden shrink-0"
+            className="w-9 h-9 flex items-center justify-center text-white hover:text-[#ffce00] rounded-full transition-colors shrink-0 cursor-pointer"
             aria-label="Back"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ChevronLeft className="w-6 h-6" />
           </button>
 
           <button
+            type="button"
             onClick={onViewProfile}
-            className="flex items-center gap-2.5 text-left group hover:opacity-90 transition-opacity min-w-0"
+            className="flex items-center gap-2.5 text-left hover:opacity-90 transition-opacity min-w-0 cursor-pointer"
           >
-            <div className="relative shrink-0">
-              <img
-                src={profile.image}
-                alt={profile.name}
-                referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-full object-cover border border-white/10"
-              />
-              <span
-                className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-[#141416] ${
-                  profile.availabilityStatus === 'in_session'
-                    ? 'bg-amber-400'
-                    : profile.availabilityStatus === 'offline' || !profile.isOnline
-                    ? 'bg-neutral-500'
-                    : 'bg-[#00e676]'
-                }`}
-              />
-            </div>
+            <img
+              src={profile.image}
+              alt={profile.name}
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 rounded-lg object-cover border border-white/10 shrink-0"
+            />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 truncate">
-                <span className="font-extrabold text-white text-sm group-hover:text-[#ffce00] transition-colors truncate">
-                  {profile.name}, {profile.age}
-                </span>
-                {profile.isIdVerified !== false && <IdVerifiedBadge variant="inline" />}
-                <span className="px-1.5 py-0.2 bg-[#ffce00]/20 text-[#ffce00] text-[9px] font-black rounded border border-[#ffce00]/40 shrink-0">
-                  PRIVATE
+              <div className="flex items-center gap-1.5">
+                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusDotColor}`} />
+                <span className="font-semibold text-[14px] text-white truncate">
+                  {profile.name}
                 </span>
               </div>
-              <span className="text-[11px] text-neutral-400 block truncate">
-                {profile.availabilityStatus === 'in_session'
-                  ? 'In Session'
-                  : profile.isOnline
-                  ? 'Active now'
-                  : profile.lastActive}{' '}
-                · {profile.distance}
+              <span className="text-[12px] text-neutral-300 block truncate leading-tight">
+                {profile.distance}
               </span>
             </div>
           </button>
         </div>
 
-        {/* Header Right Actions */}
-        <div className="flex items-center gap-2 shrink-0">
-          {onViewProfile && (
-            <button
-              onClick={onViewProfile}
-              className="px-2.5 py-1 text-xs font-semibold bg-white/5 hover:bg-white/10 text-neutral-300 rounded-xl border border-white/10 hidden sm:block cursor-pointer"
-            >
-              Profile
-            </button>
-          )}
-
+        {/* Header Right Menu Button */}
+        <div className="relative shrink-0">
           <button
-            onClick={onClose}
-            className="p-1.5 text-neutral-400 hover:text-white rounded-lg transition-colors hidden md:block cursor-pointer"
-            aria-label="Close chat"
+            type="button"
+            onClick={() => setShowHeaderMenu((prev) => !prev)}
+            className="w-9 h-9 flex items-center justify-center text-white hover:text-[#ffce00] rounded-full transition-colors cursor-pointer"
+            aria-label="Chat options"
           >
-            <X className="w-5 h-5" />
+            <MoreHorizontal className="w-5 h-5" />
           </button>
+
+          {showHeaderMenu && (
+            <div className="absolute right-0 top-10 z-40 w-44 bg-[#18181b] border border-white/15 rounded-2xl shadow-2xl py-1.5 text-xs animate-in fade-in duration-100">
+              {onViewProfile && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowHeaderMenu(false);
+                    onViewProfile();
+                  }}
+                  className="w-full px-3.5 py-2.5 text-left text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <User className="w-4 h-4 text-[#ffce00]" />
+                  <span>View Profile</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHeaderMenu(false);
+                  onSendLocation(profile.id);
+                }}
+                className="w-full px-3.5 py-2.5 text-left text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+              >
+                <MapPin className="w-4 h-4 text-[#ffce00]" />
+                <span>Send Location Pin</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHeaderMenu(false);
+                  onClose();
+                }}
+                className="w-full px-3.5 py-2.5 text-left text-neutral-300 hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                <span>Close Chat</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
       {/* ============================================================ */}
       {/* 2. MESSAGES HISTORY */}
       {/* ============================================================ */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3">
-        {/* Encrypted Session Banner */}
-        <div className="bg-[#18181c] border border-white/10 rounded-2xl p-3 text-center text-xs text-neutral-300 shadow-sm max-w-lg mx-auto">
-          <div className="flex items-center justify-center gap-1.5 text-[#ffce00] font-bold text-[11px] mb-0.5">
-            <Lock className="w-3.5 h-3.5" />
-            <span>End-to-End Encrypted Private Chat</span>
-          </div>
-          <p className="text-[11px] text-neutral-400">
-            Messages, taps, and media are securely transmitted between you and {profile.name}.
-          </p>
+      <div
+        className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5 bg-black"
+        onClick={() => {
+          if (showHeaderMenu) setShowHeaderMenu(false);
+        }}
+      >
+        {/* Subtle Private Notice */}
+        <div className="flex items-center justify-center gap-1.5 text-[11px] text-neutral-500 py-1">
+          <Lock className="w-3 h-3 text-[#ffce00]/75" />
+          <span>End-to-end encrypted chat with {profile.name}</span>
         </div>
 
         {/* Messages */}
         {safeMessages.map((msg) => {
           const isMe = msg.senderId === 'me';
-          const senderName = isMe ? 'You' : profile.name;
 
           return (
             <div
               key={msg.id}
               className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} max-w-full group`}
             >
-              <span className="text-[10px] font-bold text-neutral-500 mb-0.5 px-1">
-                {senderName}
-              </span>
-
               {/* TAP MESSAGE */}
               {msg.tapType ? (
                 <div
-                  className={`px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 shadow-sm ${
+                  className={`px-4 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-2 ${
                     isMe
-                      ? 'bg-[#ffce00]/20 text-[#ffce00] border border-[#ffce00]/30 rounded-br-xs'
-                      : 'bg-white/10 text-white border border-white/10 rounded-bl-xs'
+                      ? 'bg-[#ffce00]/20 text-[#ffce00] border border-[#ffce00]/30 rounded-br-sm'
+                      : 'bg-[#1e1e21] text-white border border-white/10 rounded-bl-sm'
                   }`}
                 >
-                  {msg.tapType === 'flame' && <Flame className="w-4 h-4 text-orange-500 fill-orange-500" />}
+                  {msg.tapType === 'flame' && (
+                    <Flame className="w-4 h-4 text-orange-500 fill-orange-500" />
+                  )}
                   {msg.tapType === 'devil' && <span>😈</span>}
                   {msg.tapType === 'wave' && <span>👋</span>}
                   {msg.tapType === 'water' && <span>💦</span>}
                   {msg.tapType === 'coffee' && <span>☕</span>}
-                  <span>
-                    {isMe ? 'You sent a tap' : `${profile.name} sent a tap`}
-                  </span>
+                  <span>{isMe ? 'You sent a tap' : `${profile.name} sent a tap`}</span>
                 </div>
               ) : msg.isExpiring && msg.isExpired ? (
                 /* EXPIRED VIEW-ONCE */
-                <div className="px-4 py-2.5 rounded-2xl bg-neutral-900 border border-neutral-700 text-neutral-400 text-xs font-medium flex items-center gap-2 max-w-xs opacity-75">
+                <div className="px-4 py-2.5 rounded-2xl bg-neutral-900 border border-neutral-800 text-neutral-400 text-xs font-medium flex items-center gap-2 max-w-xs opacity-75">
                   <Eye className="w-4 h-4 text-neutral-500" />
                   <div>
-                    <p className="font-bold">🔥 {msg.mediaType === 'video' ? 'Video Expired' : 'Photo Expired'}</p>
-                    <p className="text-[10px]">Opened & vanished</p>
+                    <p className="font-bold">
+                      {msg.mediaType === 'video' ? 'Video Expired' : 'Photo Expired'}
+                    </p>
+                    <p className="text-[10px]">Opened &amp; vanished</p>
                   </div>
                 </div>
               ) : msg.isExpiring ? (
@@ -437,16 +486,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   onClick={() => setSelectedViewerMessage(msg)}
                   className={`p-3.5 rounded-2xl text-xs flex items-center gap-3 max-w-xs transition-transform active:scale-95 shadow-md cursor-pointer ${
                     isMe
-                      ? 'bg-gradient-to-r from-[#ffce00] to-amber-400 text-black font-extrabold rounded-br-xs'
-                      : 'bg-gradient-to-r from-neutral-800 to-neutral-900 text-white border border-white/20 rounded-bl-xs hover:border-[#ffce00]/50'
+                      ? 'bg-gradient-to-r from-[#ffce00] to-amber-400 text-black font-extrabold rounded-br-sm'
+                      : 'bg-[#1e1e21] text-white border border-white/15 rounded-bl-sm hover:border-[#ffce00]/50'
                   }`}
                 >
                   <div className="w-9 h-9 rounded-full bg-black/20 flex items-center justify-center shrink-0">
                     <Eye className="w-5 h-5 text-current animate-pulse" />
                   </div>
                   <div className="text-left">
-                    <div className="flex items-center gap-1.5 font-black text-xs">
-                      <span>{msg.mediaType === 'video' ? '🎥 View-Once Video' : '📸 View-Once Photo'}</span>
+                    <div className="flex items-center gap-1.5 font-bold text-xs">
+                      <span>
+                        {msg.mediaType === 'video' ? 'View-Once Video' : 'View-Once Photo'}
+                      </span>
                       <span className="text-[9px] px-1 bg-black/20 rounded">10s</span>
                     </div>
                     <p className="text-[10px] opacity-85 mt-0.5">Tap to view before it vanishes</p>
@@ -457,11 +508,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 <div
                   className={`rounded-2xl overflow-hidden max-w-xs sm:max-w-sm border shadow-lg ${
                     isMe
-                      ? 'border-[#ffce00]/40 bg-[#1e1e24] rounded-br-xs'
-                      : 'border-white/10 bg-[#1a1a1e] rounded-bl-xs'
+                      ? 'border-[#ffce00]/40 bg-[#1e1e24] rounded-br-sm'
+                      : 'border-white/10 bg-[#1a1a1e] rounded-bl-sm'
                   }`}
                 >
-                  <div className="relative group/video cursor-pointer" onClick={() => setSelectedViewerMessage(msg)}>
+                  <div
+                    className="relative group/video cursor-pointer"
+                    onClick={() => setSelectedViewerMessage(msg)}
+                  >
                     <video
                       src={msg.videoUrl}
                       className="w-full h-44 object-cover bg-black"
@@ -470,29 +524,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       preload="metadata"
                     />
                     <div className="absolute inset-0 bg-black/40 flex items-center justify-center group-hover/video:bg-black/20 transition-colors">
-                      <div className="w-11 h-11 rounded-full bg-[#ffce00] text-black flex items-center justify-center shadow-lg transform group-hover/video:scale-110 transition-transform">
+                      <div className="w-11 h-11 rounded-full bg-[#ffce00] text-black flex items-center justify-center shadow-lg">
                         <Play className="w-5 h-5 fill-black ml-0.5" />
                       </div>
                     </div>
                     {msg.videoDuration && (
-                      <span className="absolute bottom-2 right-2 px-2 py-0.5 bg-black/75 backdrop-blur-md text-white text-[10px] font-bold rounded-md">
+                      <span className="absolute bottom-2 right-2 px-2 py-0.5 bg-black/75 text-white text-[10px] font-bold rounded-md">
                         {msg.videoDuration}
                       </span>
                     )}
                   </div>
-                  {msg.text && (
-                    <div className="p-3 text-xs text-white">
-                      {msg.text}
-                    </div>
-                  )}
+                  {msg.text && <div className="p-3 text-xs text-white">{msg.text}</div>}
                 </div>
               ) : msg.mediaType === 'image' || msg.imageUrl ? (
                 /* IMAGE */
                 <div
                   className={`rounded-2xl overflow-hidden max-w-xs sm:max-w-sm border shadow-lg cursor-pointer ${
                     isMe
-                      ? 'border-[#ffce00]/40 bg-[#1e1e24] rounded-br-xs'
-                      : 'border-white/10 bg-[#1a1a1e] rounded-bl-xs'
+                      ? 'border-[#ffce00]/40 bg-[#1e1e24] rounded-br-sm'
+                      : 'border-white/10 bg-[#1a1a1e] rounded-bl-sm'
                   }`}
                   onClick={() => setSelectedViewerMessage(msg)}
                 >
@@ -502,29 +552,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     referrerPolicy="no-referrer"
                     className="w-full max-h-60 object-cover hover:opacity-95 transition-opacity"
                   />
-                  {msg.text && (
-                    <div className="p-3 text-xs text-white">
-                      {msg.text}
-                    </div>
-                  )}
+                  {msg.text && <div className="p-3 text-xs text-white">{msg.text}</div>}
                 </div>
               ) : msg.isAudio ? (
                 /* VOICE NOTE */
                 <div
-                  className={`p-3 rounded-2xl flex items-center gap-3 w-56 sm:w-64 shadow-md ${
+                  className={`p-3 rounded-2xl flex items-center gap-3 w-56 sm:w-64 ${
                     isMe
-                      ? 'bg-[#ffce00] text-black font-semibold rounded-br-xs'
-                      : 'bg-[#222226] text-white border border-white/10 rounded-bl-xs'
+                      ? 'bg-[#ffce00] text-black font-semibold rounded-br-sm'
+                      : 'bg-[#1e1e21] text-white border border-white/10 rounded-bl-sm'
                   }`}
                 >
                   <button
                     type="button"
                     disabled={!msg.audioUrl}
                     onClick={() => handleTogglePlayAudio(msg)}
-                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                    className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 ${
                       isMe ? 'bg-black text-[#ffce00]' : 'bg-[#ffce00] text-black'
                     }`}
-                    title={msg.audioUrl ? 'Play voice note' : 'Audio file unavailable'}
                   >
                     {playingAudioId === msg.id ? (
                       <Pause className="w-4 h-4 fill-current" />
@@ -537,7 +582,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       {[40, 75, 55, 90, 60, 100, 45, 80, 65, 95, 50, 70].map((h, i) => (
                         <span
                           key={i}
-                          className={`flex-1 rounded-full transition-all duration-300 ${
+                          className={`flex-1 rounded-full ${
                             isMe ? 'bg-black' : 'bg-[#ffce00]'
                           } ${playingAudioId === msg.id ? 'animate-pulse' : 'opacity-70'}`}
                           style={{ height: `${h}%` }}
@@ -553,50 +598,52 @@ export const ChatView: React.FC<ChatViewProps> = ({
               ) : msg.isLocation ? (
                 /* LOCATION PIN */
                 <div
-                  className={`p-3 rounded-2xl text-xs flex items-center gap-3 max-w-xs shadow-md ${
+                  className={`p-3 rounded-2xl text-xs flex items-center gap-3 max-w-xs ${
                     isMe
-                      ? 'bg-[#ffce00] text-black font-bold rounded-br-xs'
-                      : 'bg-neutral-800 text-white border border-white/10 rounded-bl-xs'
+                      ? 'bg-[#ffce00] text-black font-bold rounded-br-sm'
+                      : 'bg-[#1e1e21] text-white border border-white/10 rounded-bl-sm'
                   }`}
                 >
-                  <div className={`p-2 rounded-xl ${isMe ? 'bg-black/15 text-black' : 'bg-[#ffce00] text-black'}`}>
+                  <div
+                    className={`p-2 rounded-xl ${
+                      isMe ? 'bg-black/15 text-black' : 'bg-[#ffce00] text-black'
+                    }`}
+                  >
                     <MapPin className="w-5 h-5" />
                   </div>
                   <div>
-                    <span className="font-extrabold block">Location Shared</span>
-                    <span className="text-[11px] opacity-85">{msg.locationName || 'Nearby Location'}</span>
+                    <span className="font-bold block">Location Shared</span>
+                    <span className="text-[11px] opacity-85">
+                      {msg.locationName || 'Nearby Location'}
+                    </span>
                   </div>
                 </div>
               ) : (
                 /* STANDARD TEXT */
                 <div
-                  className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed max-w-[85%] break-words shadow-sm ${
+                  className={`px-4 py-2.5 rounded-2xl text-[14px] leading-relaxed max-w-[82%] break-words ${
                     isMe
-                      ? 'bg-[#ffce00] text-black font-semibold rounded-br-xs'
-                      : 'bg-[#222226] text-white border border-white/5 rounded-bl-xs'
+                      ? 'bg-[#ffce00] text-black font-medium rounded-br-sm'
+                      : 'bg-[#1e1e21] text-white rounded-bl-sm'
                   }`}
                 >
                   {msg.text}
                 </div>
               )}
 
-              {/* Timestamp & Read / Delivered Status */}
+              {/* Timestamp & Read Status */}
               <div className="flex items-center gap-1.5 mt-1 px-1 text-[10px]">
                 <span className="text-neutral-500">{msg.timestamp}</span>
                 {isMe && (
                   <div className="flex items-center gap-1">
-                    <span className="text-neutral-600">·</span>
                     {msg.read || msg.deliveryStatus === 'read' ? (
-                      <span className="flex items-center gap-0.5 text-[#ffce00] font-bold">
+                      <span className="flex items-center gap-0.5 text-[#ffce00] font-semibold">
                         <CheckCheck className="w-3.5 h-3.5 text-[#ffce00]" />
                         <span>Read</span>
-                        {msg.readAt && (
-                          <span className="opacity-75 font-normal ml-0.5">· {msg.readAt}</span>
-                        )}
                       </span>
                     ) : (
-                      <span className="flex items-center gap-0.5 text-neutral-400 font-medium">
-                        <Check className="w-3 h-3 text-neutral-400" />
+                      <span className="flex items-center gap-0.5 text-neutral-500">
+                        <Check className="w-3 h-3" />
                         <span>Delivered</span>
                       </span>
                     )}
@@ -610,26 +657,51 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div ref={messagesEndRef} />
 
         {/* Typing Indicator */}
-        <div className={`px-4 py-1 text-xs text-neutral-500 transition-opacity duration-300 ${isTyping ? 'opacity-100' : 'opacity-0'}`}>
-          {profile.name} is typing...
-        </div>
+        {isTyping && (
+          <div className="px-2 py-1 text-xs text-neutral-400">{profile.name} is typing...</div>
+        )}
       </div>
 
       {/* ============================================================ */}
-      {/* 3. MEDIA SHARING DRAWERS */}
+      {/* 3. EXPANDABLE DRAWERS (PHOTO / VIDEO / QUICK TAPS / MIC) */}
       {/* ============================================================ */}
+      {showTapsDrawer && (
+        <div className="px-3 py-2.5 bg-[#121215] border-t border-white/10 flex items-center justify-around gap-2 shrink-0 animate-in slide-in-from-bottom-2 duration-150">
+          {(
+            [
+              { type: 'flame' as TapType, label: 'Flame', icon: '🔥' },
+              { type: 'devil' as TapType, label: 'Looking', icon: '😈' },
+              { type: 'wave' as TapType, label: 'Wave', icon: '👋' },
+              { type: 'water' as TapType, label: 'Wet', icon: '💦' },
+              { type: 'coffee' as TapType, label: 'Coffee', icon: '☕' },
+            ] as const
+          ).map((tap) => (
+            <button
+              key={tap.type}
+              type="button"
+              onClick={() => {
+                onSendTap(profile, tap.type);
+                setShowTapsDrawer(false);
+              }}
+              className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-white active:scale-95 transition-all cursor-pointer"
+            >
+              <span className="text-base">{tap.icon}</span>
+              <span className="text-[10px] text-neutral-300">{tap.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
-      {/* PHOTO SHARING DRAWER */}
       {showImagePicker && (
-        <div className="p-4 bg-[#161618] border-t border-white/10 shadow-2xl animate-in slide-in-from-bottom-2 duration-150 shrink-0 space-y-3">
+        <div className="p-4 bg-[#121215] border-t border-white/10 shrink-0 space-y-3 animate-in slide-in-from-bottom-2 duration-150">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ImageIcon className="w-4 h-4 text-[#ffce00]" />
-              <span className="font-extrabold text-sm text-white">Share Photo with {profile.name}</span>
+              <span className="font-bold text-sm text-white">Send Photo</span>
             </div>
             <button
               onClick={() => setShowImagePicker(false)}
-              className="p-1 text-neutral-400 hover:text-white"
+              className="p-1 text-neutral-400 hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -640,7 +712,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             value={mediaCaption}
             onChange={(e) => setMediaCaption(e.target.value)}
             placeholder="Optional photo caption..."
-            className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
+            className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
           />
 
           <label className="flex items-center gap-2 px-3 py-2 bg-black/40 rounded-xl border border-white/10 cursor-pointer">
@@ -651,39 +723,39 @@ export const ChatView: React.FC<ChatViewProps> = ({
               className="accent-[#ffce00] w-4 h-4 rounded"
             />
             <Eye className="w-4 h-4 text-[#ffce00]" />
-            <span className="text-xs font-bold text-white">Send as Expiring View-Once (10s)</span>
+            <span className="text-xs font-semibold text-white">
+              Send as Expiring View-Once (10s)
+            </span>
           </label>
 
-          <div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleImageFileUpload}
-              className="hidden"
-            />
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="w-full py-2.5 px-4 bg-[#ffce00] hover:bg-[#ebd200] rounded-xl text-xs font-black text-black flex items-center justify-center gap-2 cursor-pointer transition-colors"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Choose Photo from Device</span>
-            </button>
-          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleImageFileUpload}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="w-full py-2.5 px-4 bg-[#ffce00] hover:bg-[#ebd200] rounded-full text-xs font-bold text-black flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+            <span>Choose Photo from Device</span>
+          </button>
         </div>
       )}
 
-      {/* VIDEO SHARING DRAWER */}
       {showVideoPicker && (
-        <div className="p-4 bg-[#161618] border-t border-white/10 shadow-2xl animate-in slide-in-from-bottom-2 duration-150 shrink-0 space-y-3">
+        <div className="p-4 bg-[#121215] border-t border-white/10 shrink-0 space-y-3 animate-in slide-in-from-bottom-2 duration-150">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Video className="w-4 h-4 text-[#ffce00]" />
-              <span className="font-extrabold text-sm text-white">Share Video Clip</span>
+              <span className="font-bold text-sm text-white">Send Video Clip</span>
             </div>
             <button
               onClick={() => setShowVideoPicker(false)}
-              className="p-1 text-neutral-400 hover:text-white"
+              className="p-1 text-neutral-400 hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -694,7 +766,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             value={mediaCaption}
             onChange={(e) => setMediaCaption(e.target.value)}
             placeholder="Optional video caption..."
-            className="w-full bg-black/40 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
+            className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
           />
 
           <label className="flex items-center gap-2 px-3 py-2 bg-black/40 rounded-xl border border-white/10 cursor-pointer">
@@ -705,49 +777,52 @@ export const ChatView: React.FC<ChatViewProps> = ({
               className="accent-[#ffce00] w-4 h-4 rounded"
             />
             <Eye className="w-4 h-4 text-[#ffce00]" />
-            <span className="text-xs font-bold text-white">Send as Expiring View-Once Video (Watch 1x)</span>
+            <span className="text-xs font-semibold text-white">
+              Send as Expiring View-Once Video
+            </span>
           </label>
 
-          <div>
-            <input
-              ref={videoInputRef}
-              type="file"
-              accept="video/*"
-              onChange={handleVideoFileUpload}
-              className="hidden"
-            />
-            <button
-              onClick={() => videoInputRef.current?.click()}
-              className="w-full py-2.5 px-4 bg-[#ffce00] hover:bg-[#ebd200] rounded-xl text-xs font-black text-black flex items-center justify-center gap-2 cursor-pointer transition-colors"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Choose Video File from Device</span>
-            </button>
-          </div>
+          <input
+            ref={videoInputRef}
+            type="file"
+            accept="video/*"
+            onChange={handleVideoFileUpload}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => videoInputRef.current?.click()}
+            className="w-full py-2.5 px-4 bg-[#ffce00] hover:bg-[#ebd200] rounded-full text-xs font-bold text-black flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Upload className="w-4 h-4" />
+            <span>Choose Video File from Device</span>
+          </button>
         </div>
       )}
 
-      {/* Microphone notice or live recording bar */}
       {micError && (
         <div className="px-4 py-2 bg-rose-950/60 border-t border-rose-500/30 text-rose-200 text-xs flex items-center justify-between shrink-0">
           <span>{micError}</span>
-          <button onClick={() => setMicError(null)} className="text-rose-300 hover:text-white cursor-pointer">
+          <button
+            onClick={() => setMicError(null)}
+            className="text-rose-300 hover:text-white cursor-pointer"
+          >
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
 
       {isRecording && (
-        <div className="px-4 py-2.5 bg-red-950/40 border-t border-red-500/30 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 py-2.5 bg-red-950/50 border-t border-red-500/30 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 text-xs font-bold text-red-300">
             <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-            <span>Recording Voice Note · {formatDuration(recordingSeconds)}</span>
+            <span>Recording · {formatDuration(recordingSeconds)}</span>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleCancelRecording}
-              className="px-2.5 py-1 bg-white/10 hover:bg-white/15 text-neutral-300 text-xs font-bold rounded-lg flex items-center gap-1 cursor-pointer"
+              className="px-2.5 py-1 bg-white/10 hover:bg-white/15 text-neutral-300 text-xs font-bold rounded-full flex items-center gap-1 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Cancel</span>
@@ -755,7 +830,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <button
               type="button"
               onClick={handleStopAndSendRecording}
-              className="px-3 py-1 bg-[#ffce00] hover:bg-[#ebd200] text-black text-xs font-black rounded-lg flex items-center gap-1 cursor-pointer"
+              className="px-3.5 py-1 bg-[#ffce00] hover:bg-[#ebd200] text-black text-xs font-bold rounded-full flex items-center gap-1 cursor-pointer"
             >
               <Square className="w-3 h-3 fill-black" />
               <span>Send</span>
@@ -765,115 +840,110 @@ export const ChatView: React.FC<ChatViewProps> = ({
       )}
 
       {/* ============================================================ */}
-      {/* 4. QUICK TAPS & MEDIA ACCESS BAR */}
+      {/* 4. NATIVE PITCH-BLACK BOTTOM COMPOSER & 4-ICON BAR */}
       {/* ============================================================ */}
-      <div className="px-4 py-2 bg-[#18181b]/90 border-t border-white/5 flex items-center gap-1.5 overflow-x-auto shrink-0">
-        <span className="text-[11px] text-neutral-400 font-bold mr-1 shrink-0">Tap:</span>
-        <button
-          onClick={() => onSendTap(profile, 'flame')}
-          className="px-2.5 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-xs font-medium text-white flex items-center gap-1 shrink-0 active:scale-95 transition-all cursor-pointer"
+      <div className="bg-black border-t border-white/10 px-3 pt-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))] shrink-0">
+        <form
+          onSubmit={handleSend}
+          className="h-11 bg-[#1c1c1e] rounded-full px-4 flex items-center gap-2 border border-white/5 focus-within:border-white/25"
         >
-          <Flame className="w-3.5 h-3.5 text-orange-500 fill-orange-500" />
-          <span>Flame</span>
-        </button>
-        <button
-          onClick={() => onSendTap(profile, 'devil')}
-          className="px-2.5 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-xs font-medium text-white flex items-center gap-1 shrink-0 active:scale-95 transition-all cursor-pointer"
-        >
-          <span>😈 Looking</span>
-        </button>
-        <button
-          onClick={() => onSendTap(profile, 'wave')}
-          className="px-2.5 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-xs font-medium text-white flex items-center gap-1 shrink-0 active:scale-95 transition-all cursor-pointer"
-        >
-          <span>👋 Wave</span>
-        </button>
-        <button
-          onClick={() => onSendTap(profile, 'coffee')}
-          className="px-2.5 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-xs font-medium text-white flex items-center gap-1 shrink-0 active:scale-95 transition-all cursor-pointer"
-        >
-          <span>☕ Coffee</span>
-        </button>
+          <input
+            type="text"
+            value={inputText}
+            onChange={(e) => handleInputChange(e.target.value)}
+            placeholder="Say something..."
+            className="flex-1 bg-transparent text-[15px] text-white placeholder-neutral-400 focus:outline-none"
+          />
 
-        {/* Media Buttons on Right */}
-        <div className="ml-auto flex items-center gap-1.5 shrink-0">
+          {inputText.trim().length > 0 ? (
+            <button
+              type="submit"
+              className="w-8 h-8 rounded-full bg-[#ffce00] hover:bg-[#e6ba00] text-black flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95"
+              aria-label="Send message"
+            >
+              <Send className="w-4 h-4 fill-black" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={isRecording ? handleStopAndSendRecording : handleStartRecording}
+              className={`w-8 h-8 flex items-center justify-center rounded-full shrink-0 cursor-pointer transition-colors ${
+                isRecording ? 'text-red-500 animate-pulse' : 'text-white/90 hover:text-[#ffce00]'
+              }`}
+              title={isRecording ? 'Stop & send voice note' : 'Record voice note'}
+              aria-label="Voice message"
+            >
+              <Mic className="w-5 h-5" />
+            </button>
+          )}
+        </form>
+
+        {/* 4-Icon Action Bar directly below input pill */}
+        <div className="grid grid-cols-4 items-center pt-2">
           <button
+            type="button"
             onClick={() => {
-              setShowImagePicker(!showImagePicker);
+              setShowImagePicker((prev) => !prev);
               setShowVideoPicker(false);
+              setShowTapsDrawer(false);
             }}
-            className={`p-1.5 rounded-lg border transition-colors flex items-center gap-1 text-xs font-bold cursor-pointer ${
-              showImagePicker
-                ? 'bg-[#ffce00] text-black border-[#ffce00]'
-                : 'bg-white/5 hover:bg-white/10 border-white/10 text-neutral-300 hover:text-white'
+            className={`h-9 flex items-center justify-center transition-colors cursor-pointer ${
+              showImagePicker ? 'text-[#ffce00]' : 'text-white hover:text-[#ffce00]'
             }`}
-            title="Share photo"
+            title="Send photo"
+            aria-label="Send photo"
           >
-            <ImageIcon className="w-4 h-4" />
-            <span className="hidden sm:inline">Photo</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setShowVideoPicker(!showVideoPicker);
-              setShowImagePicker(false);
-            }}
-            className={`p-1.5 rounded-lg border transition-colors flex items-center gap-1 text-xs font-bold cursor-pointer ${
-              showVideoPicker
-                ? 'bg-[#ffce00] text-black border-[#ffce00]'
-                : 'bg-white/5 hover:bg-white/10 border-white/10 text-neutral-300 hover:text-white'
-            }`}
-            title="Share video clip"
-          >
-            <Video className="w-4 h-4" />
-            <span className="hidden sm:inline">Video</span>
+            <Camera className="w-5 h-5" />
           </button>
 
           <button
             type="button"
-            onClick={isRecording ? handleStopAndSendRecording : handleStartRecording}
-            className={`p-1.5 border rounded-lg transition-colors cursor-pointer ${
-              isRecording
-                ? 'bg-red-600 text-white border-red-500 animate-pulse'
-                : 'bg-white/5 hover:bg-white/10 border-white/10 text-neutral-300 hover:text-white'
+            onClick={() => {
+              setShowTapsDrawer((prev) => !prev);
+              setShowImagePicker(false);
+              setShowVideoPicker(false);
+            }}
+            className={`h-9 flex items-center justify-center transition-colors cursor-pointer ${
+              showTapsDrawer ? 'text-[#ffce00]' : 'text-white hover:text-[#ffce00]'
             }`}
-            title={isRecording ? 'Stop & send voice note' : 'Record voice note'}
+            title="Send tap"
+            aria-label="Send tap"
           >
-            <Mic className="w-4 h-4" />
+            <Smile className="w-5 h-5" />
           </button>
 
           <button
-            onClick={() => onSendLocation(profile.id)}
-            className="p-1.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-neutral-300 hover:text-white transition-colors cursor-pointer"
-            title="Send current location pin"
+            type="button"
+            onClick={() => {
+              setShowImagePicker(false);
+              setShowVideoPicker(false);
+              setShowTapsDrawer(false);
+              onSendLocation(profile.id);
+            }}
+            className="h-9 flex items-center justify-center text-white hover:text-[#ffce00] transition-colors cursor-pointer"
+            title="Send location pin"
+            aria-label="Send location pin"
           >
-            <MapPin className="w-4 h-4" />
+            <Send className="w-5 h-5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowVideoPicker((prev) => !prev);
+              setShowImagePicker(false);
+              setShowTapsDrawer(false);
+            }}
+            className={`h-9 flex items-center justify-center transition-colors cursor-pointer ${
+              showVideoPicker ? 'text-[#ffce00]' : 'text-white hover:text-[#ffce00]'
+            }`}
+            title="Send video clip"
+            aria-label="Send video clip"
+          >
+            <MessageSquarePlus className="w-5 h-5" />
           </button>
         </div>
       </div>
-
-      {/* ============================================================ */}
-      {/* 5. MESSAGE INPUT FORM */}
-      {/* ============================================================ */}
-      <form onSubmit={handleSend} className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#141416] border-t border-white/10 flex items-center gap-2 shrink-0">
-        <input
-          type="text"
-          value={inputText}
-          onChange={(e) => handleInputChange(e.target.value)}
-          placeholder={`Message ${profile.name}...`}
-          className="flex-1 bg-black/40 text-white placeholder-neutral-500 text-sm px-4 py-2.5 rounded-xl border border-white/10 focus:outline-none focus:border-[#ffce00] transition-colors"
-        />
-
-        <button
-          type="submit"
-          disabled={!inputText.trim()}
-          className="px-4 py-2.5 bg-[#ffce00] disabled:bg-neutral-800 disabled:text-neutral-600 text-black rounded-xl font-black text-xs transition-all disabled:opacity-50 hover:bg-[#e6ba00] active:scale-95 flex items-center gap-1.5 cursor-pointer shrink-0"
-          aria-label="Send"
-        >
-          <span>Send</span>
-          <Send className="w-3.5 h-3.5 fill-current" />
-        </button>
-      </form>
 
       {/* Fullscreen Media Viewer Modal */}
       {selectedViewerMessage && (
