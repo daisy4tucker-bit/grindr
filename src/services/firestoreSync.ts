@@ -20,6 +20,7 @@ import {
 } from '../lib/firebase';
 import {
   Profile,
+  ProfileReview,
   Conversation,
   ChatMessage,
   SignInRecord,
@@ -85,6 +86,51 @@ export async function fetchProviderStatusesFromFirestore(): Promise<Record<strin
   }
 }
 
+export async function fetchPublicReviewsFromFirestore(): Promise<Record<string, ProfileReview[]>> {
+  try {
+    const snap = await getDocs(collection(db, 'profileReviews'));
+    const byProfile: Record<string, ProfileReview[]> = {};
+    snap.forEach((docSnap) => {
+      const data = docSnap.data() as ProfileReview;
+      if (data && data.id && data.profileId && data.comment) {
+        if (!byProfile[data.profileId]) {
+          byProfile[data.profileId] = [];
+        }
+        byProfile[data.profileId].push(data);
+      }
+    });
+    return byProfile;
+  } catch (error) {
+    console.warn('Firestore public reviews fetch skipped:', error);
+    return {};
+  }
+}
+
+export async function saveReviewToFirestore(review: ProfileReview): Promise<void> {
+  if (!isVerifiedAdminUser(auth.currentUser)) return;
+  const rid = sanitizeDocId(review.id, 'rev');
+  const pid = sanitizeDocId(review.profileId, 'prof');
+  const path = `profileReviews/${rid}`;
+  try {
+    await setDoc(
+      doc(db, 'profileReviews', rid),
+      stripUndefined({
+        id: rid,
+        profileId: pid,
+        authorName: (review.authorName || 'Visitor').slice(0, 80),
+        rating: Math.max(1, Math.min(5, Math.round(Number(review.rating) || 5))),
+        comment: (review.comment || '').slice(0, 800),
+        dateFormatted: (review.dateFormatted || 'Today').slice(0, 64),
+        createdAt: typeof review.createdAt === 'number' ? review.createdAt : Date.now(),
+        isVerified: Boolean(review.isVerified),
+        tag: review.tag ? review.tag.slice(0, 48) : undefined,
+      })
+    );
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
 // ============================================================================
 // ADMIN WRITES & REAL-TIME SYNC (Requires verified admin Google session)
 // ============================================================================
@@ -128,6 +174,9 @@ export async function saveProfileToFirestore(profile: Profile): Promise<void> {
       videoThumbnail: profile.videoThumbnail,
       videoDuration: profile.videoDuration,
       escortInfo: profile.escortInfo,
+      reviews: Array.isArray(profile.reviews) ? profile.reviews.slice(0, 50) : undefined,
+      rating: typeof profile.rating === 'number' ? profile.rating : undefined,
+      reviewCount: typeof profile.reviewCount === 'number' ? profile.reviewCount : undefined,
       updatedAt: Date.now(),
     });
     await setDoc(doc(db, 'profiles', pid), payload);

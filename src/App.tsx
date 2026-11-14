@@ -17,6 +17,7 @@ import { MyProfileModal, MyProfileData } from './components/MyProfileModal';
 import { AdminChatConsole } from './components/AdminChatConsole';
 import {
   Profile,
+  ProfileReview,
   ChatMessage,
   Conversation,
   FilterState,
@@ -27,6 +28,11 @@ import {
   LeadBookingStage,
 } from './types';
 import { INITIAL_PROFILES } from './data/mockProfiles';
+import {
+  enrichProfileWithReviews,
+  mergeProfileReviews,
+  computeRatingSummary,
+} from './data/profileReviews';
 import {
   broadcastChatEvent,
   subscribeToChatEvents,
@@ -44,12 +50,14 @@ import {
   deleteProfileFromServer,
   seedServerProfilesIfEmpty,
   syncConversationMetaToServer,
+  submitProfileReviewToServer,
   VisitorSession,
 } from './utils/chatSync';
 import { sortMessagesByTime } from './utils/timeUtils';
 import {
   fetchPublicProfilesFromFirestore,
   fetchProviderStatusesFromFirestore,
+  fetchPublicReviewsFromFirestore,
   saveProfileToFirestore,
   deleteProfileFromFirestore,
   saveProviderStatusesToFirestore,
@@ -59,6 +67,7 @@ import {
   deleteSignInRecordFromFirestore,
   saveReportToFirestore,
   updateReportStatusInFirestore,
+  saveReviewToFirestore,
 } from './services/firestoreSync';
 
 const DEFAULT_FILTERS: FilterState = {
@@ -82,24 +91,27 @@ const DEFAULT_MY_PROFILE: MyProfileData = {
   incognito: false,
 };
 
-const normalizeProfile = (p: Profile): Profile => {
+const normalizeProfile = (p: Profile, extraReviews?: ProfileReview[]): Profile => {
   const status: AvailabilityStatus =
     p.availabilityStatus === 'in_session'
       ? 'in_session'
       : p.availabilityStatus === 'offline' || p.isOnline === false
       ? 'offline'
       : 'available';
-  return {
-    ...p,
-    availabilityStatus: status,
-    isOnline: status !== 'offline',
-    lastActive:
-      status === 'available'
-        ? 'Active now'
-        : status === 'in_session'
-        ? 'In Session'
-        : p.lastActive || 'Offline',
-  };
+  return enrichProfileWithReviews(
+    {
+      ...p,
+      availabilityStatus: status,
+      isOnline: status !== 'offline',
+      lastActive:
+        status === 'available'
+          ? 'Active now'
+          : status === 'in_session'
+          ? 'In Session'
+          : p.lastActive || 'Offline',
+    },
+    extraReviews
+  );
 };
 
 // Deduplicate profiles to ensure unique IDs
@@ -240,8 +252,25 @@ export default function App() {
     }
   }, [viewMode]);
 
+  const [submittedReviewsMap, setSubmittedReviewsMap] = useState<Record<string, ProfileReview[]>>(
+    () => {
+      try {
+        const saved = localStorage.getItem('grindr_profile_reviews_v1');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && typeof parsed === 'object') return parsed;
+        }
+      } catch {
+        /* ignore */
+      }
+      return {};
+    }
+  );
+
   const [profiles, setProfiles] = useState<Profile[]>(() =>
-    deduplicateProfiles(INITIAL_PROFILES)
+    deduplicateProfiles(INITIAL_PROFILES).map((p) =>
+      enrichProfileWithReviews(p, submittedReviewsMap[p.id])
+    )
   );
 
   // Strictly isolated conversations belonging ONLY to this visitor browser (keyed by profileId)
@@ -395,10 +424,11 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     async function hydrateInitial() {
-      const [serverState, firestoreProfiles, firestoreStatuses] = await Promise.all([
+      const [serverState, firestoreProfiles, firestoreStatuses, firestoreReviews] = await Promise.all([
         fetchServerChatState({ visitorId: visitorSession.visitorId }),
         fetchPublicProfilesFromFirestore(),
         fetchProviderStatusesFromFirestore(),
+        fetchPublicReviewsFromFirestore(),
       ]);
       if (cancelled) return;
 
@@ -408,14 +438,34 @@ export default function App() {
         ...(serverState?.providerStatuses || {}),
       };
 
+      const combinedReviewMap: Record<string, ProfileReview[]> = { ...submittedReviewsMap };
+      for (const source of [firestoreReviews, serverState?.profileReviews]) {
+        if (!source) continue;
+        for (const [pid, list] of Object.entries(source)) {
+          if (Array.isArray(list) && list.length > 0) {
+            combinedReviewMap[pid] = mergeProfileReviews(combinedReviewMap[pid], list);
+          }
+        }
+      }
+      setSubmittedReviewsMap(combinedReviewMap);
+
+      const attachStoredReviews = (list: Profile[]) =>
+        list.map((p) => enrichProfileWithReviews(p, combinedReviewMap[p.id]));
+
       if (serverProfiles.length > 0) {
-        setProfiles(applyProviderStatuses(deduplicateProfiles(serverProfiles), mergedStatuses));
+        setProfiles(
+          attachStoredReviews(applyProviderStatuses(deduplicateProfiles(serverProfiles), mergedStatuses))
+        );
       } else if (firestoreProfiles.length > 0) {
-        const hydrated = applyProviderStatuses(deduplicateProfiles(firestoreProfiles), mergedStatuses);
+        const hydrated = attachStoredReviews(
+          applyProviderStatuses(deduplicateProfiles(firestoreProfiles), mergedStatuses)
+        );
         setProfiles(hydrated);
         void seedServerProfilesIfEmpty(hydrated);
       } else {
-        const defaults = applyProviderStatuses(deduplicateProfiles(INITIAL_PROFILES), mergedStatuses);
+        const defaults = attachStoredReviews(
+          applyProviderStatuses(deduplicateProfiles(INITIAL_PROFILES), mergedStatuses)
+        );
         setProfiles(defaults);
         void seedServerProfilesIfEmpty(defaults);
       }
@@ -492,6 +542,14 @@ export default function App() {
     localStorage.setItem('grindr_admin_signin_records', JSON.stringify(signInRecords));
   }, [signInRecords]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('grindr_profile_reviews_v1', JSON.stringify(submittedReviewsMap));
+    } catch {
+      /* ignore */
+    }
+  }, [submittedReviewsMap]);
+
   // Keep active profile modal updated if profile edits happen live
   useEffect(() => {
     if (activeProfileModal) {
@@ -567,6 +625,29 @@ export default function App() {
       if (event.type === 'REPORT_CREATED' && event.report) {
         const rep = event.report;
         setReports((prev) => (prev.some((r) => r.id === rep.id) ? prev : [rep, ...prev]));
+        return;
+      }
+
+      if (event.type === 'NEW_REVIEW' && event.profileId && event.review) {
+        const pid = event.profileId;
+        const incomingRev = event.review;
+        setSubmittedReviewsMap((prev) => ({
+          ...prev,
+          [pid]: mergeProfileReviews(prev[pid], [incomingRev]),
+        }));
+        setProfiles((prev) =>
+          prev.map((p) => {
+            if (p.id !== pid) return p;
+            const merged = mergeProfileReviews(p.reviews, [incomingRev]);
+            const summary = computeRatingSummary(merged);
+            return {
+              ...p,
+              reviews: merged,
+              rating: summary.average,
+              reviewCount: summary.count,
+            };
+          })
+        );
         return;
       }
 
@@ -771,6 +852,54 @@ export default function App() {
     setProfiles((prev) =>
       prev.map((p) => (p.id === profileId ? { ...p, isFavorite: !p.isFavorite } : p))
     );
+  };
+
+  // Submit visitor review to profile
+  const handleAddReview = (
+    profileId: string,
+    payload: { authorName: string; rating: number; comment: string; tag?: string }
+  ) => {
+    const now = Date.now();
+    const cleanComment = payload.comment.trim().slice(0, 800);
+    if (cleanComment.length < 2) return;
+    const newReview: ProfileReview = {
+      id: `rev_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      profileId,
+      authorName: payload.authorName.trim().slice(0, 80) || 'Verified Visitor',
+      rating: Math.max(1, Math.min(5, Math.round(Number(payload.rating) || 5))),
+      comment: cleanComment,
+      dateFormatted: new Date(now).toLocaleDateString([], { month: 'short', day: 'numeric' }),
+      createdAt: now,
+      isVerified: true,
+      tag: payload.tag?.trim().slice(0, 48) || undefined,
+    };
+
+    setSubmittedReviewsMap((prev) => ({
+      ...prev,
+      [profileId]: mergeProfileReviews(prev[profileId], [newReview]),
+    }));
+
+    setProfiles((prev) =>
+      prev.map((p) => {
+        if (p.id !== profileId) return p;
+        const merged = mergeProfileReviews(p.reviews, [newReview]);
+        const summary = computeRatingSummary(merged);
+        return {
+          ...p,
+          reviews: merged,
+          rating: summary.average,
+          reviewCount: summary.count,
+        };
+      })
+    );
+
+    void submitProfileReviewToServer(profileId, newReview);
+    void saveReviewToFirestore(newReview);
+    broadcastChatEvent({
+      type: 'NEW_REVIEW',
+      profileId,
+      review: newReview,
+    });
   };
 
   // Start chat with a profile (Visitor side)
@@ -1427,6 +1556,7 @@ export default function App() {
       {activeProfileModal && (
         <ProfileModal
           profile={activeProfileModal}
+          defaultReviewerName={myProfile.name !== 'Member' ? myProfile.name : ''}
           onClose={() => setActiveProfileModal(null)}
           onStartChat={handleStartChat}
           onSendMessage={handleSendMessage}
@@ -1434,6 +1564,7 @@ export default function App() {
           onToggleFavorite={handleToggleFavorite}
           onBlockProfile={handleBlockProfile}
           onReportProfile={handleReportProfile}
+          onAddReview={handleAddReview}
         />
       )}
 

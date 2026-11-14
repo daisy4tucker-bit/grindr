@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Sparkles, Star } from 'lucide-react';
 import { Profile } from '../types';
 import { IdVerifiedBadge } from './IdVerifiedBadge';
 
@@ -318,9 +318,17 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
                       <IdVerifiedBadge variant="icon" />
                     )}
                   </div>
-                  <span className="text-[11px] text-neutral-300 block truncate mt-0.5">
-                    {profile.distance}
-                  </span>
+                  <div className="flex items-center justify-between gap-1 mt-0.5">
+                    <span className="text-[11px] text-neutral-300 truncate">
+                      {profile.distance}
+                    </span>
+                    {typeof profile.rating === 'number' && (
+                      <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#ffce00] shrink-0 tabular-nums">
+                        <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
+                        <span>{profile.rating.toFixed(1)}</span>
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             );

@@ -436,11 +436,19 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                         </span>
                                         {p.isIdVerified !== false && <IdVerifiedBadge variant="icon" />}
                                       </div>
-                                      {p.headline && (
-                                        <p className="text-[10px] text-neutral-300 truncate mt-0.5 font-medium opacity-90">
-                                          {p.headline}
-                                        </p>
-                                      )}
+                                      <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                                        {p.headline ? (
+                                          <p className="text-[10px] text-neutral-300 truncate font-medium opacity-90">
+                                            {p.headline}
+                                          </p>
+                                        ) : <span />}
+                                        {typeof p.rating === 'number' && (
+                                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#ffce00] shrink-0 tabular-nums">
+                                            <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
+                                            <span>{p.rating.toFixed(1)}</span>
+                                          </span>
+                                        )}
+                                      </div>
                                     </div>
                                   </div>
                                 ))}
@@ -525,11 +533,19 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                         </span>
                                         {p.isIdVerified !== false && <IdVerifiedBadge variant="icon" />}
                                       </div>
-                                      {p.headline && (
-                                        <p className="text-[10px] text-neutral-300 truncate mt-0.5 font-medium opacity-90">
-                                          {p.headline}
-                                        </p>
-                                      )}
+                                      <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                                        {p.headline ? (
+                                          <p className="text-[10px] text-neutral-300 truncate font-medium opacity-90">
+                                            {p.headline}
+                                          </p>
+                                        ) : <span />}
+                                        {typeof p.rating === 'number' && (
+                                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#ffce00] shrink-0 tabular-nums">
+                                            <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
+                                            <span>{p.rating.toFixed(1)}</span>
+                                          </span>
+                                        )}
+                                      </div>
                                     </div>
                                   </div>
                                 ))}
@@ -614,11 +630,19 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                         </span>
                                         {p.isIdVerified !== false && <IdVerifiedBadge variant="icon" />}
                                       </div>
-                                      {p.headline && (
-                                        <p className="text-[10px] text-neutral-300 truncate mt-0.5 font-medium opacity-90">
-                                          {p.headline}
-                                        </p>
-                                      )}
+                                      <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                                        {p.headline ? (
+                                          <p className="text-[10px] text-neutral-300 truncate font-medium opacity-90">
+                                            {p.headline}
+                                          </p>
+                                        ) : <span />}
+                                        {typeof p.rating === 'number' && (
+                                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#ffce00] shrink-0 tabular-nums">
+                                            <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
+                                            <span>{p.rating.toFixed(1)}</span>
+                                          </span>
+                                        )}
+                                      </div>
                                     </div>
                                   </div>
                                 ))}

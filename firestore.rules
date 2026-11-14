@@ -41,7 +41,8 @@ service cloud.firestore {
           'isHidden', 'isIdVerified', 'lastActive', 'image', 'album', 'headline', 'bio', 'rates', 'lookingFor',
           'tribes', 'height', 'weight', 'bodyType', 'relationshipStatus', 'position',
           'ethnicity', 'locationCity', 'health', 'social', 'isFavorite', 'hasAudioNote',
-          'audioDuration', 'videoUrl', 'videoThumbnail', 'videoDuration', 'escortInfo', 'updatedAt'
+          'audioDuration', 'videoUrl', 'videoThumbnail', 'videoDuration', 'escortInfo',
+          'reviews', 'rating', 'reviewCount', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
@@ -57,7 +58,27 @@ service cloud.firestore {
         && (!('isIdVerified' in data) || data.isIdVerified is bool)
         && (!('album' in data) || (data.album is list && data.album.size() <= 20))
         && (!('tribes' in data) || (data.tribes is list && data.tribes.size() <= 20))
-        && (!('lookingFor' in data) || (data.lookingFor is list && data.lookingFor.size() <= 20));
+        && (!('lookingFor' in data) || (data.lookingFor is list && data.lookingFor.size() <= 20))
+        && (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5))
+        && (!('reviewCount' in data) || (data.reviewCount is number && data.reviewCount >= 0 && data.reviewCount <= 10000))
+        && (!('reviews' in data) || (data.reviews is list && data.reviews.size() <= 50));
+    }
+
+    function isValidProfileReview(data) {
+      return data.keys().hasAll(['id', 'profileId', 'authorName', 'rating', 'comment', 'dateFormatted', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'profileId', 'authorName', 'rating', 'comment',
+          'dateFormatted', 'createdAt', 'isVerified', 'tag'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.profileId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 2 && data.comment.size() <= 800
+        && data.dateFormatted is string && data.dateFormatted.size() >= 1 && data.dateFormatted.size() <= 64
+        && data.createdAt is number
+        && (!('isVerified' in data) || data.isVerified is bool)
+        && (!('tag' in data) || (data.tag is string && data.tag.size() <= 48));
     }
 
     function isValidConversation(data) {
@@ -173,6 +194,16 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidId(profileId) && isValidProfile(incoming()) && incoming().id == profileId;
       allow update: if isAdmin() && isValidId(profileId) && isValidProfile(incoming()) && incoming().id == existing().id;
       allow delete: if isAdmin() && isValidId(profileId);
+    }
+
+    // Public profile reviews, admin-managed writes in Firestore (visitor submissions persist via Express API & admin sync)
+    match /profileReviews/{reviewId} {
+      allow get, list: if true;
+      allow create: if isAdmin() && isValidId(reviewId) && isValidProfileReview(incoming()) && incoming().id == reviewId;
+      allow update: if isAdmin() && isValidId(reviewId) && isValidProfileReview(incoming())
+        && incoming().id == existing().id
+        && incoming().profileId == existing().profileId;
+      allow delete: if isAdmin() && isValidId(reviewId);
     }
 
     // Per-visitor isolated conversations (strictly admin-accessible in Firestore; visitor traffic flows through Express SSE/DB)

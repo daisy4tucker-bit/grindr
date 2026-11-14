@@ -49,7 +49,22 @@ export interface Profile {
   videoThumbnail?: string;
   videoDuration?: string;
   escortInfo?: EscortInfo;
+  reviews?: ProfileReview[];
+  rating?: number;
+  reviewCount?: number;
   updatedAt?: number;
+}
+
+export interface ProfileReview {
+  id: string;
+  profileId: string;
+  authorName: string;
+  rating: number;
+  comment: string;
+  dateFormatted: string;
+  createdAt: number;
+  isVerified?: boolean;
+  tag?: string;
 }
 
 export interface EscortInfo {

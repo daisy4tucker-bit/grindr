@@ -32,11 +32,13 @@ import {
   UserX,
   Info,
 } from 'lucide-react';
-import { Profile, ChatMessage, TapType } from '../types';
+import { Profile, ProfileReview, ChatMessage, TapType } from '../types';
+import { computeRatingSummary } from '../data/profileReviews';
 import { IdVerifiedBadge } from './IdVerifiedBadge';
 
 interface ProfileModalProps {
   profile: Profile | null;
+  defaultReviewerName?: string;
   onClose: () => void;
   onStartChat: (profile: Profile) => void;
   onSendMessage?: (profileId: string, text: string, options?: Partial<ChatMessage>) => void;
@@ -48,6 +50,10 @@ interface ProfileModalProps {
     reason: string,
     details?: string,
     autoBlock?: boolean
+  ) => void;
+  onAddReview?: (
+    profileId: string,
+    review: { authorName: string; rating: number; comment: string; tag?: string }
   ) => void;
 }
 
@@ -91,6 +97,7 @@ const REPORT_REASONS = [
 
 export const ProfileModal: React.FC<ProfileModalProps> = ({
   profile,
+  defaultReviewerName = '',
   onClose,
   onStartChat,
   onSendMessage,
@@ -98,11 +105,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onToggleFavorite,
   onBlockProfile,
   onReportProfile,
+  onAddReview,
 }) => {
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [tapSentMessage, setTapSentMessage] = useState<string | null>(null);
   const [quickMessage, setQuickMessage] = useState('');
   const [isScrolledPastPhoto, setIsScrolledPastPhoto] = useState(false);
+
+  // Reviews State
+  const [isWritingReview, setIsWritingReview] = useState(false);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewAuthor, setReviewAuthor] = useState(defaultReviewerName);
+  const [reviewTag, setReviewTag] = useState('Verified Meet');
+  const [reviewComment, setReviewComment] = useState('');
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewSuccess, setReviewSuccess] = useState(false);
+  const [showAllReviews, setShowAllReviews] = useState(false);
 
   // Reporting & Block State
   const [isReporting, setIsReporting] = useState(false);
@@ -114,6 +132,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
+  const reviewsSectionRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     setActivePhotoIdx(0);
@@ -122,7 +141,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setIsReporting(false);
     setIsSubmitted(false);
     setQuickMessage('');
-  }, [profile?.id]);
+    setIsWritingReview(false);
+    setReviewRating(5);
+    setReviewAuthor(defaultReviewerName);
+    setReviewTag('Verified Meet');
+    setReviewComment('');
+    setReviewError(null);
+    setReviewSuccess(false);
+    setShowAllReviews(false);
+  }, [profile?.id, defaultReviewerName]);
 
   if (!profile) return null;
 
@@ -236,6 +263,30 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       : ArrowUpDown;
 
   const isAvailable = profile.availabilityStatus !== 'offline' && profile.isOnline;
+
+  const profileReviews: ProfileReview[] = Array.isArray(profile.reviews) ? profile.reviews : [];
+  const ratingSummary = computeRatingSummary(profileReviews);
+  const visibleReviews = showAllReviews ? profileReviews : profileReviews.slice(0, 3);
+
+  const handleReviewSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = reviewComment.trim();
+    if (trimmed.length < 4) {
+      setReviewError('Please write a short comment (at least 4 characters).');
+      return;
+    }
+    setReviewError(null);
+    onAddReview?.(profile.id, {
+      authorName: reviewAuthor.trim() || 'Verified Visitor',
+      rating: reviewRating,
+      comment: trimmed,
+      tag: reviewTag,
+    });
+    setReviewComment('');
+    setIsWritingReview(false);
+    setReviewSuccess(true);
+    setTimeout(() => setReviewSuccess(false), 3000);
+  };
 
   return (
     <div
@@ -670,6 +721,25 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     </span>
                   </span>
                 </div>
+
+                {ratingSummary.count > 0 && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        reviewsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      }
+                      className="inline-flex items-center gap-1.5 text-[13px] text-neutral-300 hover:text-white transition-colors cursor-pointer tabular-nums"
+                    >
+                      <Star className="w-3.5 h-3.5 fill-[#ffce00] text-[#ffce00]" />
+                      <span className="font-bold text-white">{ratingSummary.average.toFixed(1)}</span>
+                      <span className="text-neutral-500">·</span>
+                      <span>
+                        {ratingSummary.count} {ratingSummary.count === 1 ? 'review' : 'reviews'}
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Stacked Profile Sections matching screenshot arrangement */}
@@ -910,6 +980,229 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       </div>
                     </div>
                   </div>
+                </section>
+
+                {/* REVIEWS */}
+                <section ref={reviewsSectionRef} id="profile-reviews-section">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase">
+                      REVIEWS ({ratingSummary.count})
+                    </h3>
+                    {onAddReview && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsWritingReview((prev) => !prev);
+                          setReviewError(null);
+                        }}
+                        className="text-xs font-bold text-[#ffce00] hover:text-amber-300 transition-colors cursor-pointer"
+                      >
+                        {isWritingReview ? 'Cancel' : '+ Write a Review'}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Rating Overview Card */}
+                  <div className="bg-[#1c1c1e] rounded-2xl p-4 mb-3 flex items-center gap-4">
+                    <div className="text-center pr-4 border-r border-white/10 shrink-0">
+                      <div className="text-3xl font-bold text-white leading-none tabular-nums">
+                        {ratingSummary.average.toFixed(1)}
+                      </div>
+                      <div className="flex items-center justify-center gap-0.5 mt-1.5">
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <Star
+                            key={n}
+                            className={`w-3 h-3 ${
+                              n <= Math.round(ratingSummary.average)
+                                ? 'fill-[#ffce00] text-[#ffce00]'
+                                : 'text-neutral-600'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                      <div className="text-[11px] text-neutral-400 mt-1 tabular-nums">
+                        {ratingSummary.count} {ratingSummary.count === 1 ? 'review' : 'reviews'}
+                      </div>
+                    </div>
+
+                    <div className="flex-1 space-y-1.5">
+                      {([5, 4, 3, 2, 1] as const).map((starLevel) => {
+                        const countForLevel = ratingSummary.breakdown[starLevel] || 0;
+                        const pct =
+                          ratingSummary.count > 0
+                            ? Math.round((countForLevel / ratingSummary.count) * 100)
+                            : 0;
+                        return (
+                          <div key={starLevel} className="flex items-center gap-2 text-[11px] tabular-nums">
+                            <span className="w-3 text-neutral-400 font-medium">{starLevel}</span>
+                            <div className="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-[#ffce00] transition-all duration-300"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {reviewSuccess && (
+                    <div className="mb-3 px-3.5 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300 font-medium">
+                      Thank you — your review is now live on {profile.name}&apos;s profile.
+                    </div>
+                  )}
+
+                  {/* Write a Review Form */}
+                  {isWritingReview && onAddReview && (
+                    <form
+                      onSubmit={handleReviewSubmit}
+                      className="bg-[#161618] border border-[#ffce00]/30 rounded-2xl p-4 mb-3 space-y-3 animate-in fade-in duration-150"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-white">Your Rating</span>
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <button
+                              key={star}
+                              type="button"
+                              onClick={() => setReviewRating(star)}
+                              className="p-1 transition-transform hover:scale-110 active:scale-95 cursor-pointer"
+                              aria-label={`Rate ${star} stars`}
+                            >
+                              <Star
+                                className={`w-5 h-5 ${
+                                  star <= reviewRating
+                                    ? 'fill-[#ffce00] text-[#ffce00]'
+                                    : 'text-neutral-600'
+                                }`}
+                              />
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {['Verified Meet', 'Incall', 'Outcall', 'Great Vibes'].map((tagOption) => (
+                          <button
+                            key={tagOption}
+                            type="button"
+                            onClick={() => setReviewTag(tagOption)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                              reviewTag === tagOption
+                                ? 'bg-[#ffce00] text-black font-bold'
+                                : 'bg-white/10 text-neutral-300 hover:bg-white/15'
+                            }`}
+                          >
+                            {tagOption}
+                          </button>
+                        ))}
+                      </div>
+
+                      <input
+                        type="text"
+                        value={reviewAuthor}
+                        onChange={(e) => setReviewAuthor(e.target.value)}
+                        maxLength={60}
+                        placeholder="Your display name (e.g. Alex M.)"
+                        className="w-full bg-black/70 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
+                      />
+
+                      <textarea
+                        rows={3}
+                        value={reviewComment}
+                        onChange={(e) => setReviewComment(e.target.value)}
+                        maxLength={600}
+                        placeholder={`Share your experience with ${profile.name}...`}
+                        className="w-full bg-black/70 border border-white/15 rounded-xl p-3 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00] resize-none"
+                      />
+
+                      {reviewError && (
+                        <p className="text-[11px] text-red-400 font-medium">{reviewError}</p>
+                      )}
+
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsWritingReview(false)}
+                          className="px-3.5 py-1.5 text-xs font-semibold text-neutral-400 hover:text-white cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          className="px-4 py-1.5 bg-[#ffce00] hover:bg-[#ebd200] text-black font-bold text-xs rounded-full transition-transform active:scale-95 cursor-pointer"
+                        >
+                          Post Review
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Reviews List */}
+                  {profileReviews.length === 0 ? (
+                    <div className="bg-[#1c1c1e] rounded-2xl p-4 text-xs text-neutral-400">
+                      No reviews yet. Be the first to leave a review for {profile.name}.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {visibleReviews.map((rev) => (
+                        <div key={rev.id} className="bg-[#1c1c1e] rounded-2xl p-3.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <div className="w-7 h-7 rounded-full bg-white/10 text-[#ffce00] text-xs font-bold flex items-center justify-center shrink-0">
+                                {(rev.authorName || 'V').charAt(0).toUpperCase()}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 truncate">
+                                  <span className="text-[13px] font-semibold text-white truncate">
+                                    {rev.authorName}
+                                  </span>
+                                  {rev.tag && (
+                                    <span className="text-[11px] text-neutral-400 shrink-0">
+                                      · {rev.tag}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <div className="flex items-center gap-0.5">
+                                {[1, 2, 3, 4, 5].map((n) => (
+                                  <Star
+                                    key={n}
+                                    className={`w-3 h-3 ${
+                                      n <= rev.rating
+                                        ? 'fill-[#ffce00] text-[#ffce00]'
+                                        : 'text-neutral-600'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                              <span className="text-[11px] text-neutral-500">{rev.dateFormatted}</span>
+                            </div>
+                          </div>
+
+                          <p className="text-[13px] leading-relaxed text-neutral-200">
+                            {rev.comment}
+                          </p>
+                        </div>
+                      ))}
+
+                      {profileReviews.length > 3 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllReviews((prev) => !prev)}
+                          className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                        >
+                          {showAllReviews
+                            ? 'Show fewer reviews'
+                            : `View all ${profileReviews.length} reviews`}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </section>
 
                 {/* Social handles */}

@@ -83,12 +83,25 @@ interface StoredConversation {
   messages: StoredMessage[];
 }
 
+interface StoredReview {
+  id: string;
+  profileId: string;
+  authorName: string;
+  rating: number;
+  comment: string;
+  dateFormatted: string;
+  createdAt: number;
+  isVerified?: boolean;
+  tag?: string;
+}
+
 interface StoredState {
   conversations: Record<string, StoredConversation>;
   signInRecords: Array<Record<string, unknown>>;
   reports: Array<Record<string, unknown>>;
   providerStatuses: Record<string, string>;
   profiles: Array<Record<string, unknown>>;
+  profileReviews?: Record<string, StoredReview[]>;
   telegramMessageMap?: Record<string, TelegramThreadMapping>;
 }
 
@@ -98,6 +111,7 @@ const DEFAULT_STATE: StoredState = {
   reports: [],
   providerStatuses: {},
   profiles: [],
+  profileReviews: {},
   telegramMessageMap: {},
 };
 
@@ -169,6 +183,10 @@ function loadState(): StoredState {
         reports: Array.isArray(parsed.reports) ? parsed.reports : [],
         providerStatuses: parsed.providerStatuses || {},
         profiles: Array.isArray(parsed.profiles) ? parsed.profiles : [],
+        profileReviews:
+          parsed.profileReviews && typeof parsed.profileReviews === 'object'
+            ? parsed.profileReviews
+            : {},
         telegramMessageMap:
           parsed.telegramMessageMap && typeof parsed.telegramMessageMap === 'object'
             ? parsed.telegramMessageMap
@@ -1795,6 +1813,7 @@ async function startServer() {
       reports: [],
       providerStatuses: state.providerStatuses,
       profiles: state.profiles,
+      profileReviews: state.profileReviews || {},
     });
   });
 
@@ -2216,6 +2235,73 @@ async function startServer() {
     saveState();
     broadcastSSE({ type: 'PROFILES_UPDATED', profiles: state.profiles });
     res.json({ ok: true });
+  });
+
+  // Profile Reviews Endpoints
+  app.get('/api/profiles/:id/reviews', (req, res) => {
+    const pid = sanitizeIdPart(req.params.id, 'profile');
+    const reviews = state.profileReviews?.[pid] || [];
+    res.json({ reviews });
+  });
+
+  app.post('/api/profiles/:id/reviews', (req, res) => {
+    const pid = sanitizeIdPart(req.params.id, 'profile');
+    const body = (req.body || {}) as Partial<StoredReview> & { review?: Partial<StoredReview> };
+    const raw = body.review && typeof body.review === 'object' ? body.review : body;
+    const comment = String(raw.comment || '').trim().slice(0, 800);
+    if (comment.length < 2) {
+      res.status(400).json({ error: 'Review comment is required.' });
+      return;
+    }
+
+    const now = Date.now();
+    const authorName = String(raw.authorName || 'Verified Visitor').trim().slice(0, 80) || 'Verified Visitor';
+    const rating = Math.max(1, Math.min(5, Math.round(Number(raw.rating) || 5)));
+    const reviewId = sanitizeIdPart(
+      raw.id || `rev_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      `rev_${now}`
+    );
+    const dateFormatted =
+      String(raw.dateFormatted || '').trim().slice(0, 64) ||
+      new Date(now).toLocaleDateString([], { month: 'short', day: 'numeric' });
+
+    const newReview: StoredReview = {
+      id: reviewId,
+      profileId: pid,
+      authorName,
+      rating,
+      comment,
+      dateFormatted,
+      createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : now,
+      isVerified: Boolean(raw.isVerified),
+      tag: raw.tag ? String(raw.tag).trim().slice(0, 48) : undefined,
+    };
+
+    if (!state.profileReviews) state.profileReviews = {};
+    const existingList = Array.isArray(state.profileReviews[pid]) ? state.profileReviews[pid] : [];
+    const deduped = [newReview, ...existingList.filter((r) => r.id !== newReview.id)].slice(0, 50);
+    state.profileReviews[pid] = deduped;
+
+    // Also keep any persisted profile copy updated
+    const pIdx = state.profiles.findIndex((p) => String(p.id || '') === pid);
+    if (pIdx >= 0) {
+      const target = state.profiles[pIdx] as Record<string, unknown>;
+      const prevRevs = Array.isArray(target.reviews) ? (target.reviews as StoredReview[]) : [];
+      const mergedRevs = [newReview, ...prevRevs.filter((r) => r.id !== newReview.id)].slice(0, 50);
+      state.profiles[pIdx] = {
+        ...target,
+        reviews: mergedRevs,
+        updatedAt: now,
+      };
+    }
+
+    saveState();
+    broadcastSSE({
+      type: 'NEW_REVIEW',
+      profileId: pid,
+      review: newReview,
+    });
+    res.json({ ok: true, review: newReview });
   });
 
   // Telegram Bridge Admin Endpoints

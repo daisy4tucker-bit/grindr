@@ -11,6 +11,7 @@ import {
   Conversation,
   ProfileReport,
   Profile,
+  ProfileReview,
   LeadBookingStage,
 } from '../types';
 
@@ -94,6 +95,7 @@ export interface ChatSyncEvent {
     | 'PROFILES_UPDATED'
     | 'PROVIDER_STATUSES_UPDATED'
     | 'REPORT_CREATED'
+    | 'NEW_REVIEW'
     | 'CONNECTED';
   conversationId?: string;
   visitorId?: string;
@@ -112,6 +114,7 @@ export interface ChatSyncEvent {
   profiles?: Profile[];
   providerStatuses?: Record<string, string>;
   report?: ProfileReport;
+  review?: ProfileReview;
   timestamp: number;
 }
 
@@ -145,6 +148,7 @@ export interface ServerChatState {
   reports: ProfileReport[];
   providerStatuses: Record<string, string>;
   profiles?: Profile[];
+  profileReviews?: Record<string, ProfileReview[]>;
 }
 
 const CHANNEL_NAME = 'grindr_private_chat_sync_v1';
@@ -216,6 +220,13 @@ export async function saveProfileToServer(profile: Profile): Promise<void> {
 
 export async function deleteProfileFromServer(profileId: string): Promise<void> {
   await postJSON(`/api/profiles/${encodeURIComponent(profileId)}`, {}, 'DELETE');
+}
+
+export async function submitProfileReviewToServer(
+  profileId: string,
+  review: ProfileReview
+): Promise<void> {
+  await postJSON(`/api/profiles/${encodeURIComponent(profileId)}/reviews`, { review });
 }
 
 export async function syncConversationMetaToServer(meta: {

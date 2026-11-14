@@ -65,11 +65,67 @@
         "lookingFor": {
           "type": "array"
         },
+        "rating": {
+          "type": "number"
+        },
+        "reviewCount": {
+          "type": "number"
+        },
+        "reviews": {
+          "type": "array"
+        },
         "updatedAt": {
           "type": "number"
         }
       },
       "required": ["id", "name", "age", "isOnline", "lastActive", "updatedAt"]
+    },
+    "ProfileReviewDoc": {
+      "title": "ProfileReviewDoc",
+      "description": "Visitor review and star rating attached to a provider profile.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "rating": {
+          "type": "number"
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 800
+        },
+        "dateFormatted": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "number"
+        },
+        "isVerified": {
+          "type": "boolean"
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 48
+        }
+      },
+      "required": ["id", "profileId", "authorName", "rating", "comment", "dateFormatted", "createdAt"]
     },
     "ConversationDoc": {
       "title": "ConversationDoc",
@@ -286,6 +342,10 @@
     "/profiles/{profileId}": {
       "schema": { "$ref": "#/entities/ProfileDoc" },
       "description": "Catalog of live provider profiles."
+    },
+    "/profileReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProfileReviewDoc" },
+      "description": "Visitor reviews and ratings for provider profiles."
     },
     "/conversations/{conversationId}": {
       "schema": { "$ref": "#/entities/ConversationDoc" },
