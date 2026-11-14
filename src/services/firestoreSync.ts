@@ -292,6 +292,16 @@ export async function saveSignInRecordToFirestore(record: SignInRecord): Promise
       stripUndefined({
         id: rid,
         visitorId: record.visitorId ? sanitizeDocId(record.visitorId, 'vis') : undefined,
+        visitorNumber:
+          typeof record.visitorNumber === 'number' && Number.isFinite(record.visitorNumber)
+            ? record.visitorNumber
+            : undefined,
+        provider: record.provider ? record.provider.slice(0, 64) : undefined,
+        isReturning: typeof record.isReturning === 'boolean' ? record.isReturning : undefined,
+        visitCount:
+          typeof record.visitCount === 'number' && Number.isFinite(record.visitCount)
+            ? record.visitCount
+            : undefined,
         name: (record.name || 'Visitor').slice(0, 120),
         emailOrPhone: (record.emailOrPhone || '').slice(0, 200),
         authMethod: record.authMethod === 'phone' ? 'phone' : 'email',

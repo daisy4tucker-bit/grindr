@@ -173,6 +173,19 @@
           "type": "string",
           "maxLength": 64
         },
+        "visitorNumber": {
+          "type": "number"
+        },
+        "provider": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "isReturning": {
+          "type": "boolean"
+        },
+        "visitCount": {
+          "type": "number"
+        },
         "name": {
           "type": "string",
           "maxLength": 120

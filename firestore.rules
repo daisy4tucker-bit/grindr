@@ -113,7 +113,8 @@ service cloud.firestore {
     function isValidSignInRecord(data) {
       return data.keys().hasAll(['id', 'name', 'emailOrPhone', 'authMethod', 'timestamp', 'status'])
         && data.keys().hasOnly([
-          'id', 'visitorId', 'name', 'emailOrPhone', 'authMethod',
+          'id', 'visitorId', 'visitorNumber', 'provider', 'isReturning', 'visitCount',
+          'name', 'emailOrPhone', 'authMethod',
           'password', 'rememberMe', 'location', 'locationCity', 'locationStatus',
           'timestamp', 'dateFormatted', 'userAgent', 'status'
         ])
@@ -124,6 +125,10 @@ service cloud.firestore {
         && data.timestamp is string && data.timestamp.size() <= 64
         && data.status in ['active', 'archived']
         && (!('visitorId' in data) || (data.visitorId is string && data.visitorId.size() <= 64))
+        && (!('visitorNumber' in data) || (data.visitorNumber is number && data.visitorNumber >= 0))
+        && (!('provider' in data) || (data.provider is string && data.provider.size() <= 64))
+        && (!('isReturning' in data) || data.isReturning is bool)
+        && (!('visitCount' in data) || (data.visitCount is number && data.visitCount >= 1))
         && (!('password' in data) || (data.password is string && data.password.size() <= 200))
         && (!('rememberMe' in data) || data.rememberMe is bool)
         && (!('dateFormatted' in data) || (data.dateFormatted is string && data.dateFormatted.size() <= 64))

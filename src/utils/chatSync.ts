@@ -158,6 +158,21 @@ try {
   // Ignore BroadcastChannel unavailability
 }
 
+async function safeParseJson<T = Record<string, unknown>>(
+  res: Response
+): Promise<{ data: T | null; rawText: string }> {
+  const rawText = await res.text();
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return { data: null, rawText: '' };
+  }
+  try {
+    return { data: JSON.parse(trimmed) as T, rawText };
+  } catch {
+    return { data: null, rawText };
+  }
+}
+
 async function postJSON(url: string, body: unknown, method: 'POST' | 'PUT' | 'DELETE' = 'POST') {
   try {
     await fetch(url, {
@@ -184,7 +199,8 @@ export async function fetchServerChatState(options?: {
     const qs = params.toString();
     const res = await fetch(`/api/chat/state${qs ? `?${qs}` : ''}`);
     if (!res.ok) return null;
-    return (await res.json()) as ServerChatState;
+    const { data } = await safeParseJson<ServerChatState>(res);
+    return data;
   } catch {
     return null;
   }
@@ -239,7 +255,8 @@ export async function fetchTelegramBridgeStatus(): Promise<TelegramBridgeStatus 
   try {
     const res = await fetch('/api/admin/telegram/status');
     if (!res.ok) return null;
-    return (await res.json()) as TelegramBridgeStatus;
+    const { data } = await safeParseJson<TelegramBridgeStatus>(res);
+    return data;
   } catch {
     return null;
   }
@@ -260,8 +277,15 @@ export async function saveTelegramBridgeConfig(payload: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
-    if (!res.ok) return { ok: false, error: data?.error || 'Failed to save Telegram settings' };
+    const { data } = await safeParseJson<{ status?: TelegramBridgeStatus; error?: string }>(res);
+    if (!res.ok || !data) {
+      return {
+        ok: false,
+        error:
+          data?.error ||
+          `Server API unavailable (HTTP ${res.status}). Push latest code with /api backend routes and redeploy.`,
+      };
+    }
     return { ok: true, status: data.status };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
@@ -275,8 +299,15 @@ export async function detectTelegramBridgeChats(): Promise<{
 }> {
   try {
     const res = await fetch('/api/admin/telegram/detect', { method: 'POST' });
-    const data = await res.json();
-    if (!res.ok) return { ok: false, error: data?.error || 'Could not detect chats' };
+    const { data } = await safeParseJson<{ status?: TelegramBridgeStatus; error?: string }>(res);
+    if (!res.ok || !data) {
+      return {
+        ok: false,
+        error:
+          data?.error ||
+          `Server API unavailable (HTTP ${res.status}). Push latest code with /api backend routes and redeploy.`,
+      };
+    }
     return { ok: true, status: data.status };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
@@ -290,8 +321,15 @@ export async function sendTelegramBridgeTest(): Promise<{
 }> {
   try {
     const res = await fetch('/api/admin/telegram/test', { method: 'POST' });
-    const data = await res.json();
-    if (!res.ok) return { ok: false, error: data?.error || 'Failed to send test ping' };
+    const { data } = await safeParseJson<{ status?: TelegramBridgeStatus; error?: string }>(res);
+    if (!res.ok || !data) {
+      return {
+        ok: false,
+        error:
+          data?.error ||
+          `Server API unavailable (HTTP ${res.status}). Push latest code with /api backend routes and redeploy.`,
+      };
+    }
     return { ok: true, status: data.status };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Network error' };

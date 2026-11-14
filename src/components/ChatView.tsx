@@ -855,7 +855,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       {/* ============================================================ */}
       {/* 5. MESSAGE INPUT FORM */}
       {/* ============================================================ */}
-      <form onSubmit={handleSend} className="p-3 bg-[#141416] border-t border-white/10 flex items-center gap-2 shrink-0">
+      <form onSubmit={handleSend} className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#141416] border-t border-white/10 flex items-center gap-2 shrink-0">
         <input
           type="text"
           value={inputText}
