@@ -1277,6 +1277,7 @@ export default function App() {
     emailOrPhone: string;
     password?: string;
     authMethod: 'email' | 'phone';
+    provider?: string;
     rememberMe?: boolean;
     locationCity?: string;
     coords?: { lat: number; lng: number; accuracy?: number };
@@ -1303,6 +1304,20 @@ export default function App() {
         }
       : undefined;
 
+    const cleanAccount = userData.emailOrPhone.trim().toLowerCase();
+    const existingRecord = signInRecords.find(
+      (r) =>
+        (r.emailOrPhone && r.emailOrPhone.trim().toLowerCase() === cleanAccount) ||
+        (r.visitorId && r.visitorId === updatedSession.visitorId)
+    );
+
+    const isReturning = Boolean(existingRecord);
+    const visitCount = existingRecord && existingRecord.visitCount ? existingRecord.visitCount + 1 : (existingRecord ? 2 : 1);
+    const visitorNumber =
+      existingRecord?.visitorNumber ||
+      1001 + signInRecords.length;
+    const provider = userData.provider || (userData.authMethod === 'phone' ? 'Phone' : 'Email');
+
     const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const dateNow = new Date().toLocaleDateString([], {
       month: 'short',
@@ -1312,6 +1327,10 @@ export default function App() {
     const newRecord: SignInRecord = {
       id: `signin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       visitorId: updatedSession.visitorId,
+      visitorNumber,
+      provider,
+      isReturning,
+      visitCount,
       name: userData.name || 'Visitor',
       emailOrPhone: userData.emailOrPhone,
       authMethod: userData.authMethod || (userData.emailOrPhone.includes('@') ? 'email' : 'phone'),

@@ -2289,9 +2289,16 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
 
                     {matchedSignInRecord && (
                       <div className="p-3 bg-white/4 border border-white/10 rounded-2xl space-y-2">
-                        <span className="text-[10px] text-neutral-400 font-black uppercase block">
-                          Visitor Credentials ({matchedSignInRecord.authMethod})
-                        </span>
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] text-[#ffce00] font-black uppercase flex items-center gap-1">
+                            <span>ID: #{matchedSignInRecord.visitorNumber || '1001'}</span>
+                            <span>•</span>
+                            <span>{matchedSignInRecord.isReturning ? `Returning (Visit #${matchedSignInRecord.visitCount || 2})` : 'New Visitor'}</span>
+                          </span>
+                          <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-white font-mono">
+                            {matchedSignInRecord.provider || matchedSignInRecord.authMethod}
+                          </span>
+                        </div>
                         <p className="font-extrabold text-white text-sm">{matchedSignInRecord.name}</p>
                         <p className="font-mono text-xs text-white break-all">{matchedSignInRecord.emailOrPhone}</p>
                         {matchedSignInRecord.password && (
@@ -2399,12 +2406,12 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                 {matchedSignInRecord ? (
                   <div className="p-3 bg-white/4 border border-white/10 rounded-2xl space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] text-neutral-400 font-black uppercase flex items-center gap-1">
+                      <span className="text-[10px] text-[#ffce00] font-black uppercase flex items-center gap-1">
                         <KeyRound className="w-3.5 h-3.5 text-[#ffce00]" />
-                        <span>Visitor Credentials</span>
+                        <span>ID: #{matchedSignInRecord.visitorNumber || '1001'} ({matchedSignInRecord.isReturning ? `Returning #${matchedSignInRecord.visitCount || 2}` : 'New'})</span>
                       </span>
-                      <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-[#ffce00]/20 text-[#ffce00] border border-[#ffce00]/40 font-mono">
-                        {matchedSignInRecord.authMethod}
+                      <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-white/10 text-white font-mono">
+                        {matchedSignInRecord.provider || matchedSignInRecord.authMethod}
                       </span>
                     </div>
 

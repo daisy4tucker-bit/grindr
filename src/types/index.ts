@@ -148,6 +148,10 @@ export interface VisitorLocationInfo {
 export interface SignInRecord {
   id: string;
   visitorId?: string;
+  visitorNumber?: number;
+  provider?: string;
+  isReturning?: boolean;
+  visitCount?: number;
   name: string;
   emailOrPhone: string;
   authMethod: 'email' | 'phone';

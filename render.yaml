@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: grindr-web-client
+    env: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startDestination: server.ts
+    startCommand: NODE_ENV=production npx tsx server.ts
+    envVars:
+      - key: NODE_ENV
+        value: production
+    autoDeploy: true

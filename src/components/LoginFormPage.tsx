@@ -27,6 +27,7 @@ interface PendingLoginData {
   emailOrPhone: string;
   password?: string;
   authMethod: 'email' | 'phone';
+  provider: string;
   rememberMe?: boolean;
 }
 
@@ -36,6 +37,7 @@ interface LoginFormPageProps {
     emailOrPhone: string;
     password?: string;
     authMethod: 'email' | 'phone';
+    provider: string;
     rememberMe?: boolean;
     locationCity?: string;
     coords?: ExactCoordsPayload;
@@ -213,11 +215,23 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
         ? emailOrPhone.split('@')[0].replace(/[._]/g, ' ')
         : 'Member');
 
+    const resolvedProvider =
+      stepMode === 'google'
+        ? 'Google'
+        : stepMode === 'facebook'
+        ? 'Facebook'
+        : stepMode === 'apple'
+        ? 'Apple'
+        : stepMode === 'create'
+        ? (authMethod === 'phone' ? 'Phone (Sign Up)' : 'Email (Sign Up)')
+        : (authMethod === 'phone' ? 'Phone' : 'Email');
+
     const payload: PendingLoginData = {
       name: derivedName || 'Member',
       emailOrPhone: emailOrPhone.trim(),
       password: password || undefined,
       authMethod: stepMode === 'email' || stepMode === 'create' ? authMethod : 'email',
+      provider: resolvedProvider,
       rememberMe,
     };
 
