@@ -186,8 +186,10 @@ const getSafeConversation = (
 
 function mergeConversationRecords(
   prev: Record<string, Conversation>,
-  incoming: Record<string, Conversation>
+  incoming: Record<string, Conversation>,
+  activeProfileId?: string | null
 ): Record<string, Conversation> {
+  let hasAnyChange = false;
   const merged: Record<string, Conversation> = { ...prev };
   for (const [key, serverConv] of Object.entries(incoming)) {
     if (!serverConv) continue;
@@ -204,17 +206,35 @@ function mergeConversationRecords(
     }
     const sorted = sortMessagesByTime(Array.from(combinedMap.values()));
     const lastMsg = sorted[sorted.length - 1] || serverConv.lastMessage || localConv?.lastMessage;
+    const pid = serverConv.profileId || localConv?.profileId || parseConversationId(key).profileId;
+    const nextUnread =
+      activeProfileId && pid === activeProfileId
+        ? 0
+        : serverConv.unreadCount ?? localConv?.unreadCount ?? 0;
+
+    if (
+      localConv &&
+      localConv.messages.length === sorted.length &&
+      localConv.lastMessage?.id === lastMsg?.id &&
+      localConv.lastMessage?.isExpired === lastMsg?.isExpired &&
+      localConv.unreadCount === nextUnread &&
+      localConv.adminUnreadCount === (serverConv.adminUnreadCount ?? localConv.adminUnreadCount ?? 0)
+    ) {
+      continue;
+    }
+
+    hasAnyChange = true;
     merged[key] = {
       ...localConv,
       ...serverConv,
-      profileId: serverConv.profileId || localConv?.profileId || parseConversationId(key).profileId,
-      unreadCount: serverConv.unreadCount ?? localConv?.unreadCount ?? 0,
+      profileId: pid,
+      unreadCount: nextUnread,
       adminUnreadCount: serverConv.adminUnreadCount ?? localConv?.adminUnreadCount ?? 0,
       lastMessage: lastMsg,
       messages: sorted,
     };
   }
-  return merged;
+  return hasAnyChange ? merged : prev;
 }
 
 export default function App() {
@@ -472,7 +492,7 @@ export default function App() {
 
       if (serverState?.conversations && Object.keys(serverState.conversations).length > 0) {
         setVisitorConversations((prev) =>
-          mergeConversationRecords(prev, serverState.conversations)
+          mergeConversationRecords(prev, serverState.conversations, activeChatProfileRef.current?.id)
         );
       }
     }
@@ -482,11 +502,54 @@ export default function App() {
     };
   }, [visitorSession.visitorId]);
 
-  // When Admin Console opens, hydrate ALL visitor threads, sign-in records & reports from server
+  // Periodic background sync so Telegram & cross-device replies arrive even on serverless deployments (where long-lived SSE sockets close)
+  useEffect(() => {
+    if (viewMode !== 'web') return;
+    let cancelled = false;
+
+    const pullVisitorSync = async () => {
+      if (cancelled || (typeof document !== 'undefined' && document.hidden)) return;
+      const serverState = await fetchServerChatState({ visitorId: visitorSession.visitorId });
+      if (cancelled || !serverState) return;
+
+      if (serverState.conversations && Object.keys(serverState.conversations).length > 0) {
+        setVisitorConversations((prev) =>
+          mergeConversationRecords(
+            prev,
+            serverState.conversations,
+            activeChatProfileRef.current?.id
+          )
+        );
+      }
+      if (serverState.providerStatuses && Object.keys(serverState.providerStatuses).length > 0) {
+        setProfiles((prev) => applyProviderStatuses(prev, serverState.providerStatuses));
+      }
+    };
+
+    const intervalId = window.setInterval(pullVisitorSync, 3500);
+    const onVisibility = () => {
+      if (!document.hidden) void pullVisitorSync();
+    };
+    window.addEventListener('focus', onVisibility);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onVisibility);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [viewMode, visitorSession.visitorId]);
+
+  // When Admin Console opens, hydrate ALL visitor threads, sign-in records & reports from server (and keep fresh)
   useEffect(() => {
     if (!isAdminConsoleOpen) return;
-    fetchServerChatState({ admin: true }).then((adminState) => {
-      if (!adminState) return;
+    let cancelled = false;
+
+    const pullAdminState = async () => {
+      if (cancelled || (typeof document !== 'undefined' && document.hidden)) return;
+      const adminState = await fetchServerChatState({ admin: true });
+      if (cancelled || !adminState) return;
       if (adminState.conversations && Object.keys(adminState.conversations).length > 0) {
         setAdminConversations((prev) => mergeConversationRecords(prev, adminState.conversations));
       }
@@ -506,7 +569,14 @@ export default function App() {
           return Array.from(byId.values());
         });
       }
-    });
+    };
+
+    void pullAdminState();
+    const intervalId = window.setInterval(pullAdminState, 5000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
   }, [isAdminConsoleOpen]);
 
   // Persist local caches

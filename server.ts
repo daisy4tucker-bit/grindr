@@ -986,6 +986,7 @@ async function forwardVisitorMessageToTelegram(
       bodyLine,
       '',
       `↩️ <i>Swipe/Reply to this message in Telegram to reply as ${safeProvider}</i>`,
+      `<code>ref:${escapeHtml(vid)}|${escapeHtml(profileId)}</code>`,
     ].join('\n');
 
   let { bodyLine, wasTruncated } = buildBodyLine(650);
@@ -1310,7 +1311,12 @@ interface TelegramUpdate {
     from?: { id: number | string; username?: string; first_name?: string; last_name?: string };
     text?: string;
     caption?: string;
-    reply_to_message?: { message_id: number };
+    reply_to_message?: {
+      message_id: number;
+      text?: string;
+      caption?: string;
+      quote?: { text?: string };
+    };
     photo?: Array<{ file_id: string; file_size?: number; width?: number; height?: number }>;
     document?: { file_id: string; mime_type?: string; file_name?: string; file_size?: number };
     video?: { file_id: string; duration?: number; mime_type?: string };
@@ -1318,6 +1324,195 @@ interface TelegramUpdate {
     voice?: { file_id: string; duration?: number };
     location?: { latitude: number; longitude: number };
   };
+}
+
+const KNOWN_PROFILE_NAME_TO_ID: Record<string, string> = {
+  derek: 'derek-muscular',
+  brock: 'brock-huge',
+  lucas: 'lucas-simp',
+  'jean-paul': 'jean-paul',
+  manny: 'manny',
+  nyjah: 'nyjah',
+  thomas: 'thomas',
+  oscar: 'shota',
+  shota: 'shota',
+  mateo: 'mateo',
+  daddy4you: 'julian',
+  julian: 'julian',
+  valentina: 'valentina-trans',
+  chloe: 'chloe-trans',
+  sasha: 'sasha-trans',
+  isabella: 'isabella-trans',
+  'mistress maya': 'maya-trans',
+  maya: 'maya-trans',
+  nikki: 'nikki-trans',
+  elena: 'elena-trans',
+  'isabella-rose': 'massage-new-1',
+  'sofia-magictouch': 'massage-new-2',
+  'camila-star': 'massage-new-3',
+  'elena-star': 'massage-new-8',
+  'luna-healing': 'massage-new-9',
+  'sofia-zen': 'massage-new-10',
+};
+
+function resolveProfileIdByNameOrId(rawName: string): string {
+  const cleaned = rawName.trim();
+  if (!cleaned) return '';
+  const lower = cleaned.toLowerCase();
+
+  const liveMatch = state.profiles.find(
+    (p) =>
+      String(p.id || '').toLowerCase() === lower ||
+      String(p.name || '').trim().toLowerCase() === lower
+  );
+  if (liveMatch?.id) return String(liveMatch.id);
+
+  if (KNOWN_PROFILE_NAME_TO_ID[lower]) return KNOWN_PROFILE_NAME_TO_ID[lower];
+
+  const slug = lower.replace(/[^a-z0-9\-]+/g, '-').replace(/^-|-$/g, '');
+  if (KNOWN_PROFILE_NAME_TO_ID[slug]) return KNOWN_PROFILE_NAME_TO_ID[slug];
+  return slug;
+}
+
+function resolveThreadFromRepliedMessage(replyMsg?: {
+  message_id: number;
+  text?: string;
+  caption?: string;
+  quote?: { text?: string };
+}): TelegramThreadMapping | null {
+  if (!replyMsg) return null;
+  const direct = state.telegramMessageMap?.[String(replyMsg.message_id)];
+  if (direct) return direct;
+
+  const rawText = (replyMsg.text || replyMsg.caption || replyMsg.quote?.text || '').trim();
+  if (!rawText) return null;
+
+  // 1. Exact embedded ref:visitorId|profileId tag
+  const refMatch = /ref:\s*([a-zA-Z0-9_\-]+)\|([a-zA-Z0-9_\-]+)/i.exec(rawText);
+  if (refMatch) {
+    const vid = sanitizeIdPart(refMatch[1], 'visitor_default');
+    const pid = sanitizeIdPart(refMatch[2], 'profile');
+    const cid = makeConversationId(vid, pid);
+    const existingConv = state.conversations[cid];
+    return {
+      conversationId: cid,
+      visitorId: vid,
+      visitorLabel: existingConv?.visitorLabel || `Visitor #${vid.slice(-4).toUpperCase()}`,
+      profileId: pid,
+      providerName: getProviderName(pid),
+      createdAt: Date.now(),
+    };
+  }
+
+  // 2. Fallback parse from alert header lines (e.g. "Message from Gmail · #75VF" + "To: Sofia-Magictouch")
+  const tagMatch = /#([A-Z0-9]{3,8})\b/i.exec(rawText);
+  const shortTag = tagMatch ? tagMatch[1].toUpperCase() : '';
+  const toMatch =
+    /(?:To|New Message\s*→):\s*([^\n]+)/i.exec(rawText) ||
+    /New Message\s*→\s*([^\n]+)/i.exec(rawText);
+  const rawProvider = toMatch ? toMatch[1].trim() : '';
+  const matchedProfileId = rawProvider ? resolveProfileIdByNameOrId(rawProvider) : '';
+
+  const allConvs = Object.values(state.conversations);
+  if (shortTag) {
+    const convByTagAndProvider =
+      allConvs.find(
+        (c) =>
+          (c.visitorId.toUpperCase().endsWith(shortTag) ||
+            (c.visitorLabel || '').toUpperCase().includes(`#${shortTag}`)) &&
+          (!matchedProfileId ||
+            c.profileId === matchedProfileId ||
+            getProviderName(c.profileId).toLowerCase() === rawProvider.toLowerCase())
+      ) ||
+      allConvs.find(
+        (c) =>
+          c.visitorId.toUpperCase().endsWith(shortTag) ||
+          (c.visitorLabel || '').toUpperCase().includes(`#${shortTag}`)
+      );
+    if (convByTagAndProvider) {
+      const pid = matchedProfileId || convByTagAndProvider.profileId;
+      const vid = convByTagAndProvider.visitorId;
+      return {
+        conversationId: makeConversationId(vid, pid),
+        visitorId: vid,
+        visitorLabel: convByTagAndProvider.visitorLabel || `Visitor #${shortTag}`,
+        profileId: pid,
+        providerName: rawProvider || getProviderName(pid),
+        createdAt: Date.now(),
+      };
+    }
+
+    // Check signInRecords for matching shortTag
+    const signMatch = state.signInRecords.find((r) =>
+      String(r.visitorId || '').toUpperCase().endsWith(shortTag)
+    );
+    if (signMatch?.visitorId && matchedProfileId) {
+      const vid = String(signMatch.visitorId);
+      const cid = makeConversationId(vid, matchedProfileId);
+      return {
+        conversationId: cid,
+        visitorId: vid,
+        visitorLabel: `${String(signMatch.name || 'Visitor')} · #${shortTag}`,
+        profileId: matchedProfileId,
+        providerName: rawProvider || getProviderName(matchedProfileId),
+        createdAt: Date.now(),
+      };
+    }
+
+    // Synthetic tag fallback if message originated externally before local conversation existed
+    if (matchedProfileId) {
+      const fallbackVid = `vis_tag_${shortTag}`;
+      return {
+        conversationId: makeConversationId(fallbackVid, matchedProfileId),
+        visitorId: fallbackVid,
+        visitorLabel: `Visitor #${shortTag}`,
+        profileId: matchedProfileId,
+        providerName: rawProvider || getProviderName(matchedProfileId),
+        createdAt: Date.now(),
+      };
+    }
+  }
+
+  // 3. Last resort if provider matches a single recent conversation
+  if (matchedProfileId) {
+    const recentForProvider = allConvs
+      .filter((c) => c.profileId === matchedProfileId)
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+    if (recentForProvider) {
+      return {
+        conversationId: recentForProvider.conversationId,
+        visitorId: recentForProvider.visitorId,
+        visitorLabel: recentForProvider.visitorLabel || `Visitor #${recentForProvider.visitorId.slice(-4).toUpperCase()}`,
+        profileId: matchedProfileId,
+        providerName: rawProvider || getProviderName(matchedProfileId),
+        createdAt: Date.now(),
+      };
+    }
+  }
+
+  // 4. If replying to a Sign-In alert with Session ID, match that visitor's most recent thread
+  const sessionMatch = /Session:\s*([a-zA-Z0-9_\-]+)/i.exec(rawText);
+  if (sessionMatch) {
+    const vid = sanitizeIdPart(sessionMatch[1], '');
+    if (vid) {
+      const recentForVisitor = allConvs
+        .filter((c) => c.visitorId === vid)
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+      if (recentForVisitor) {
+        return {
+          conversationId: recentForVisitor.conversationId,
+          visitorId: recentForVisitor.visitorId,
+          visitorLabel:
+            recentForVisitor.visitorLabel || `Visitor #${vid.slice(-4).toUpperCase()}`,
+          profileId: recentForVisitor.profileId,
+          providerName: getProviderName(recentForVisitor.profileId),
+          createdAt: Date.now(),
+        };
+      }
+    }
+  }
+
+  return null;
 }
 
 function getRecentActiveThreads() {
@@ -1616,7 +1811,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
   // 1. Swipe/Reply to a forwarded visitor message (or previous confirmation)
   const replyToId = tgMsg.reply_to_message?.message_id;
   if (replyToId) {
-    const mapping = state.telegramMessageMap?.[String(replyToId)];
+    const mapping = resolveThreadFromRepliedMessage(tgMsg.reply_to_message);
     if (!mapping) {
       await sendTelegramText(
         chatIdStr,
@@ -1722,8 +1917,17 @@ async function startTelegramPollingLoop() {
   }
 
   try {
-    // Ensure no conflicting webhook blocks getUpdates
-    await callTelegramApi(token, 'deleteWebhook', { drop_pending_updates: false });
+    const hookInfo = await callTelegramApi<{ url?: string }>(token, 'getWebhookInfo');
+    const existingWebhookUrl = hookInfo.result?.url || '';
+    if (existingWebhookUrl && process.env.TELEGRAM_FORCE_POLLING !== 'true') {
+      // Respect live production HTTPS webhook (e.g. Vercel / custom domain) instead of deleting it
+      telegramPollActive = false;
+      telegramLastError = null;
+      return;
+    }
+    if (!existingWebhookUrl || process.env.TELEGRAM_FORCE_POLLING === 'true') {
+      await callTelegramApi(token, 'deleteWebhook', { drop_pending_updates: false });
+    }
   } catch {
     // Non-fatal
   }
@@ -1750,8 +1954,14 @@ async function startTelegramPollingLoop() {
           saveTelegramConfig();
         }
       } else {
-        telegramLastError = res.description || 'Telegram getUpdates failed';
-        await new Promise((r) => setTimeout(r, 4000));
+        const desc = res.description || 'Telegram getUpdates failed';
+        if (/webhook is active/i.test(desc)) {
+          telegramLastError = null;
+          break;
+        }
+        telegramLastError = desc;
+        const backoffMs = /conflict/i.test(desc) ? 500 : 4000;
+        await new Promise((r) => setTimeout(r, backoffMs));
       }
     } catch (err) {
       telegramLastError = err instanceof Error ? err.message : 'Telegram polling error';
@@ -1798,11 +2008,40 @@ async function startServer() {
       return;
     }
 
+    const visitorTag = visitorId ? visitorId.slice(-4).toUpperCase() : '';
+    const syntheticTagId = visitorTag ? `vis_tag_${visitorTag}` : '';
     const visitorConversations: Record<string, StoredConversation> = {};
     if (visitorId) {
       for (const conv of Object.values(state.conversations)) {
-        if (conv.visitorId === visitorId) {
-          visitorConversations[conv.profileId] = conv;
+        if (conv.visitorId === visitorId || (syntheticTagId && conv.visitorId === syntheticTagId)) {
+          const existing = visitorConversations[conv.profileId];
+          if (existing) {
+            const msgMap = new Map<string, StoredMessage>();
+            for (const m of existing.messages || []) if (m?.id) msgMap.set(m.id, m);
+            for (const m of conv.messages || []) if (m?.id) msgMap.set(m.id, m);
+            const mergedMsgs = Array.from(msgMap.values()).sort(
+              (a, b) => (a.createdAt || 0) - (b.createdAt || 0)
+            );
+            visitorConversations[conv.profileId] = {
+              ...existing,
+              ...conv,
+              visitorId,
+              conversationId: makeConversationId(visitorId, conv.profileId),
+              messages: mergedMsgs,
+              lastMessage:
+                mergedMsgs[mergedMsgs.length - 1] || conv.lastMessage || existing.lastMessage,
+              unreadCount: Math.max(existing.unreadCount || 0, conv.unreadCount || 0),
+            };
+          } else {
+            visitorConversations[conv.profileId] = {
+              ...conv,
+              visitorId,
+              conversationId:
+                conv.visitorId === visitorId
+                  ? conv.conversationId
+                  : makeConversationId(visitorId, conv.profileId),
+            };
+          }
         }
       }
     }
@@ -2419,6 +2658,15 @@ async function startServer() {
       return;
     }
     res.json({ ok: true, status: getTelegramPublicStatus() });
+  });
+
+  app.post('/api/telegram/webhook', async (req, res) => {
+    try {
+      await processTelegramUpdate((req.body || {}) as TelegramUpdate);
+    } catch (err) {
+      telegramLastError = err instanceof Error ? err.message : 'Telegram webhook error';
+    }
+    res.json({ ok: true });
   });
 
   // Fast cached binary proxy for Telegram photos/videos/voice so images load instantly without base64 bloat
