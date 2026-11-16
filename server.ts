@@ -33,26 +33,28 @@ interface TelegramQuickPreset {
   isExpiring?: boolean;
 }
 
+const DEFAULT_AUTO_WELCOME_ENABLED = true;
+
 const DEFAULT_AUTO_WELCOME_MESSAGE =
-  "Hey! Thanks for reaching out to {name} 😊 I'm currently {status} in {city}. What time were you looking to meet?";
+  'Hey! Thanks for reaching out to {name} 😊 how may i serve you ?\nWhat time were you looking to meet?';
 
 const DEFAULT_TELEGRAM_QUICK_PRESETS: TelegramQuickPreset[] = [
   {
     id: 'available',
     label: '✅ Available Now',
-    message: "Hey handsome! I'm {name} and I'm available right now in {city}. When were you hoping to meet?",
+    message: 'Hey handsome! how can i serve you ? \nWhen were you hoping to meet?',
   },
   {
     id: 'rates',
-    label: '💎 Rates & Info',
+    label: '💎 Rates',
     message:
-      'Here are my session details for {name}:\n{headline}\nLocation: {city}\nRates: {rates}\nServices: {services}',
+      '30mins  (120$)\n1hr (220$)\n1hr 30mins (320$)\n2hrs (420$)\n2hrs30mins (420$)\n3hrs (500$)\nOvernight (800$)',
   },
   {
     id: 'incall',
-    label: '📍 Incall Details',
+    label: '📍services norm',
     message:
-      "I host privately in {city}. Reply with your name and what time works best and I'll send exact check-in details.",
+      "🔥 **YOUR PLEASURE, YOUR FANTASY, YOUR EXPERIENCE!** 🔥\n\nLooking for an unforgettable experience filled with passion, intimacy, and excitement? I'm here to make your time truly special. 💋\n\n✨ **SERVICES & EXPERIENCES**\n- Incall & Outcall\n- Car Calls\n- Sensual 69\n- Cowgirl & Reverse Cowgirl\n- Doggy Style\n- Erotic Body-to-Body Experience\n- Sensual Massage & GFE\n- Passionate Kissing\n- Oral Pleasure (BJ)\n- Intimate, adventurous experiences tailored to your desires.\n\n💕 **YOUR COMFORT IS MY PRIORITY!**\n\nI'm 100.1% committed to making you feel comfortable, appreciated, and relaxed. I'm polite, loving, caring, affectionate, and know how to create an atmosphere filled with chemistry and excitement.\n\nExpect sweetness, confidence, great energy, and an experience worth remembering.\n\n**Come as a stranger, leave with a beautiful memory.** 😘",
   },
   {
     id: 'insession',
@@ -66,6 +68,12 @@ const DEFAULT_TELEGRAM_QUICK_PRESETS: TelegramQuickPreset[] = [
     message: "Hey 😉 Here's a fresh photo from {name}. Let me know when you're free to connect.",
     includePhoto: true,
   },
+  {
+    id: 'custom_4xzfo',
+    label: 'massage services',
+    message:
+      "🔥 **INDULGE IN PLEASURE, PASSION & TOTAL RELAXATION!** 🔥\n\nReady for an extraordinary experience that awakens your senses and leaves you wanting more? Step into a world of sensual indulgence, relaxation, and unforgettable moments. 💋\n\n### 💋 Intimate Experiences\nAvailable for **Incall, Outcall & Car Call Services.**\n\nEnjoy a variety of intimate experiences, including:\n\n- Anal Play\n- Cowgirl & Reverse Cowgirl\n- Doggy Style\n- 69 & Mutual Pleasure\n- Sensual Rides\n- BDSM & Erotic Experiences\n- Passionate Kissing & Intimate Touch\n- Girlfriend Experience (GFE)\n- Personalized Experiences Tailored to Your Desires\n\n### 🌹 Massage & Body Treatments\n\nRelax, unwind, and let your stress melt away with a selection of massage experiences:\n\n- **Swedish Massage** – Gentle relaxation and stress relief.\n- **Hot Stone Massage** – Warm stones to soothe tired muscles.\n- **Thai Massage** – Stretching and traditional bodywork.\n- **Reiki Energy Healing** – A calming, restorative experience.\n- **Erotic Massage** – Sensual relaxation and intimate indulgence.\n- **Nuru Massage** – A luxurious, full-body sensual massage.\n\n### ❤️ YOUR COMFORT, MY PRIORITY!\n\nExpect warmth, discretion, genuine hospitality, a caring touch, and a truly unforgettable experience tailored to your desires. 😘",
+  },
 ];
 
 function normalizeQuickPresets(raw: unknown): TelegramQuickPreset[] {
@@ -76,7 +84,7 @@ function normalizeQuickPresets(raw: unknown): TelegramQuickPreset[] {
     const item = raw[i] as Partial<TelegramQuickPreset> | null;
     if (!item || typeof item !== 'object') continue;
     const label = String(item.label || '').trim().slice(0, 32);
-    const message = String(item.message || '').trim().slice(0, 1200);
+    const message = String(item.message || '').trim().slice(0, 3800);
     if (!label || (!message && !item.includePhoto)) continue;
     let id = String(item.id || `p_${i + 1}`)
       .replace(/[^a-zA-Z0-9_\-]/g, '')
@@ -327,7 +335,10 @@ function loadTelegramConfig(): TelegramConfig {
         botUsername: parsed.botUsername || '',
         lastUpdateId: typeof parsed.lastUpdateId === 'number' ? parsed.lastUpdateId : 0,
         quickPresets: normalizeQuickPresets(parsed.quickPresets),
-        autoWelcomeEnabled: Boolean(parsed.autoWelcomeEnabled),
+        autoWelcomeEnabled:
+          typeof parsed.autoWelcomeEnabled === 'boolean'
+            ? parsed.autoWelcomeEnabled
+            : DEFAULT_AUTO_WELCOME_ENABLED,
         autoWelcomeMessage:
           typeof parsed.autoWelcomeMessage === 'string' && parsed.autoWelcomeMessage.trim()
             ? parsed.autoWelcomeMessage
@@ -347,7 +358,7 @@ function loadTelegramConfig(): TelegramConfig {
     botUsername: '',
     lastUpdateId: 0,
     quickPresets: normalizeQuickPresets(undefined),
-    autoWelcomeEnabled: false,
+    autoWelcomeEnabled: DEFAULT_AUTO_WELCOME_ENABLED,
     autoWelcomeMessage: DEFAULT_AUTO_WELCOME_MESSAGE,
   };
 }
@@ -578,7 +589,7 @@ function renderTelegramPresetPayload(
 }
 
 function buildAlertInlineKeyboard(): Record<string, unknown> {
-  const presets = getActiveQuickPresets().slice(0, 8);
+  const presets = getActiveQuickPresets().slice(0, 12);
   const rows: Array<Array<{ text: string; callback_data: string }>> = [];
   for (let i = 0; i < presets.length; i += 2) {
     rows.push(
@@ -611,7 +622,7 @@ function buildThreadsInlineKeyboard(threads: Array<{ visitorLabel: string; provi
 }
 
 function buildPersistentMenuKeyboard(): Record<string, unknown> {
-  const presets = getActiveQuickPresets().slice(0, 8);
+  const presets = getActiveQuickPresets().slice(0, 12);
   const rows: Array<Array<{ text: string }>> = [];
   for (let i = 0; i < presets.length; i += 2) {
     rows.push(presets.slice(i, i + 2).map((p) => ({ text: p.label })));
@@ -3299,12 +3310,19 @@ async function startServer() {
       telegramConfig.autoWelcomeEnabled = autoWelcomeEnabled;
     }
     if (typeof autoWelcomeMessage === 'string') {
-      telegramConfig.autoWelcomeMessage = autoWelcomeMessage.trim().slice(0, 1200) || DEFAULT_AUTO_WELCOME_MESSAGE;
+      telegramConfig.autoWelcomeMessage = autoWelcomeMessage.trim().slice(0, 3800) || DEFAULT_AUTO_WELCOME_MESSAGE;
     }
 
     saveTelegramConfig();
     if (telegramConfig.botToken) {
       void registerTelegramBotCommands(telegramConfig.botToken);
+      if (Array.isArray(quickPresets) && telegramConfig.enabled && telegramConfig.adminChatId) {
+        void sendTelegramText(
+          telegramConfig.adminChatId,
+          `⌨️ <b>Quick-Reply Buttons Updated</b> (${telegramConfig.quickPresets?.length || 0} presets synced)`,
+          { replyMarkup: buildPersistentMenuKeyboard() }
+        );
+      }
     }
     void startTelegramPollingLoop();
     res.json({ ok: true, status: getTelegramPublicStatus() });

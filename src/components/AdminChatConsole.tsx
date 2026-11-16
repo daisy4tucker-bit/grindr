@@ -81,6 +81,7 @@ import {
   sendDesktopNotification,
 } from '../utils/adminAlerts';
 import { AdminProfileEditor } from './AdminProfileEditor';
+import { FormattedMessageText } from './FormattedMessageText';
 import {
   auth,
   ADMIN_EMAIL,
@@ -95,6 +96,8 @@ import {
   saveSignInRecordToFirestore,
   saveReportToFirestore,
   saveProviderStatusesToFirestore,
+  saveTelegramPresetsToFirestore,
+  fetchTelegramPresetsFromFirestore,
   fetchAllAdminConversationsFromFirestore,
   fetchPublicProfilesFromFirestore,
 } from '../services/firestoreSync';
@@ -263,11 +266,12 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const [tgForwardSignIns, setTgForwardSignIns] = useState(true);
   const [tgForwardReports, setTgForwardReports] = useState(true);
   const [tgPresets, setTgPresets] = useState<TelegramQuickPreset[]>([]);
-  const [tgAutoWelcomeEnabled, setTgAutoWelcomeEnabled] = useState(false);
+  const [tgAutoWelcomeEnabled, setTgAutoWelcomeEnabled] = useState(true);
   const [tgAutoWelcomeMsg, setTgAutoWelcomeMsg] = useState(
-    "Hey! Thanks for reaching out to {name} 😊 I'm currently {status} in {city}. What time were you looking to meet?"
+    'Hey! Thanks for reaching out to {name} 😊 how may i serve you ?\nWhat time were you looking to meet?'
   );
   const tgPresetsDirtyRef = useRef(false);
+  const [tgHasUnsavedChanges, setTgHasUnsavedChanges] = useState(false);
   const [tgBusy, setTgBusy] = useState(false);
   const [tgFeedback, setTgFeedback] = useState<string | null>(null);
   const [tgError, setTgError] = useState<string | null>(null);
@@ -637,21 +641,45 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
     setCloudSyncError(null);
     try {
       // 1. Pull remote Firestore records first so nothing is overwritten
-      const [remoteProfiles, remoteConvs] = await Promise.all([
+      const [remoteProfiles, remoteConvs, remoteTgPresets] = await Promise.all([
         fetchPublicProfilesFromFirestore(),
         fetchAllAdminConversationsFromFirestore(),
+        fetchTelegramPresetsFromFirestore(),
       ]);
 
-      // 2. Push local profiles, statuses, conversations, signIns, and reports up to Firestore
+      const activePresetsToPush = tgPresets.length > 0 ? tgPresets : tgStatus?.quickPresets || [];
+
+      // 2. Push local profiles, statuses, conversations, signIns, reports, and Telegram presets up to Firestore
       await Promise.all([
         ...profiles.map((p) => saveProfileToFirestore(p)),
         saveProviderStatusesToFirestore(providerStatuses),
+        ...(activePresetsToPush.length > 0
+          ? [
+              saveTelegramPresetsToFirestore({
+                quickPresets: activePresetsToPush,
+                autoWelcomeEnabled: tgAutoWelcomeEnabled,
+                autoWelcomeMessage: tgAutoWelcomeMsg,
+              }),
+            ]
+          : []),
         ...Object.values(conversations)
           .filter((c) => Array.isArray(c.messages) && c.messages.length > 0)
           .map((c) => saveConversationToFirestore(c)),
         ...signInRecords.map((r) => saveSignInRecordToFirestore(r)),
         ...reports.map((rep) => saveReportToFirestore(rep)),
       ]);
+
+      if (
+        remoteTgPresets &&
+        remoteTgPresets.quickPresets.length > 0 &&
+        activePresetsToPush.length === 0
+      ) {
+        setTgPresets(remoteTgPresets.quickPresets);
+        setTgAutoWelcomeEnabled(remoteTgPresets.autoWelcomeEnabled);
+        if (remoteTgPresets.autoWelcomeMessage) {
+          setTgAutoWelcomeMsg(remoteTgPresets.autoWelcomeMessage);
+        }
+      }
 
       // 3. Hydrate any missing cloud conversations/profiles back into app state
       if (onHydrateCloudState) {
@@ -742,12 +770,22 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
         setTgError(res.error || 'Could not save Telegram settings.');
       } else if (res.status) {
         tgPresetsDirtyRef.current = false;
+        setTgHasUnsavedChanges(false);
         applyTelegramStatus(res.status, true);
         setTgTokenInput('');
+
+        if (isVerifiedAdminUser(auth.currentUser) && res.status.quickPresets) {
+          void saveTelegramPresetsToFirestore({
+            quickPresets: res.status.quickPresets,
+            autoWelcomeEnabled: Boolean(res.status.autoWelcomeEnabled),
+            autoWelcomeMessage: res.status.autoWelcomeMessage || tgAutoWelcomeMsg,
+          }).catch(() => undefined);
+        }
+
         setTgFeedback(
           res.status.botUsername
-            ? `Saved! Connected to @${res.status.botUsername} with ${res.status.quickPresets?.length || 0} quick-reply presets.`
-            : 'Telegram settings & zero-typing presets saved.'
+            ? `Saved! Updated @${res.status.botUsername} (${res.status.quickPresets?.length || 0} quick-reply presets & Auto-Welcome).`
+            : 'Telegram settings, quick-reply presets & Auto-Welcome saved.'
         );
       }
     } finally {
@@ -758,6 +796,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const handleAddTelegramPreset = () => {
     if (tgPresets.length >= 12) return;
     tgPresetsDirtyRef.current = true;
+    setTgHasUnsavedChanges(true);
     const idx = tgPresets.length + 1;
     setTgPresets((prev) => [
       ...prev,
@@ -773,12 +812,14 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
 
   const handleUpdateTelegramPreset = (id: string, patch: Partial<TelegramQuickPreset>) => {
     tgPresetsDirtyRef.current = true;
+    setTgHasUnsavedChanges(true);
     setTgPresets((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   };
 
   const handleDeleteTelegramPreset = (id: string) => {
     if (tgPresets.length <= 1) return;
     tgPresetsDirtyRef.current = true;
+    setTgHasUnsavedChanges(true);
     setTgPresets((prev) => prev.filter((p) => p.id !== id));
   };
 
@@ -829,12 +870,37 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
     setTgFeedback(null);
     setTgBusy(true);
     try {
+      if (tgPresetsDirtyRef.current) {
+        const saved = await saveTelegramBridgeConfig({
+          botToken: tgTokenInput.trim() || undefined,
+          adminChatId: tgChatIdInput.trim(),
+          enabled: tgEnabled,
+          forwardMessages: tgForwardMessages,
+          forwardSignIns: tgForwardSignIns,
+          forwardReports: tgForwardReports,
+          quickPresets: tgPresets.length > 0 ? tgPresets : undefined,
+          autoWelcomeEnabled: tgAutoWelcomeEnabled,
+          autoWelcomeMessage: tgAutoWelcomeMsg.trim() || undefined,
+        });
+        if (saved.ok && saved.status) {
+          tgPresetsDirtyRef.current = false;
+          setTgHasUnsavedChanges(false);
+          applyTelegramStatus(saved.status, true);
+          if (isVerifiedAdminUser(auth.currentUser) && saved.status.quickPresets) {
+            void saveTelegramPresetsToFirestore({
+              quickPresets: saved.status.quickPresets,
+              autoWelcomeEnabled: Boolean(saved.status.autoWelcomeEnabled),
+              autoWelcomeMessage: saved.status.autoWelcomeMessage || tgAutoWelcomeMsg,
+            }).catch(() => undefined);
+          }
+        }
+      }
       const res = await sendTelegramBridgeTest();
       if (!res.ok) {
         setTgError(res.error || 'Test message failed.');
       } else {
         if (res.status) applyTelegramStatus(res.status);
-        setTgFeedback('Test alert sent! Check Telegram and try swiping/replying.');
+        setTgFeedback('Test alert sent with your latest presets! Check Telegram.');
       }
     } finally {
       setTgBusy(false);
@@ -1884,7 +1950,10 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                             {senderTag}
                           </span>
                           <span>·</span>
-                          <span>{msg.timestamp}</span>
+                          <span>
+                            {msg.timestamp}
+                            {msg.editedAt ? ' · edited' : ''}
+                          </span>
                         </div>
 
                         {msg.tapType ? (
@@ -1918,22 +1987,30 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                         ) : msg.mediaType === 'image' || msg.imageUrl ? (
                           <div className="rounded-2xl overflow-hidden border border-white/10 max-w-xs bg-black">
                             <img src={msg.imageUrl} alt="Shared" className="w-full max-h-48 object-cover" />
-                            {msg.text && <div className="p-2 text-xs text-white">{msg.text}</div>}
+                            {msg.text && (
+                              <div className="p-2 text-xs text-white">
+                                <FormattedMessageText text={msg.text} />
+                              </div>
+                            )}
                           </div>
                         ) : msg.mediaType === 'video' || msg.videoUrl ? (
                           <div className="rounded-2xl overflow-hidden border border-white/10 max-w-xs bg-black p-2">
                             <video src={msg.videoUrl} className="w-full h-36 object-cover rounded-lg" controls />
-                            {msg.text && <div className="p-1 text-xs text-white">{msg.text}</div>}
+                            {msg.text && (
+                              <div className="p-1 text-xs text-white">
+                                <FormattedMessageText text={msg.text} />
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <div
-                            className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm leading-relaxed max-w-[85%] break-words shadow whitespace-pre-line ${
+                            className={`px-4 py-2.5 rounded-2xl text-xs sm:text-sm leading-relaxed max-w-[85%] shadow ${
                               isVisitor
                                 ? 'bg-[#26262c] text-white border border-white/10 rounded-tl-xs'
                                 : 'bg-gradient-to-r from-amber-500 to-amber-600 text-black font-semibold rounded-tr-xs'
                             }`}
                           >
-                            {msg.text}
+                            <FormattedMessageText text={msg.text} />
                           </div>
                         )}
 
@@ -3165,7 +3242,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                       </button>
                     </div>
 
-                    <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                    <div className="space-y-2.5 max-h-[720px] overflow-y-auto pr-1">
                       {tgPresets.map((preset, idx) => (
                         <div
                           key={preset.id}
@@ -3198,7 +3275,8 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                           </div>
 
                           <textarea
-                            rows={2}
+                            rows={Math.min(8, Math.max(2, Math.ceil((preset.message || '').length / 72)))}
+                            maxLength={3800}
                             value={preset.message}
                             onChange={(e) =>
                               handleUpdateTelegramPreset(preset.id, { message: e.target.value })
@@ -3238,6 +3316,9 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                                   <span>10s View-Once</span>
                                 </label>
                               )}
+                              <span className="text-[10px] font-mono text-neutral-500">
+                                {(preset.message || '').length}/3800
+                              </span>
                             </div>
 
                             <div className="flex flex-wrap gap-1">
@@ -3279,6 +3360,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                           checked={tgAutoWelcomeEnabled}
                           onChange={(e) => {
                             tgPresetsDirtyRef.current = true;
+                            setTgHasUnsavedChanges(true);
                             setTgAutoWelcomeEnabled(e.target.checked);
                           }}
                           className="accent-sky-400 w-4 h-4 shrink-0"
@@ -3290,6 +3372,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                           value={tgAutoWelcomeMsg}
                           onChange={(e) => {
                             tgPresetsDirtyRef.current = true;
+                            setTgHasUnsavedChanges(true);
                             setTgAutoWelcomeMsg(e.target.value);
                           }}
                           placeholder="Auto-welcome message using {name}, {status}, {city}..."
@@ -3299,14 +3382,24 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                     </div>
                   </div>
 
+                  {tgHasUnsavedChanges && (
+                    <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] font-bold text-amber-200">
+                      You have edited Telegram presets/Auto-Welcome — click Save &amp; Connect Bot below to update the bot immediately.
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
                     <button
                       type="submit"
                       disabled={tgBusy}
-                      className="px-4 py-2.5 bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-black font-black text-xs rounded-xl cursor-pointer flex items-center gap-1.5"
+                      className={`px-4 py-2.5 font-black text-xs rounded-xl cursor-pointer flex items-center gap-1.5 ${
+                        tgHasUnsavedChanges
+                          ? 'bg-[#ffce00] hover:bg-amber-300 text-black shadow-lg shadow-amber-500/20'
+                          : 'bg-sky-500 hover:bg-sky-400 text-black'
+                      } disabled:opacity-50`}
                     >
                       <Send className="w-3.5 h-3.5" />
-                      <span>{tgBusy ? 'Saving...' : 'Save & Connect Bot'}</span>
+                      <span>{tgBusy ? 'Saving...' : tgHasUnsavedChanges ? 'Save & Update Bot' : 'Save & Connect Bot'}</span>
                     </button>
 
                     {tgStatus?.hasBotToken && tgChatIdInput.trim() && (

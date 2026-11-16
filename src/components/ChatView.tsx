@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { Profile, ChatMessage, TapType } from '../types';
 import { MediaViewerModal } from './MediaViewerModal';
+import { FormattedMessageText } from './FormattedMessageText';
 import { broadcastChatEvent } from '../utils/chatSync';
 import { sortMessagesByTime } from '../utils/timeUtils';
 
@@ -534,7 +535,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </span>
                     )}
                   </div>
-                  {msg.text && <div className="p-3 text-xs text-white whitespace-pre-line">{msg.text}</div>}
+                  {msg.text && (
+                    <div className="p-3 text-xs text-white">
+                      <FormattedMessageText text={msg.text} />
+                    </div>
+                  )}
                 </div>
               ) : msg.mediaType === 'image' || msg.imageUrl ? (
                 /* IMAGE */
@@ -552,7 +557,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     referrerPolicy="no-referrer"
                     className="w-full max-h-60 object-cover hover:opacity-95 transition-opacity"
                   />
-                  {msg.text && <div className="p-3 text-xs text-white whitespace-pre-line">{msg.text}</div>}
+                  {msg.text && (
+                    <div className="p-3 text-xs text-white">
+                      <FormattedMessageText text={msg.text} />
+                    </div>
+                  )}
                 </div>
               ) : msg.isAudio ? (
                 /* VOICE NOTE */
@@ -621,13 +630,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
               ) : (
                 /* STANDARD TEXT */
                 <div
-                  className={`px-4 py-2.5 rounded-2xl text-[14px] leading-relaxed max-w-[82%] break-words whitespace-pre-line ${
+                  className={`px-4 py-2.5 rounded-2xl text-[14px] leading-relaxed max-w-[82%] ${
                     isMe
                       ? 'bg-[#ffce00] text-black font-medium rounded-br-sm'
                       : 'bg-[#1e1e21] text-white rounded-bl-sm'
                   }`}
                 >
-                  {msg.text}
+                  <FormattedMessageText text={msg.text} />
                 </div>
               )}
 

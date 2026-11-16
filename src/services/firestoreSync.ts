@@ -271,6 +271,76 @@ export async function saveProviderStatusesToFirestore(
   }
 }
 
+export interface FirestoreTelegramPreset {
+  id: string;
+  label: string;
+  message: string;
+  includePhoto?: boolean;
+  isExpiring?: boolean;
+}
+
+export interface FirestoreTelegramPresetsPayload {
+  id: 'telegramPresets';
+  quickPresets: FirestoreTelegramPreset[];
+  autoWelcomeEnabled: boolean;
+  autoWelcomeMessage: string;
+  updatedAt: number;
+}
+
+export async function saveTelegramPresetsToFirestore(input: {
+  quickPresets: FirestoreTelegramPreset[];
+  autoWelcomeEnabled: boolean;
+  autoWelcomeMessage: string;
+}): Promise<void> {
+  if (!isVerifiedAdminUser(auth.currentUser)) return;
+  const path = 'settings/telegramPresets';
+  try {
+    const cleanPresets = (Array.isArray(input.quickPresets) ? input.quickPresets : [])
+      .slice(0, 12)
+      .map((p, idx) => ({
+        id: sanitizeDocId(p.id || `p_${idx + 1}`, `p_${idx + 1}`),
+        label: String(p.label || '').trim().slice(0, 32),
+        message: String(p.message || '').trim().slice(0, 3800),
+        includePhoto: Boolean(p.includePhoto),
+        isExpiring: Boolean(p.isExpiring),
+      }))
+      .filter((p) => p.label && (p.message || p.includePhoto));
+
+    const payload: FirestoreTelegramPresetsPayload = stripUndefined({
+      id: 'telegramPresets',
+      quickPresets: cleanPresets,
+      autoWelcomeEnabled: Boolean(input.autoWelcomeEnabled),
+      autoWelcomeMessage: String(input.autoWelcomeMessage || '').trim().slice(0, 3800),
+      updatedAt: Date.now(),
+    });
+    await setDoc(doc(db, 'settings', 'telegramPresets'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchTelegramPresetsFromFirestore(): Promise<FirestoreTelegramPresetsPayload | null> {
+  try {
+    const snap = await getDoc(doc(db, 'settings', 'telegramPresets'));
+    if (snap.exists()) {
+      const data = snap.data() as Partial<FirestoreTelegramPresetsPayload>;
+      if (Array.isArray(data?.quickPresets)) {
+        return {
+          id: 'telegramPresets',
+          quickPresets: data.quickPresets,
+          autoWelcomeEnabled: Boolean(data.autoWelcomeEnabled),
+          autoWelcomeMessage: String(data.autoWelcomeMessage || ''),
+          updatedAt: Number(data.updatedAt || 0),
+        };
+      }
+    }
+    return null;
+  } catch (error) {
+    console.warn('Firestore telegramPresets fetch skipped:', error);
+    return null;
+  }
+}
+
 export async function saveConversationToFirestore(conv: Conversation): Promise<void> {
   if (!isVerifiedAdminUser(auth.currentUser)) return;
   const visitorId = sanitizeDocId(conv.visitorId || 'visitor_default', 'vis');
