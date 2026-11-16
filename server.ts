@@ -1026,18 +1026,9 @@ async function forwardVisitorMessageToTelegram(
         sentMessageIds = [visitorPhotoRes.message_id];
       }
     }
-  } else if (providerCandidates.length > 0) {
-    const providerPhotoRes = await sendTelegramPhotoFromCandidates(
-      telegramConfig.adminChatId,
-      providerCandidates,
-      captionText
-    );
-    if (providerPhotoRes?.message_id) {
-      sentMessageIds = [providerPhotoRes.message_id];
-    }
   }
 
-  // Fallback to text message if no photo could be delivered
+  // Send text-only / tap / audio / location alerts immediately without photo upload latency
   if (sentMessageIds.length === 0) {
     const fullText = formatEnvelope(buildBodyLine(3500).bodyLine);
     const textRes = await sendTelegramText(telegramConfig.adminChatId, fullText);
@@ -1073,7 +1064,7 @@ async function reverseGeocodeCoords(
         'User-Agent': 'GrindrWebServer/1.0',
         'Accept-Language': 'en',
       },
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(1500),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {

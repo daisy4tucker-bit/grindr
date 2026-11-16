@@ -140,6 +140,9 @@ export interface TelegramBridgeStatus {
   lastPollAt: number | null;
   envConfigured: boolean;
   detectedChats: DetectedTelegramChat[];
+  storageBackend?: string;
+  sharedStorageConfigured?: boolean;
+  webhookUrl?: string;
 }
 
 export interface ServerChatState {
@@ -179,10 +182,12 @@ async function safeParseJson<T = Record<string, unknown>>(
 
 async function postJSON(url: string, body: unknown, method: 'POST' | 'PUT' | 'DELETE' = 'POST') {
   try {
+    const serialized = method === 'DELETE' ? undefined : JSON.stringify(body);
     await fetch(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
-      body: method === 'DELETE' ? undefined : JSON.stringify(body),
+      body: serialized,
+      keepalive: Boolean(serialized && serialized.length < 60_000),
     });
   } catch {
     // Fallback to local sync if network temporarily unavailable
@@ -200,8 +205,11 @@ export async function fetchServerChatState(options?: {
     } else if (options?.visitorId) {
       params.set('visitorId', options.visitorId);
     }
+    params.set('_t', String(Date.now()));
     const qs = params.toString();
-    const res = await fetch(`/api/chat/state${qs ? `?${qs}` : ''}`);
+    const res = await fetch(`/api/chat/state?${qs}`, {
+      cache: 'no-store',
+    });
     if (!res.ok) return null;
     const { data } = await safeParseJson<ServerChatState>(res);
     return data;

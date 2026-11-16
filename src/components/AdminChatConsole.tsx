@@ -2952,6 +2952,22 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                   <p>3. Whenever a visitor chats with a provider, swipe/reply to that alert in Telegram (text, photo, or voice note) — or use <span className="text-sky-300 font-mono">/threads</span> &amp; <span className="text-sky-300 font-mono">/r 1 message</span> — and it delivers straight to that visitor as the provider.</p>
                 </div>
 
+                {tgStatus && tgStatus.sharedStorageConfigured === false && typeof window !== 'undefined' && !/localhost|127\.0\.0\.1|\.run\.app$/i.test(window.location.hostname) && (
+                  <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-200 leading-relaxed space-y-1">
+                    <p className="font-bold text-amber-300">
+                      ⚠️ Vercel Shared Storage Needed (Currently Ephemeral /tmp)
+                    </p>
+                    <p>
+                      Exit <strong>Settings</strong> and click the top <strong>Storage</strong> tab (or{' '}
+                      <strong>Integrations → Browse Marketplace → Upstash</strong>) to connect Redis, OR add{' '}
+                      <span className="font-mono">UPSTASH_REDIS_REST_URL</span> +{' '}
+                      <span className="font-mono">UPSTASH_REDIS_REST_TOKEN</span> (or{' '}
+                      <span className="font-mono">FIREBASE_SERVICE_ACCOUNT_JSON</span>) in{' '}
+                      <strong>Settings → Environment Variables</strong>, then redeploy.
+                    </p>
+                  </div>
+                )}
+
                 {tgError && (
                   <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-xs text-red-300 font-semibold">
                     {tgError}

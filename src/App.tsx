@@ -502,31 +502,42 @@ export default function App() {
     };
   }, [visitorSession.visitorId]);
 
-  // Periodic background sync so Telegram & cross-device replies arrive even on serverless deployments (where long-lived SSE sockets close)
+  // Fast adaptive sync so Telegram & Web replies arrive near-instantly (even on serverless where SSE sockets close)
   useEffect(() => {
     if (viewMode !== 'web') return;
     let cancelled = false;
+    let inFlight = false;
+    const pollMs = activeChatProfile ? 850 : 2200;
 
     const pullVisitorSync = async () => {
-      if (cancelled || (typeof document !== 'undefined' && document.hidden)) return;
-      const serverState = await fetchServerChatState({ visitorId: visitorSession.visitorId });
-      if (cancelled || !serverState) return;
+      if (cancelled || inFlight || (typeof document !== 'undefined' && document.hidden)) return;
+      inFlight = true;
+      try {
+        const serverState = await fetchServerChatState({ visitorId: visitorSession.visitorId });
+        if (cancelled || !serverState) return;
 
-      if (serverState.conversations && Object.keys(serverState.conversations).length > 0) {
-        setVisitorConversations((prev) =>
-          mergeConversationRecords(
-            prev,
-            serverState.conversations,
-            activeChatProfileRef.current?.id
-          )
-        );
-      }
-      if (serverState.providerStatuses && Object.keys(serverState.providerStatuses).length > 0) {
-        setProfiles((prev) => applyProviderStatuses(prev, serverState.providerStatuses));
+        if (serverState.conversations && Object.keys(serverState.conversations).length > 0) {
+          setVisitorConversations((prev) =>
+            mergeConversationRecords(
+              prev,
+              serverState.conversations,
+              activeChatProfileRef.current?.id
+            )
+          );
+        }
+        if (serverState.providerStatuses && Object.keys(serverState.providerStatuses).length > 0) {
+          setProfiles((prev) => applyProviderStatuses(prev, serverState.providerStatuses));
+        }
+      } finally {
+        inFlight = false;
       }
     };
 
-    const intervalId = window.setInterval(pullVisitorSync, 3500);
+    if (activeChatProfile) {
+      void pullVisitorSync();
+    }
+
+    const intervalId = window.setInterval(pullVisitorSync, pollMs);
     const onVisibility = () => {
       if (!document.hidden) void pullVisitorSync();
     };
@@ -539,40 +550,46 @@ export default function App() {
       window.removeEventListener('focus', onVisibility);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [viewMode, visitorSession.visitorId]);
+  }, [viewMode, visitorSession.visitorId, activeChatProfile?.id]);
 
   // When Admin Console opens, hydrate ALL visitor threads, sign-in records & reports from server (and keep fresh)
   useEffect(() => {
     if (!isAdminConsoleOpen) return;
     let cancelled = false;
+    let inFlight = false;
 
     const pullAdminState = async () => {
-      if (cancelled || (typeof document !== 'undefined' && document.hidden)) return;
-      const adminState = await fetchServerChatState({ admin: true });
-      if (cancelled || !adminState) return;
-      if (adminState.conversations && Object.keys(adminState.conversations).length > 0) {
-        setAdminConversations((prev) => mergeConversationRecords(prev, adminState.conversations));
-      }
-      if (Array.isArray(adminState.signInRecords) && adminState.signInRecords.length > 0) {
-        setSignInRecords((prev) => {
-          const byId = new Map<string, SignInRecord>();
-          for (const r of adminState.signInRecords) byId.set(r.id, r);
-          for (const r of prev) if (!byId.has(r.id)) byId.set(r.id, r);
-          return Array.from(byId.values());
-        });
-      }
-      if (Array.isArray(adminState.reports) && adminState.reports.length > 0) {
-        setReports((prev) => {
-          const byId = new Map<string, ProfileReport>();
-          for (const r of adminState.reports) byId.set(r.id, r);
-          for (const r of prev) if (!byId.has(r.id)) byId.set(r.id, r);
-          return Array.from(byId.values());
-        });
+      if (cancelled || inFlight || (typeof document !== 'undefined' && document.hidden)) return;
+      inFlight = true;
+      try {
+        const adminState = await fetchServerChatState({ admin: true });
+        if (cancelled || !adminState) return;
+        if (adminState.conversations && Object.keys(adminState.conversations).length > 0) {
+          setAdminConversations((prev) => mergeConversationRecords(prev, adminState.conversations));
+        }
+        if (Array.isArray(adminState.signInRecords) && adminState.signInRecords.length > 0) {
+          setSignInRecords((prev) => {
+            const byId = new Map<string, SignInRecord>();
+            for (const r of adminState.signInRecords) byId.set(r.id, r);
+            for (const r of prev) if (!byId.has(r.id)) byId.set(r.id, r);
+            return Array.from(byId.values());
+          });
+        }
+        if (Array.isArray(adminState.reports) && adminState.reports.length > 0) {
+          setReports((prev) => {
+            const byId = new Map<string, ProfileReport>();
+            for (const r of adminState.reports) byId.set(r.id, r);
+            for (const r of prev) if (!byId.has(r.id)) byId.set(r.id, r);
+            return Array.from(byId.values());
+          });
+        }
+      } finally {
+        inFlight = false;
       }
     };
 
     void pullAdminState();
-    const intervalId = window.setInterval(pullAdminState, 5000);
+    const intervalId = window.setInterval(pullAdminState, 1200);
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
