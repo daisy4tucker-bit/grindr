@@ -27,7 +27,7 @@ import {
   AvailabilityStatus,
   LeadBookingStage,
 } from './types';
-import { INITIAL_PROFILES } from './data/mockProfiles';
+import { INITIAL_PROFILES, CATALOG_UPDATED_AT } from './data/mockProfiles';
 import {
   enrichProfileWithReviews,
   mergeProfileReviews,
@@ -58,6 +58,8 @@ import {
   fetchPublicProfilesFromFirestore,
   fetchProviderStatusesFromFirestore,
   fetchPublicReviewsFromFirestore,
+  subscribePublicProfilesFromFirestore,
+  subscribeProviderStatusesFromFirestore,
   saveProfileToFirestore,
   deleteProfileFromFirestore,
   saveProviderStatusesToFirestore,
@@ -141,6 +143,9 @@ const applyProviderStatuses = (
         : raw === 'offline' || raw === 'away'
         ? 'offline'
         : 'available';
+    if (p.availabilityStatus === status && p.isOnline === (status !== 'offline')) {
+      return p;
+    }
     return {
       ...p,
       availabilityStatus: status,
@@ -153,6 +158,134 @@ const applyProviderStatuses = (
           : 'Offline',
     };
   });
+};
+
+const mergeCatalogProfiles = ({
+  currentProfiles = [],
+  serverProfiles = [],
+  firestoreProfiles = [],
+  deletedIds = [],
+  statuses = {},
+  reviewsMap = {},
+}: {
+  currentProfiles?: Profile[];
+  serverProfiles?: Profile[];
+  firestoreProfiles?: Profile[];
+  deletedIds?: Iterable<string>;
+  statuses?: Record<string, string>;
+  reviewsMap?: Record<string, ProfileReview[]>;
+}): { list: Profile[]; upgraded: boolean } => {
+  const deletedSet = new Set(deletedIds);
+  const builtinById = new Map(INITIAL_PROFILES.map((p) => [p.id, p]));
+  const byId = new Map<string, Profile>();
+  const customOrder: string[] = [];
+  let upgraded = false;
+
+  for (const builtin of INITIAL_PROFILES) {
+    if (deletedSet.has(builtin.id)) continue;
+    byId.set(
+      builtin.id,
+      normalizeProfile({
+        ...builtin,
+        updatedAt: CATALOG_UPDATED_AT,
+      })
+    );
+  }
+
+  const applySource = (source: Profile[]) => {
+    for (const item of source) {
+      if (!item || !item.id || deletedSet.has(item.id)) continue;
+      const builtin = builtinById.get(item.id);
+      const itemUpdated = typeof item.updatedAt === 'number' ? item.updatedAt : 0;
+
+      if (builtin && itemUpdated < CATALOG_UPDATED_AT) {
+        upgraded = true;
+        const cur = byId.get(item.id);
+        if (cur && (cur.updatedAt || 0) <= CATALOG_UPDATED_AT) {
+          byId.set(
+            item.id,
+            normalizeProfile({
+              ...item,
+              ...builtin,
+              isFavorite: item.isFavorite ?? builtin.isFavorite,
+              availabilityStatus: item.availabilityStatus ?? builtin.availabilityStatus,
+              updatedAt: CATALOG_UPDATED_AT,
+            })
+          );
+        }
+        continue;
+      }
+
+      const existing = byId.get(item.id);
+      const existingUpdated = existing?.updatedAt || 0;
+      if (!existing || itemUpdated >= existingUpdated) {
+        const mergedItem = existing
+          ? {
+              ...item,
+              isFavorite: item.isFavorite ?? existing.isFavorite,
+            }
+          : item;
+        byId.set(item.id, normalizeProfile(mergedItem));
+        if (!builtin && !customOrder.includes(item.id)) {
+          customOrder.push(item.id);
+        }
+      }
+    }
+  };
+
+  applySource(currentProfiles);
+  applySource(firestoreProfiles);
+  applySource(serverProfiles);
+
+  const ordered: Profile[] = [];
+  for (const cid of customOrder) {
+    const p = byId.get(cid);
+    if (p) ordered.push(p);
+  }
+  for (const builtin of INITIAL_PROFILES) {
+    const p = byId.get(builtin.id);
+    if (p) ordered.push(p);
+  }
+
+  const withStatuses = applyProviderStatuses(ordered, statuses);
+  const enriched = withStatuses.map((p) => enrichProfileWithReviews(p, reviewsMap[p.id]));
+  return { list: enriched, upgraded };
+};
+
+const areProfileListsEqual = (a: Profile[], b: Profile[]): boolean => {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const pa = a[i];
+    const pb = b[i];
+    if (pa === pb) continue;
+    if (
+      pa.id !== pb.id ||
+      pa.updatedAt !== pb.updatedAt ||
+      pa.name !== pb.name ||
+      pa.age !== pb.age ||
+      pa.isHidden !== pb.isHidden ||
+      pa.availabilityStatus !== pb.availabilityStatus ||
+      pa.isOnline !== pb.isOnline ||
+      pa.isIdVerified !== pb.isIdVerified ||
+      pa.image !== pb.image ||
+      pa.headline !== pb.headline ||
+      pa.bio !== pb.bio ||
+      pa.rates !== pb.rates ||
+      pa.distance !== pb.distance ||
+      pa.videoUrl !== pb.videoUrl ||
+      pa.reviewCount !== pb.reviewCount ||
+      pa.rating !== pb.rating ||
+      pa.isFavorite !== pb.isFavorite ||
+      (pa.album?.length || 0) !== (pb.album?.length || 0)
+    ) {
+      return false;
+    }
+    if (JSON.stringify(pa) !== JSON.stringify(pb)) {
+      return false;
+    }
+  }
+  return true;
 };
 
 const getSafeConversation = (
@@ -287,11 +420,50 @@ export default function App() {
     }
   );
 
-  const [profiles, setProfiles] = useState<Profile[]>(() =>
-    deduplicateProfiles(INITIAL_PROFILES).map((p) =>
-      enrichProfileWithReviews(p, submittedReviewsMap[p.id])
-    )
+  const [profiles, setProfiles] = useState<Profile[]>(() => {
+    let savedDeleted: string[] = [];
+    try {
+      const rawDel = localStorage.getItem('grindr_deleted_profiles_v1');
+      if (rawDel) {
+        const parsed = JSON.parse(rawDel);
+        if (Array.isArray(parsed)) savedDeleted = parsed;
+      }
+    } catch {
+      /* ignore */
+    }
+    const deletedSet = new Set(savedDeleted);
+    return deduplicateProfiles(INITIAL_PROFILES)
+      .filter((p) => !deletedSet.has(p.id))
+      .map((p) =>
+        enrichProfileWithReviews({ ...p, updatedAt: CATALOG_UPDATED_AT }, submittedReviewsMap[p.id])
+      );
+  });
+
+  const profilesRef = useRef(profiles);
+  profilesRef.current = profiles;
+  const submittedReviewsMapRef = useRef(submittedReviewsMap);
+  submittedReviewsMapRef.current = submittedReviewsMap;
+  const deletedProfileIdsRef = useRef<Set<string>>(
+    (() => {
+      try {
+        const rawDel = localStorage.getItem('grindr_deleted_profiles_v1');
+        if (rawDel) {
+          const parsed = JSON.parse(rawDel);
+          if (Array.isArray(parsed)) return new Set<string>(parsed);
+        }
+      } catch {
+        /* ignore */
+      }
+      return new Set<string>();
+    })()
   );
+  const persistDeletedIds = (ids: Set<string>) => {
+    try {
+      localStorage.setItem('grindr_deleted_profiles_v1', JSON.stringify(Array.from(ids)));
+    } catch {
+      /* ignore */
+    }
+  };
 
   // Strictly isolated conversations belonging ONLY to this visitor browser (keyed by profileId)
   const visitorStorageKey = `grindr_conversations_${visitorSession.visitorId}`;
@@ -453,12 +625,21 @@ export default function App() {
       if (cancelled) return;
 
       const serverProfiles = Array.isArray(serverState?.profiles) ? serverState.profiles : [];
+      if (Array.isArray(serverState?.deletedProfileIds)) {
+        for (const id of serverState.deletedProfileIds) {
+          deletedProfileIdsRef.current.add(id);
+        }
+        persistDeletedIds(deletedProfileIdsRef.current);
+      }
+
       const mergedStatuses = {
         ...(firestoreStatuses || {}),
         ...(serverState?.providerStatuses || {}),
       };
 
-      const combinedReviewMap: Record<string, ProfileReview[]> = { ...submittedReviewsMap };
+      const combinedReviewMap: Record<string, ProfileReview[]> = {
+        ...submittedReviewsMapRef.current,
+      };
       for (const source of [firestoreReviews, serverState?.profileReviews]) {
         if (!source) continue;
         for (const [pid, list] of Object.entries(source)) {
@@ -469,25 +650,18 @@ export default function App() {
       }
       setSubmittedReviewsMap(combinedReviewMap);
 
-      const attachStoredReviews = (list: Profile[]) =>
-        list.map((p) => enrichProfileWithReviews(p, combinedReviewMap[p.id]));
+      const { list: hydrated, upgraded } = mergeCatalogProfiles({
+        currentProfiles: profilesRef.current,
+        serverProfiles: deduplicateProfiles(serverProfiles),
+        firestoreProfiles: deduplicateProfiles(firestoreProfiles),
+        deletedIds: deletedProfileIdsRef.current,
+        statuses: mergedStatuses,
+        reviewsMap: combinedReviewMap,
+      });
 
-      if (serverProfiles.length > 0) {
-        setProfiles(
-          attachStoredReviews(applyProviderStatuses(deduplicateProfiles(serverProfiles), mergedStatuses))
-        );
-      } else if (firestoreProfiles.length > 0) {
-        const hydrated = attachStoredReviews(
-          applyProviderStatuses(deduplicateProfiles(firestoreProfiles), mergedStatuses)
-        );
-        setProfiles(hydrated);
+      setProfiles((prev) => (areProfileListsEqual(prev, hydrated) ? prev : hydrated));
+      if (upgraded || serverProfiles.length === 0) {
         void seedServerProfilesIfEmpty(hydrated);
-      } else {
-        const defaults = attachStoredReviews(
-          applyProviderStatuses(deduplicateProfiles(INITIAL_PROFILES), mergedStatuses)
-        );
-        setProfiles(defaults);
-        void seedServerProfilesIfEmpty(defaults);
       }
 
       if (serverState?.conversations && Object.keys(serverState.conversations).length > 0) {
@@ -502,12 +676,36 @@ export default function App() {
     };
   }, [visitorSession.visitorId]);
 
-  // Fast adaptive sync so Telegram & Web replies arrive near-instantly (even on serverless where SSE sockets close)
+  // Real-time Firestore public catalog & availability listeners (pushes admin desk edits across devices)
   useEffect(() => {
-    if (viewMode !== 'web') return;
+    const unsubProfiles = subscribePublicProfilesFromFirestore((fsProfiles) => {
+      if (!Array.isArray(fsProfiles) || fsProfiles.length === 0) return;
+      const { list: merged } = mergeCatalogProfiles({
+        currentProfiles: profilesRef.current,
+        firestoreProfiles: deduplicateProfiles(fsProfiles),
+        deletedIds: deletedProfileIdsRef.current,
+        reviewsMap: submittedReviewsMapRef.current,
+      });
+      setProfiles((prev) => (areProfileListsEqual(prev, merged) ? prev : merged));
+    });
+
+    const unsubStatuses = subscribeProviderStatusesFromFirestore((fsStatuses) => {
+      if (!fsStatuses || Object.keys(fsStatuses).length === 0) return;
+      setProfiles((prev) => applyProviderStatuses(prev, fsStatuses));
+    });
+
+    return () => {
+      unsubProfiles();
+      unsubStatuses();
+    };
+  }, []);
+
+  // Fast adaptive sync so Admin Desk profile edits & Telegram/Web replies arrive near-instantly on landing & web
+  useEffect(() => {
+    if (viewMode === 'login') return;
     let cancelled = false;
     let inFlight = false;
-    const pollMs = activeChatProfile ? 850 : 2200;
+    const pollMs = activeChatProfile ? 850 : viewMode === 'web' ? 1800 : 2500;
 
     const pullVisitorSync = async () => {
       if (cancelled || inFlight || (typeof document !== 'undefined' && document.hidden)) return;
@@ -516,7 +714,7 @@ export default function App() {
         const serverState = await fetchServerChatState({ visitorId: visitorSession.visitorId });
         if (cancelled || !serverState) return;
 
-        if (serverState.conversations && Object.keys(serverState.conversations).length > 0) {
+        if (viewMode === 'web' && serverState.conversations && Object.keys(serverState.conversations).length > 0) {
           setVisitorConversations((prev) =>
             mergeConversationRecords(
               prev,
@@ -525,8 +723,65 @@ export default function App() {
             )
           );
         }
-        if (serverState.providerStatuses && Object.keys(serverState.providerStatuses).length > 0) {
-          setProfiles((prev) => applyProviderStatuses(prev, serverState.providerStatuses));
+
+        if (Array.isArray(serverState.deletedProfileIds)) {
+          let deletedChanged = false;
+          for (const id of serverState.deletedProfileIds) {
+            if (!deletedProfileIdsRef.current.has(id)) {
+              deletedProfileIdsRef.current.add(id);
+              deletedChanged = true;
+            }
+          }
+          if (deletedChanged) {
+            persistDeletedIds(deletedProfileIdsRef.current);
+          }
+        }
+
+        let reviewMap = submittedReviewsMapRef.current;
+        if (serverState.profileReviews && Object.keys(serverState.profileReviews).length > 0) {
+          const nextReviewMap: Record<string, ProfileReview[]> = { ...reviewMap };
+          let reviewsChanged = false;
+          for (const [pid, list] of Object.entries(serverState.profileReviews)) {
+            if (Array.isArray(list) && list.length > 0) {
+              const mergedRevs = mergeProfileReviews(nextReviewMap[pid], list);
+              if ((nextReviewMap[pid]?.length || 0) !== mergedRevs.length) {
+                nextReviewMap[pid] = mergedRevs;
+                reviewsChanged = true;
+              }
+            }
+          }
+          if (reviewsChanged) {
+            reviewMap = nextReviewMap;
+            setSubmittedReviewsMap(nextReviewMap);
+          }
+        }
+
+        const serverProfiles = Array.isArray(serverState.profiles) ? serverState.profiles : [];
+        const serverById = new Map(serverProfiles.map((p) => [p.id, p]));
+        const currentById = new Map(profilesRef.current.map((p) => [p.id, p]));
+
+        // Avoid letting older cached providerStatuses override a newer local/optimistic profile edit
+        const safeStatuses: Record<string, string> = {};
+        if (serverState.providerStatuses) {
+          for (const [pid, st] of Object.entries(serverState.providerStatuses)) {
+            const cur = currentById.get(pid);
+            const srv = serverById.get(pid);
+            if (cur && srv && (cur.updatedAt || 0) > (srv.updatedAt || 0)) {
+              continue;
+            }
+            safeStatuses[pid] = st;
+          }
+        }
+
+        if (serverProfiles.length > 0 || Object.keys(safeStatuses).length > 0) {
+          const { list: merged } = mergeCatalogProfiles({
+            currentProfiles: profilesRef.current,
+            serverProfiles: deduplicateProfiles(serverProfiles),
+            deletedIds: deletedProfileIdsRef.current,
+            statuses: safeStatuses,
+            reviewsMap: reviewMap,
+          });
+          setProfiles((prev) => (areProfileListsEqual(prev, merged) ? prev : merged));
         }
       } finally {
         inFlight = false;
@@ -637,15 +892,25 @@ export default function App() {
     }
   }, [submittedReviewsMap]);
 
-  // Keep active profile modal updated if profile edits happen live
+  // Keep open profile modal & chat header synchronized with live Admin Desk edits
   useEffect(() => {
     if (activeProfileModal) {
-      const match = profiles.find((p) => p.id === activeProfileModal.id);
-      if (match && match !== activeProfileModal) {
+      const match = profiles.find((p) => p.id === activeProfileModal.id && !p.isHidden);
+      if (!match) {
+        setActiveProfileModal(null);
+      } else if (match !== activeProfileModal) {
         setActiveProfileModal(match);
       }
     }
-  }, [profiles, activeProfileModal]);
+    if (activeChatProfile) {
+      const match = profiles.find((p) => p.id === activeChatProfile.id && !p.isHidden);
+      if (!match) {
+        setActiveChatProfile(null);
+      } else if (match !== activeChatProfile) {
+        setActiveChatProfile(match);
+      }
+    }
+  }, [profiles, activeProfileModal, activeChatProfile]);
 
   const handleBlockProfile = (profileId: string) => {
     setBlockedProfileIds((prev) => [...prev, profileId]);
@@ -700,7 +965,17 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = subscribeToChatEvents((event) => {
       if (event.type === 'PROFILES_UPDATED' && Array.isArray(event.profiles)) {
-        setProfiles(deduplicateProfiles(event.profiles));
+        if (Array.isArray(event.deletedProfileIds)) {
+          deletedProfileIdsRef.current = new Set(event.deletedProfileIds);
+          persistDeletedIds(deletedProfileIdsRef.current);
+        }
+        const { list: merged } = mergeCatalogProfiles({
+          currentProfiles: profilesRef.current,
+          serverProfiles: deduplicateProfiles(event.profiles),
+          deletedIds: deletedProfileIdsRef.current,
+          reviewsMap: submittedReviewsMapRef.current,
+        });
+        setProfiles((prev) => (areProfileListsEqual(prev, merged) ? prev : merged));
         return;
       }
 
@@ -1404,79 +1679,134 @@ export default function App() {
     });
   };
 
-  // Live Profile & Availability Managers (Feature 3)
+  // Live Profile & Availability Managers (Push immediately to display, tabs, server, and Firestore)
   const handleSaveProfile = (profile: Profile) => {
-    const normalized = normalizeProfile(profile);
-    setProfiles((prev) => {
-      const exists = prev.some((p) => p.id === normalized.id);
-      if (exists) {
-        return prev.map((p) => (p.id === normalized.id ? normalized : p));
-      }
-      return [normalized, ...prev];
+    const existing = profilesRef.current.find((p) => p.id === profile.id);
+    const nextUpdatedAt = Math.max(
+      Date.now(),
+      (existing?.updatedAt || 0) + 1,
+      (profile.updatedAt || 0) + 1,
+      CATALOG_UPDATED_AT + 1
+    );
+    const normalized: Profile = {
+      ...normalizeProfile(profile, submittedReviewsMapRef.current[profile.id]),
+      updatedAt: nextUpdatedAt,
+    };
+
+    if (deletedProfileIdsRef.current.has(normalized.id)) {
+      deletedProfileIdsRef.current.delete(normalized.id);
+      persistDeletedIds(deletedProfileIdsRef.current);
+    }
+
+    const exists = profilesRef.current.some((p) => p.id === normalized.id);
+    const nextList = exists
+      ? profilesRef.current.map((p) => (p.id === normalized.id ? normalized : p))
+      : [normalized, ...profilesRef.current];
+
+    setProfiles(nextList);
+
+    const statusMap: Record<string, string> = {};
+    nextList.forEach((p) => {
+      statusMap[p.id] = p.availabilityStatus || 'available';
     });
+
+    broadcastChatEvent({
+      type: 'PROFILES_UPDATED',
+      profiles: nextList,
+      deletedProfileIds: Array.from(deletedProfileIdsRef.current),
+    });
+
     void saveProfileToServer(normalized);
+    void syncProviderStatusesToServer(statusMap);
     void saveProfileToFirestore(normalized);
+    void saveProviderStatusesToFirestore(statusMap);
   };
 
   const handleDeleteProfile = (profileId: string) => {
-    setProfiles((prev) => prev.filter((p) => p.id !== profileId));
+    deletedProfileIdsRef.current.add(profileId);
+    persistDeletedIds(deletedProfileIdsRef.current);
+
+    const nextList = profilesRef.current.filter((p) => p.id !== profileId);
+    setProfiles(nextList);
+
+    broadcastChatEvent({
+      type: 'PROFILES_UPDATED',
+      profiles: nextList,
+      deletedProfileIds: Array.from(deletedProfileIdsRef.current),
+    });
+
     void deleteProfileFromServer(profileId);
     void deleteProfileFromFirestore(profileId);
   };
 
   const handleUpdateAvailability = (profileId: string, status: AvailabilityStatus) => {
-    setProfiles((prev) => {
-      const updatedList = prev.map((p) => {
-        if (p.id !== profileId) return p;
-        const next: Profile = {
-          ...p,
-          availabilityStatus: status,
-          isOnline: status !== 'offline',
-          lastActive:
-            status === 'available'
-              ? 'Active now'
-              : status === 'in_session'
-              ? 'In Session'
-              : 'Offline',
-          updatedAt: Date.now(),
-        };
-        void saveProfileToFirestore(next);
-        return next;
-      });
-      const statusMap: Record<string, string> = {};
-      updatedList.forEach((p) => {
+    let updatedTarget: Profile | null = null;
+    const statusMap: Record<string, string> = {};
+    const updatedList = profilesRef.current.map((p) => {
+      if (p.id !== profileId) {
         statusMap[p.id] = p.availabilityStatus || 'available';
-      });
-      void syncProviderStatusesToServer(statusMap);
-      void saveProviderStatusesToFirestore(statusMap);
-      return updatedList;
+        return p;
+      }
+      const next: Profile = {
+        ...p,
+        availabilityStatus: status,
+        isOnline: status !== 'offline',
+        lastActive:
+          status === 'available'
+            ? 'Active now'
+            : status === 'in_session'
+            ? 'In Session'
+            : 'Offline',
+        updatedAt: Math.max(Date.now(), (p.updatedAt || 0) + 1, CATALOG_UPDATED_AT + 1),
+      };
+      statusMap[p.id] = status;
+      updatedTarget = next;
+      return next;
     });
+
+    setProfiles(updatedList);
+    broadcastChatEvent({
+      type: 'PROVIDER_STATUSES_UPDATED',
+      providerStatuses: statusMap,
+    });
+    void syncProviderStatusesToServer(statusMap);
+    void saveProviderStatusesToFirestore(statusMap);
+    if (updatedTarget) {
+      void saveProfileToServer(updatedTarget);
+      void saveProfileToFirestore(updatedTarget);
+    }
   };
 
   const handleUpdateAllAvailability = (status: AvailabilityStatus) => {
-    setProfiles((prev) => {
-      const statusMap: Record<string, string> = {};
-      const updatedList = prev.map((p) => {
-        const next: Profile = {
-          ...p,
-          availabilityStatus: status,
-          isOnline: status !== 'offline',
-          lastActive:
-            status === 'available'
-              ? 'Active now'
-              : status === 'in_session'
-              ? 'In Session'
-              : 'Offline',
-          updatedAt: Date.now(),
-        };
-        statusMap[p.id] = status;
-        void saveProfileToFirestore(next);
-        return next;
-      });
-      void syncProviderStatusesToServer(statusMap);
-      void saveProviderStatusesToFirestore(statusMap);
-      return updatedList;
+    const statusMap: Record<string, string> = {};
+    const now = Date.now();
+    const updatedList = profilesRef.current.map((p) => {
+      const next: Profile = {
+        ...p,
+        availabilityStatus: status,
+        isOnline: status !== 'offline',
+        lastActive:
+          status === 'available'
+            ? 'Active now'
+            : status === 'in_session'
+            ? 'In Session'
+            : 'Offline',
+        updatedAt: Math.max(now, (p.updatedAt || 0) + 1, CATALOG_UPDATED_AT + 1),
+      };
+      statusMap[p.id] = status;
+      return next;
     });
+
+    setProfiles(updatedList);
+    broadcastChatEvent({
+      type: 'PROVIDER_STATUSES_UPDATED',
+      providerStatuses: statusMap,
+    });
+    void syncProviderStatusesToServer(statusMap);
+    void saveProviderStatusesToFirestore(statusMap);
+    for (const next of updatedList) {
+      void saveProfileToFirestore(next);
+    }
   };
 
   const handleHydrateCloudState = (data: {
@@ -1484,17 +1814,13 @@ export default function App() {
     profiles?: Profile[];
   }) => {
     if (data.profiles && data.profiles.length > 0) {
-      setProfiles((prev) => {
-        const byId = new Map<string, Profile>();
-        prev.forEach((p) => byId.set(p.id, p));
-        data.profiles?.forEach((p) => {
-          const existing = byId.get(p.id);
-          if (!existing || (p.updatedAt || 0) >= (existing.updatedAt || 0)) {
-            byId.set(p.id, normalizeProfile(p));
-          }
-        });
-        return Array.from(byId.values());
+      const { list: merged } = mergeCatalogProfiles({
+        currentProfiles: profilesRef.current,
+        firestoreProfiles: deduplicateProfiles(data.profiles),
+        deletedIds: deletedProfileIdsRef.current,
+        reviewsMap: submittedReviewsMapRef.current,
       });
+      setProfiles((prev) => (areProfileListsEqual(prev, merged) ? prev : merged));
     }
     if (data.conversations && Object.keys(data.conversations).length > 0) {
       setAdminConversations((prev) => mergeConversationRecords(prev, data.conversations!));

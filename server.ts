@@ -101,6 +101,8 @@ interface StoredState {
   reports: Array<Record<string, unknown>>;
   providerStatuses: Record<string, string>;
   profiles: Array<Record<string, unknown>>;
+  deletedProfileIds?: string[];
+  deletedProfileTimestamps?: Record<string, number>;
   profileReviews?: Record<string, StoredReview[]>;
   telegramMessageMap?: Record<string, TelegramThreadMapping>;
 }
@@ -111,6 +113,8 @@ const DEFAULT_STATE: StoredState = {
   reports: [],
   providerStatuses: {},
   profiles: [],
+  deletedProfileIds: [],
+  deletedProfileTimestamps: {},
   profileReviews: {},
   telegramMessageMap: {},
 };
@@ -183,6 +187,11 @@ function loadState(): StoredState {
         reports: Array.isArray(parsed.reports) ? parsed.reports : [],
         providerStatuses: parsed.providerStatuses || {},
         profiles: Array.isArray(parsed.profiles) ? parsed.profiles : [],
+        deletedProfileIds: Array.isArray(parsed.deletedProfileIds) ? parsed.deletedProfileIds : [],
+        deletedProfileTimestamps:
+          parsed.deletedProfileTimestamps && typeof parsed.deletedProfileTimestamps === 'object'
+            ? parsed.deletedProfileTimestamps
+            : {},
         profileReviews:
           parsed.profileReviews && typeof parsed.profileReviews === 'object'
             ? parsed.profileReviews
@@ -1340,10 +1349,13 @@ const KNOWN_PROFILE_NAME_TO_ID: Record<string, string> = {
   elena: 'elena-trans',
   'isabella-rose': 'massage-new-1',
   'sofia-magictouch': 'massage-new-2',
+  lily: 'massage-new-2',
   'camila-star': 'massage-new-3',
   'elena-star': 'massage-new-8',
   'luna-healing': 'massage-new-9',
   'sofia-zen': 'massage-new-10',
+  'lily-touch': 'massage-new-10',
+  'lily - touch': 'massage-new-10',
 };
 
 function resolveProfileIdByNameOrId(rawName: string): string {
@@ -2043,6 +2055,7 @@ async function startServer() {
       reports: [],
       providerStatuses: state.providerStatuses,
       profiles: state.profiles,
+      deletedProfileIds: state.deletedProfileIds || [],
       profileReviews: state.profileReviews || {},
     });
   });
@@ -2373,6 +2386,7 @@ async function startServer() {
     const { providerStatuses } = req.body || {};
     if (providerStatuses && typeof providerStatuses === 'object') {
       state.providerStatuses = providerStatuses;
+      const now = Date.now();
       // Keep stored profiles in sync with providerStatuses if profiles are saved on server
       if (state.profiles.length > 0) {
         state.profiles = state.profiles.map((p) => {
@@ -2389,6 +2403,7 @@ async function startServer() {
                 : st === 'in_session'
                 ? 'In Session'
                 : 'Offline',
+            updatedAt: Math.max(Number(p.updatedAt || 0), now),
           };
         });
       }
@@ -2400,7 +2415,10 @@ async function startServer() {
 
   // Live Profile CRUD endpoints
   app.get('/api/profiles', (_req, res) => {
-    res.json({ profiles: state.profiles });
+    res.json({
+      profiles: state.profiles,
+      deletedProfileIds: state.deletedProfileIds || [],
+    });
   });
 
   app.post('/api/profiles/bulk', (req, res) => {
@@ -2409,9 +2427,29 @@ async function startServer() {
       res.status(400).json({ error: 'profiles array is required' });
       return;
     }
-    state.profiles = profiles;
+    const deletedTs = state.deletedProfileTimestamps || {};
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const existing of state.profiles) {
+      const id = String(existing?.id || '');
+      if (id) byId.set(id, existing);
+    }
+    for (const incoming of profiles as Array<Record<string, unknown>>) {
+      const id = String(incoming?.id || '');
+      if (!id) continue;
+      const incUpdated = Number(incoming.updatedAt || 0);
+      if (deletedTs[id] && deletedTs[id] >= incUpdated) continue;
+      const prev = byId.get(id);
+      if (!prev || incUpdated > Number(prev.updatedAt || 0)) {
+        byId.set(id, incoming);
+      }
+    }
+    state.profiles = Array.from(byId.values());
     saveState();
-    broadcastSSE({ type: 'PROFILES_UPDATED', profiles: state.profiles });
+    broadcastSSE({
+      type: 'PROFILES_UPDATED',
+      profiles: state.profiles,
+      deletedProfileIds: state.deletedProfileIds || [],
+    });
     res.json({ ok: true, profiles: state.profiles });
   });
 
@@ -2421,18 +2459,31 @@ async function startServer() {
       res.status(400).json({ error: 'profile with id is required' });
       return;
     }
-    const idx = state.profiles.findIndex((p) => p.id === profile.id);
-    const updatedProfile = { ...profile, updatedAt: Date.now() };
-    if (idx >= 0) {
-      state.profiles[idx] = updatedProfile;
+    const pid = String(profile.id);
+    const prevIdx = state.profiles.findIndex((p) => p.id === pid);
+    const prevUpdated = prevIdx >= 0 ? Number(state.profiles[prevIdx].updatedAt || 0) : 0;
+    const updatedAt = Math.max(Date.now(), Number(profile.updatedAt || 0), prevUpdated + 1);
+    const updatedProfile = { ...profile, id: pid, updatedAt };
+    if (prevIdx >= 0) {
+      state.profiles[prevIdx] = updatedProfile;
     } else {
       state.profiles.unshift(updatedProfile);
     }
+    if (state.deletedProfileTimestamps?.[pid]) {
+      delete state.deletedProfileTimestamps[pid];
+    }
+    if (Array.isArray(state.deletedProfileIds)) {
+      state.deletedProfileIds = state.deletedProfileIds.filter((d) => d !== pid);
+    }
     if (profile.availabilityStatus) {
-      state.providerStatuses[String(profile.id)] = String(profile.availabilityStatus);
+      state.providerStatuses[pid] = String(profile.availabilityStatus);
     }
     saveState();
-    broadcastSSE({ type: 'PROFILES_UPDATED', profiles: state.profiles });
+    broadcastSSE({
+      type: 'PROFILES_UPDATED',
+      profiles: state.profiles,
+      deletedProfileIds: state.deletedProfileIds || [],
+    });
     res.json({ ok: true, profile: updatedProfile });
   });
 
@@ -2443,18 +2494,30 @@ async function startServer() {
       res.status(400).json({ error: 'profile is required' });
       return;
     }
-    const updatedProfile = { ...profile, id, updatedAt: Date.now() };
-    const idx = state.profiles.findIndex((p) => p.id === id);
-    if (idx >= 0) {
-      state.profiles[idx] = updatedProfile;
+    const prevIdx = state.profiles.findIndex((p) => p.id === id);
+    const prevUpdated = prevIdx >= 0 ? Number(state.profiles[prevIdx].updatedAt || 0) : 0;
+    const updatedAt = Math.max(Date.now(), Number(profile.updatedAt || 0), prevUpdated + 1);
+    const updatedProfile = { ...profile, id, updatedAt };
+    if (prevIdx >= 0) {
+      state.profiles[prevIdx] = updatedProfile;
     } else {
       state.profiles.unshift(updatedProfile);
+    }
+    if (state.deletedProfileTimestamps?.[id]) {
+      delete state.deletedProfileTimestamps[id];
+    }
+    if (Array.isArray(state.deletedProfileIds)) {
+      state.deletedProfileIds = state.deletedProfileIds.filter((d) => d !== id);
     }
     if (profile.availabilityStatus) {
       state.providerStatuses[id] = String(profile.availabilityStatus);
     }
     saveState();
-    broadcastSSE({ type: 'PROFILES_UPDATED', profiles: state.profiles });
+    broadcastSSE({
+      type: 'PROFILES_UPDATED',
+      profiles: state.profiles,
+      deletedProfileIds: state.deletedProfileIds || [],
+    });
     res.json({ ok: true, profile: updatedProfile });
   });
 
@@ -2462,8 +2525,15 @@ async function startServer() {
     const { id } = req.params;
     state.profiles = state.profiles.filter((p) => p.id !== id);
     delete state.providerStatuses[id];
+    state.deletedProfileTimestamps = state.deletedProfileTimestamps || {};
+    state.deletedProfileTimestamps[id] = Date.now();
+    state.deletedProfileIds = Array.from(new Set([...(state.deletedProfileIds || []), id]));
     saveState();
-    broadcastSSE({ type: 'PROFILES_UPDATED', profiles: state.profiles });
+    broadcastSSE({
+      type: 'PROFILES_UPDATED',
+      profiles: state.profiles,
+      deletedProfileIds: state.deletedProfileIds,
+    });
     res.json({ ok: true });
   });
 

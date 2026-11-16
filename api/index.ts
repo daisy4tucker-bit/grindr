@@ -110,6 +110,8 @@ interface StoredState {
   reports: Array<Record<string, unknown>>;
   providerStatuses: Record<string, string>;
   profiles: Array<Record<string, unknown>>;
+  deletedProfileIds?: string[];
+  deletedProfileTimestamps?: Record<string, number>;
   profileReviews?: Record<string, StoredReview[]>;
   telegramMessageMap?: Record<string, TelegramThreadMapping>;
   pinnedTelegramThread?: TelegramThreadMapping | null;
@@ -139,6 +141,11 @@ function loadState(): StoredState {
         reports: Array.isArray(parsed.reports) ? parsed.reports : [],
         providerStatuses: parsed.providerStatuses || {},
         profiles: Array.isArray(parsed.profiles) ? parsed.profiles : [],
+        deletedProfileIds: Array.isArray(parsed.deletedProfileIds) ? parsed.deletedProfileIds : [],
+        deletedProfileTimestamps:
+          parsed.deletedProfileTimestamps && typeof parsed.deletedProfileTimestamps === 'object'
+            ? parsed.deletedProfileTimestamps
+            : {},
         profileReviews:
           parsed.profileReviews && typeof parsed.profileReviews === 'object'
             ? parsed.profileReviews
@@ -166,6 +173,8 @@ function loadState(): StoredState {
     reports: [],
     providerStatuses: {},
     profiles: [],
+    deletedProfileIds: [],
+    deletedProfileTimestamps: {},
     profileReviews: {},
     telegramMessageMap: {},
     pinnedTelegramThread: null,
@@ -388,15 +397,57 @@ function mergeStoredStates(base: StoredState, incoming: Partial<StoredState> | n
     if (!prev || c.lastSeenAt >= prev.lastSeenAt) chatMap.set(c.chatId, c);
   }
 
+  const deletedTimestamps: Record<string, number> = {
+    ...(base.deletedProfileTimestamps || {}),
+  };
+  if (incoming.deletedProfileTimestamps && typeof incoming.deletedProfileTimestamps === 'object') {
+    for (const [id, ts] of Object.entries(incoming.deletedProfileTimestamps)) {
+      const nTs = Number(ts || 0);
+      if (nTs > (deletedTimestamps[id] || 0)) {
+        deletedTimestamps[id] = nTs;
+      }
+    }
+  }
+  for (const id of [...(base.deletedProfileIds || []), ...(incoming.deletedProfileIds || [])]) {
+    if (id && !deletedTimestamps[id]) {
+      deletedTimestamps[id] = 1;
+    }
+  }
+
+  const profileMap = new Map<string, Record<string, unknown>>();
+  for (const list of [base.profiles || [], incoming.profiles || []]) {
+    for (const item of list) {
+      const id = String(item?.id || '');
+      if (!id) continue;
+      const itemUpdated = Number(item.updatedAt || 0);
+      if (deletedTimestamps[id] && deletedTimestamps[id] >= itemUpdated) {
+        continue;
+      }
+      const prev = profileMap.get(id);
+      if (!prev || itemUpdated >= Number(prev.updatedAt || 0)) {
+        profileMap.set(id, item);
+        if (deletedTimestamps[id] && itemUpdated > deletedTimestamps[id]) {
+          delete deletedTimestamps[id];
+        }
+      }
+    }
+  }
+
+  for (const [id, delTs] of Object.entries(deletedTimestamps)) {
+    const existing = profileMap.get(id);
+    if (existing && delTs >= Number(existing.updatedAt || 0)) {
+      profileMap.delete(id);
+    }
+  }
+
   return {
     conversations: mergedConversations,
     signInRecords: Array.from(signInMap.values()).slice(0, 200),
     reports: Array.from(reportMap.values()).slice(0, 200),
     providerStatuses: { ...(base.providerStatuses || {}), ...(incoming.providerStatuses || {}) },
-    profiles:
-      Array.isArray(incoming.profiles) && incoming.profiles.length > 0
-        ? incoming.profiles
-        : base.profiles,
+    profiles: Array.from(profileMap.values()),
+    deletedProfileIds: Object.keys(deletedTimestamps),
+    deletedProfileTimestamps: deletedTimestamps,
     profileReviews: mergedReviews,
     telegramMessageMap: tgMap,
     pinnedTelegramThread:
@@ -895,10 +946,13 @@ const KNOWN_PROFILE_NAME_TO_ID: Record<string, string> = {
   elena: 'elena-trans',
   'isabella-rose': 'massage-new-1',
   'sofia-magictouch': 'massage-new-2',
+  lily: 'massage-new-2',
   'camila-star': 'massage-new-3',
   'elena-star': 'massage-new-8',
   'luna-healing': 'massage-new-9',
   'sofia-zen': 'massage-new-10',
+  'lily-touch': 'massage-new-10',
+  'lily - touch': 'massage-new-10',
 };
 
 const KNOWN_PROFILE_ID_TO_NAME: Record<string, string> = {
@@ -920,11 +974,11 @@ const KNOWN_PROFILE_ID_TO_NAME: Record<string, string> = {
   'nikki-trans': 'Nikki',
   'elena-trans': 'Elena',
   'massage-new-1': 'Isabella-Rose',
-  'massage-new-2': 'Sofia-Magictouch',
+  'massage-new-2': 'Lily',
   'massage-new-3': 'Camila-Star',
   'massage-new-8': 'Elena-Star',
   'massage-new-9': 'Luna-Healing',
-  'massage-new-10': 'Sofia-Zen',
+  'massage-new-10': 'Lily - TOUCH',
 };
 
 function getProviderName(profileId: string, overrideName?: string): string {
@@ -2255,6 +2309,7 @@ app.get('/api/chat/state', async (req, res) => {
     reports: [],
     providerStatuses: state.providerStatuses,
     profiles: state.profiles,
+    deletedProfileIds: state.deletedProfileIds || [],
     profileReviews: state.profileReviews || {},
   });
 });
@@ -2545,6 +2600,26 @@ app.post('/api/provider-statuses', async (req, res) => {
   if (providerStatuses && typeof providerStatuses === 'object') {
     await hydrateSharedState();
     state.providerStatuses = providerStatuses;
+    const now = Date.now();
+    if (state.profiles.length > 0) {
+      state.profiles = state.profiles.map((p) => {
+        const pid = String(p.id || '');
+        const st = providerStatuses[pid];
+        if (!st) return p;
+        return {
+          ...p,
+          availabilityStatus: st,
+          isOnline: st !== 'offline',
+          lastActive:
+            st === 'available'
+              ? 'Active now'
+              : st === 'in_session'
+              ? 'In Session'
+              : 'Offline',
+          updatedAt: Math.max(Number(p.updatedAt || 0), now),
+        };
+      });
+    }
     saveState();
     await persistSharedState();
   }
@@ -2553,7 +2628,10 @@ app.post('/api/provider-statuses', async (req, res) => {
 
 app.get('/api/profiles', async (_req, res) => {
   await hydrateSharedState();
-  res.json({ profiles: state.profiles });
+  res.json({
+    profiles: state.profiles,
+    deletedProfileIds: state.deletedProfileIds || [],
+  });
 });
 
 app.post('/api/profiles/bulk', async (req, res) => {
@@ -2563,7 +2641,23 @@ app.post('/api/profiles/bulk', async (req, res) => {
     return;
   }
   await hydrateSharedState();
-  state.profiles = profiles;
+  const deletedTs = state.deletedProfileTimestamps || {};
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const existing of state.profiles) {
+    const id = String(existing?.id || '');
+    if (id) byId.set(id, existing);
+  }
+  for (const incoming of profiles as Array<Record<string, unknown>>) {
+    const id = String(incoming?.id || '');
+    if (!id) continue;
+    const incUpdated = Number(incoming.updatedAt || 0);
+    if (deletedTs[id] && deletedTs[id] >= incUpdated) continue;
+    const prev = byId.get(id);
+    if (!prev || incUpdated > Number(prev.updatedAt || 0)) {
+      byId.set(id, incoming);
+    }
+  }
+  state.profiles = Array.from(byId.values());
   saveState();
   await persistSharedState();
   res.json({ ok: true, profiles: state.profiles });
@@ -2576,10 +2670,27 @@ app.post('/api/profiles', async (req, res) => {
     return;
   }
   await hydrateSharedState();
-  state.profiles = [profile, ...state.profiles.filter((p) => p.id !== profile.id)];
+  const pid = String(profile.id);
+  const existing = state.profiles.find((p) => p.id === pid);
+  const prevUpdated = existing ? Number(existing.updatedAt || 0) : 0;
+  const updated = {
+    ...profile,
+    id: pid,
+    updatedAt: Math.max(Date.now(), Number(profile.updatedAt || 0), prevUpdated + 1),
+  };
+  state.profiles = [updated, ...state.profiles.filter((p) => p.id !== pid)];
+  if (state.deletedProfileTimestamps?.[pid]) {
+    delete state.deletedProfileTimestamps[pid];
+  }
+  if (Array.isArray(state.deletedProfileIds)) {
+    state.deletedProfileIds = state.deletedProfileIds.filter((d) => d !== pid);
+  }
+  if (profile.availabilityStatus) {
+    state.providerStatuses[pid] = String(profile.availabilityStatus);
+  }
   saveState();
   await persistSharedState();
-  res.json({ ok: true, profile });
+  res.json({ ok: true, profile: updated });
 });
 
 app.put('/api/profiles/:id', async (req, res) => {
@@ -2590,18 +2701,37 @@ app.put('/api/profiles/:id', async (req, res) => {
     return;
   }
   await hydrateSharedState();
-  const updated = { ...profile, id, updatedAt: Date.now() };
   const idx = state.profiles.findIndex((p) => p.id === id);
+  const prevUpdated = idx >= 0 ? Number(state.profiles[idx].updatedAt || 0) : 0;
+  const updated = {
+    ...profile,
+    id,
+    updatedAt: Math.max(Date.now(), Number(profile.updatedAt || 0), prevUpdated + 1),
+  };
   if (idx >= 0) state.profiles[idx] = updated;
   else state.profiles.unshift(updated);
+  if (state.deletedProfileTimestamps?.[id]) {
+    delete state.deletedProfileTimestamps[id];
+  }
+  if (Array.isArray(state.deletedProfileIds)) {
+    state.deletedProfileIds = state.deletedProfileIds.filter((d) => d !== id);
+  }
+  if (profile.availabilityStatus) {
+    state.providerStatuses[id] = String(profile.availabilityStatus);
+  }
   saveState();
   await persistSharedState();
   res.json({ ok: true, profile: updated });
 });
 
 app.delete('/api/profiles/:id', async (req, res) => {
+  const { id } = req.params;
   await hydrateSharedState();
-  state.profiles = state.profiles.filter((p) => p.id !== req.params.id);
+  state.profiles = state.profiles.filter((p) => p.id !== id);
+  delete state.providerStatuses[id];
+  state.deletedProfileTimestamps = state.deletedProfileTimestamps || {};
+  state.deletedProfileTimestamps[id] = Date.now();
+  state.deletedProfileIds = Array.from(new Set([...(state.deletedProfileIds || []), id]));
   saveState();
   await persistSharedState();
   res.json({ ok: true });

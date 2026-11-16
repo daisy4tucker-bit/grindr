@@ -32,7 +32,7 @@ type PrimaryCategory = 'Gay' | 'Trans' | 'Massage Therapist';
 
 const DEFAULT_FALLBACK_IMAGE = '/assets/images/portrait_alei_main.jpg';
 
-async function compressImageToDataUrl(file: File, maxDim = 1080, quality = 0.82): Promise<string> {
+async function compressImageToDataUrl(file: File, maxDim = 840, quality = 0.72): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = (ev) => {
@@ -187,11 +187,20 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
       ])
     );
 
-    const cleanAlbum = (editingProfile.album || []).filter(Boolean);
-    const primaryImage = editingProfile.image || cleanAlbum[0] || DEFAULT_FALLBACK_IMAGE;
+    const cleanAlbum = (editingProfile.album || [])
+      .map((u) => (typeof u === 'string' ? u.trim() : ''))
+      .filter(Boolean);
+    const primaryImage =
+      (editingProfile.image || '').trim() || cleanAlbum[0] || DEFAULT_FALLBACK_IMAGE;
     const mergedAlbum = cleanAlbum.includes(primaryImage)
       ? cleanAlbum
       : [primaryImage, ...cleanAlbum];
+    const cleanVideoUrl = editingProfile.videoUrl ? editingProfile.videoUrl.trim() : undefined;
+    const cleanVideoThumb = editingProfile.videoThumbnail
+      ? editingProfile.videoThumbnail.trim()
+      : cleanVideoUrl
+      ? primaryImage
+      : undefined;
 
     const availability = editingProfile.availabilityStatus || 'available';
 
@@ -201,6 +210,8 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
       age: Math.max(18, Math.min(99, Number(editingProfile.age) || 24)),
       image: primaryImage,
       album: mergedAlbum,
+      videoUrl: cleanVideoUrl || undefined,
+      videoThumbnail: cleanVideoThumb || undefined,
       tribes: finalTribes,
       lookingFor: lookingForText
         .split(',')
@@ -233,8 +244,11 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
     };
 
     onSaveProfile(finalized);
-    onSetAvailability(finalized.id, availability);
-    showSuccessToast(isCreatingNew ? `Created ${finalized.name}` : `Saved changes to ${finalized.name}`);
+    showSuccessToast(
+      isCreatingNew
+        ? `Created ${finalized.name} — live on display`
+        : `Saved ${finalized.name} — pushed to live display`
+    );
     setEditingProfile(null);
     setIsCreatingNew(false);
   };
@@ -1042,13 +1056,19 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
 
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      const nextHidden = !p.isHidden;
                       onSaveProfile({
                         ...p,
-                        isHidden: !p.isHidden,
+                        isHidden: nextHidden,
                         updatedAt: Date.now(),
-                      })
-                    }
+                      });
+                      showSuccessToast(
+                        nextHidden
+                          ? `Hidden ${p.name} from live display`
+                          : `${p.name} is now visible on live display`
+                      );
+                    }}
                     className="p-2 bg-white/5 hover:bg-white/10 text-neutral-300 hover:text-white rounded-xl border border-white/10 cursor-pointer"
                     title={p.isHidden ? 'Unhide profile' : 'Hide / Archive profile'}
                   >

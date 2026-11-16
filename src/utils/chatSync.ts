@@ -112,6 +112,7 @@ export interface ChatSyncEvent {
   readAt?: string;
   signInRecord?: SignInRecord;
   profiles?: Profile[];
+  deletedProfileIds?: string[];
   providerStatuses?: Record<string, string>;
   report?: ProfileReport;
   review?: ProfileReview;
@@ -151,6 +152,7 @@ export interface ServerChatState {
   reports: ProfileReport[];
   providerStatuses: Record<string, string>;
   profiles?: Profile[];
+  deletedProfileIds?: string[];
   profileReviews?: Record<string, ProfileReview[]>;
 }
 

@@ -86,6 +86,56 @@ export async function fetchProviderStatusesFromFirestore(): Promise<Record<strin
   }
 }
 
+export function subscribePublicProfilesFromFirestore(
+  onProfiles: (profiles: Profile[]) => void
+): Unsubscribe {
+  try {
+    return onSnapshot(
+      collection(db, 'profiles'),
+      (snap) => {
+        const list: Profile[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as Profile;
+          if (data && data.id && data.name) {
+            list.push(data);
+          }
+        });
+        onProfiles(list);
+      },
+      (error) => {
+        console.warn('Firestore public profiles listener skipped:', error);
+      }
+    );
+  } catch (error) {
+    console.warn('Firestore public profiles listener setup skipped:', error);
+    return () => {};
+  }
+}
+
+export function subscribeProviderStatusesFromFirestore(
+  onStatuses: (statuses: Record<string, string>) => void
+): Unsubscribe {
+  try {
+    return onSnapshot(
+      doc(db, 'settings', 'providerStatuses'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as { statuses?: Record<string, string> };
+          if (data?.statuses && typeof data.statuses === 'object') {
+            onStatuses(data.statuses);
+          }
+        }
+      },
+      (error) => {
+        console.warn('Firestore providerStatuses listener skipped:', error);
+      }
+    );
+  } catch (error) {
+    console.warn('Firestore providerStatuses listener setup skipped:', error);
+    return () => {};
+  }
+}
+
 export async function fetchPublicReviewsFromFirestore(): Promise<Record<string, ProfileReview[]>> {
   try {
     const snap = await getDocs(collection(db, 'profileReviews'));
@@ -142,15 +192,15 @@ export async function saveProfileToFirestore(profile: Profile): Promise<void> {
   try {
     const payload = stripUndefined({
       id: pid,
-      name: profile.name,
-      age: Number(profile.age) || 24,
+      name: (profile.name || 'Member').trim().slice(0, 100) || 'Member',
+      age: Math.max(18, Math.min(99, Math.round(Number(profile.age) || 24))),
       distance: profile.distance || 'Nearby',
       distanceMeters: profile.distanceMeters ?? 500,
       isOnline: Boolean(profile.isOnline),
       availabilityStatus: profile.availabilityStatus || (profile.isOnline ? 'available' : 'offline'),
       isHidden: Boolean(profile.isHidden),
       isIdVerified: profile.isIdVerified !== false,
-      lastActive: profile.lastActive || 'Active now',
+      lastActive: (profile.lastActive || 'Active now').slice(0, 64),
       image: profile.image || '',
       album: Array.isArray(profile.album) ? profile.album.slice(0, 20) : [],
       headline: (profile.headline || '').slice(0, 300),
@@ -175,9 +225,18 @@ export async function saveProfileToFirestore(profile: Profile): Promise<void> {
       videoDuration: profile.videoDuration,
       escortInfo: profile.escortInfo,
       reviews: Array.isArray(profile.reviews) ? profile.reviews.slice(0, 50) : undefined,
-      rating: typeof profile.rating === 'number' ? profile.rating : undefined,
-      reviewCount: typeof profile.reviewCount === 'number' ? profile.reviewCount : undefined,
-      updatedAt: Date.now(),
+      rating:
+        typeof profile.rating === 'number'
+          ? Math.max(0, Math.min(5, profile.rating))
+          : undefined,
+      reviewCount:
+        typeof profile.reviewCount === 'number'
+          ? Math.max(0, Math.min(10000, Math.round(profile.reviewCount)))
+          : undefined,
+      updatedAt:
+        typeof profile.updatedAt === 'number' && profile.updatedAt > 0
+          ? profile.updatedAt
+          : Date.now(),
     });
     await setDoc(doc(db, 'profiles', pid), payload);
   } catch (error) {
