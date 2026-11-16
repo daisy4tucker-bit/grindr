@@ -110,6 +110,7 @@ export interface ChatMessage {
   locationName?: string;
   timestamp: string;
   createdAt?: number;
+  editedAt?: number;
   read: boolean;
   readAt?: string;
   readByAdmin?: boolean;
@@ -127,6 +128,7 @@ export interface Conversation {
   leadStage?: LeadBookingStage;
   adminNotes?: string;
   updatedAt?: number;
+  deletedMessageIds?: string[];
   messages: ChatMessage[];
 }
 

@@ -87,6 +87,8 @@ export function parseConversationId(conversationId: string): {
 export interface ChatSyncEvent {
   type:
     | 'NEW_MESSAGE'
+    | 'MESSAGE_UPDATED'
+    | 'MESSAGE_DELETED'
     | 'SEND_TAP'
     | 'TYPING'
     | 'MEDIA_EXPIRED'

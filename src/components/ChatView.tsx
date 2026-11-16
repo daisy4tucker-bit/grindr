@@ -534,7 +534,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </span>
                     )}
                   </div>
-                  {msg.text && <div className="p-3 text-xs text-white">{msg.text}</div>}
+                  {msg.text && <div className="p-3 text-xs text-white whitespace-pre-line">{msg.text}</div>}
                 </div>
               ) : msg.mediaType === 'image' || msg.imageUrl ? (
                 /* IMAGE */
@@ -552,7 +552,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     referrerPolicy="no-referrer"
                     className="w-full max-h-60 object-cover hover:opacity-95 transition-opacity"
                   />
-                  {msg.text && <div className="p-3 text-xs text-white">{msg.text}</div>}
+                  {msg.text && <div className="p-3 text-xs text-white whitespace-pre-line">{msg.text}</div>}
                 </div>
               ) : msg.isAudio ? (
                 /* VOICE NOTE */
@@ -621,7 +621,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               ) : (
                 /* STANDARD TEXT */
                 <div
-                  className={`px-4 py-2.5 rounded-2xl text-[14px] leading-relaxed max-w-[82%] break-words ${
+                  className={`px-4 py-2.5 rounded-2xl text-[14px] leading-relaxed max-w-[82%] break-words whitespace-pre-line ${
                     isMe
                       ? 'bg-[#ffce00] text-black font-medium rounded-br-sm'
                       : 'bg-[#1e1e21] text-white rounded-bl-sm'
@@ -633,7 +633,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
               {/* Timestamp & Read Status */}
               <div className="flex items-center gap-1.5 mt-1 px-1 text-[10px]">
-                <span className="text-neutral-500">{msg.timestamp}</span>
+                <span className="text-neutral-500">
+                  {msg.timestamp}
+                  {msg.editedAt ? ' · edited' : ''}
+                </span>
                 {isMe && (
                   <div className="flex items-center gap-1">
                     {msg.read || msg.deliveryStatus === 'read' ? (

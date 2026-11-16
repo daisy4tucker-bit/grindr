@@ -22,6 +22,7 @@ interface TelegramThreadMapping {
   profileId: string;
   providerName: string;
   createdAt: number;
+  sentMessageId?: string;
 }
 
 interface TelegramQuickPreset {
@@ -137,6 +138,7 @@ interface StoredMessage {
   locationName?: string;
   timestamp: string;
   createdAt?: number;
+  editedAt?: number;
   read: boolean;
   readAt?: string;
   readByAdmin?: boolean;
@@ -154,6 +156,7 @@ interface StoredConversation {
   leadStage?: string;
   adminNotes?: string;
   updatedAt?: number;
+  deletedMessageIds?: string[];
   messages: StoredMessage[];
 }
 
@@ -648,6 +651,95 @@ async function registerTelegramBotCommands(token: string) {
   } catch {
     // Non-fatal
   }
+}
+
+function buildSentConfirmationKeyboard(): Record<string, unknown> {
+  return {
+    inline_keyboard: [[{ text: '🗑️ Unsend', callback_data: 'qa:unsend' }]],
+  };
+}
+
+async function editTelegramMessageText(chatId: string, messageId: number, html: string) {
+  const token = telegramConfig.botToken;
+  if (!token || !chatId || !messageId) return;
+  try {
+    await callTelegramApi(token, 'editMessageText', {
+      chat_id: chatId,
+      message_id: messageId,
+      text: html,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+function updateDispatchedTelegramMessageText(
+  conversationId: string,
+  messageId: string,
+  newText: string
+): StoredMessage | null {
+  const conv = state.conversations[conversationId];
+  if (!conv || !Array.isArray(conv.messages)) return null;
+  const idx = conv.messages.findIndex((m) => m.id === messageId);
+  if (idx === -1) return null;
+  const updatedMsg: StoredMessage = {
+    ...conv.messages[idx],
+    text: newText,
+    editedAt: Date.now(),
+  };
+  conv.messages[idx] = updatedMsg;
+  if (conv.lastMessage?.id === messageId) {
+    conv.lastMessage = updatedMsg;
+  }
+  conv.updatedAt = Date.now();
+  state.conversations[conversationId] = conv;
+  saveState();
+
+  broadcastSSE({
+    type: 'MESSAGE_UPDATED',
+    conversationId,
+    visitorId: conv.visitorId,
+    profileId: conv.profileId,
+    senderRole: 'escort',
+    fromTelegram: true,
+    message: updatedMsg,
+  });
+  return updatedMsg;
+}
+
+function deleteDispatchedTelegramMessage(conversationId: string, messageId: string): boolean {
+  const conv = state.conversations[conversationId];
+  if (!conv || !Array.isArray(conv.messages)) return false;
+  const beforeLen = conv.messages.length;
+  conv.messages = conv.messages.filter((m) => m.id !== messageId);
+  if (conv.messages.length === beforeLen && !(conv.deletedMessageIds || []).includes(messageId)) {
+    return false;
+  }
+  conv.deletedMessageIds = Array.from(new Set([...(conv.deletedMessageIds || []), messageId])).slice(-50);
+  conv.lastMessage =
+    conv.messages[conv.messages.length - 1] || {
+      id: '0',
+      senderId: 'me',
+      text: '',
+      timestamp: '',
+      read: true,
+    };
+  conv.updatedAt = Date.now();
+  state.conversations[conversationId] = conv;
+  saveState();
+
+  broadcastSSE({
+    type: 'MESSAGE_DELETED',
+    conversationId,
+    visitorId: conv.visitorId,
+    profileId: conv.profileId,
+    senderRole: 'escort',
+    fromTelegram: true,
+    messageId,
+  });
+  return true;
 }
 
 async function sendTelegramText(
@@ -1575,6 +1667,13 @@ interface TelegramUpdate {
     voice?: { file_id: string; duration?: number };
     location?: { latitude: number; longitude: number };
   };
+  edited_message?: {
+    message_id: number;
+    chat: { id: number | string; type?: string; title?: string; username?: string; first_name?: string; last_name?: string };
+    from?: { id: number | string; username?: string; first_name?: string; last_name?: string };
+    text?: string;
+    caption?: string;
+  };
   callback_query?: {
     id: string;
     from: { id: number | string; username?: string; first_name?: string; last_name?: string };
@@ -1893,6 +1992,38 @@ function extractTelegramMediaPayload(
 }
 
 async function processTelegramUpdate(update: TelegramUpdate) {
+  // Handle native Telegram message edits (updating previously sent visitor chat bubbles live)
+  if (update.edited_message && update.edited_message.chat) {
+    const edited = update.edited_message;
+    const chatIdStr = String(edited.chat.id);
+    if (!telegramConfig.adminChatId || chatIdStr !== telegramConfig.adminChatId || !telegramConfig.enabled) {
+      return;
+    }
+    const mapping = state.telegramMessageMap?.[String(edited.message_id)];
+    if (!mapping?.sentMessageId) return;
+
+    const rawText = (edited.text || edited.caption || '').trim();
+    const cleanedText = rawText
+      .replace(/^\/(?:r|reply)\s+\d+\s*/i, '')
+      .replace(/(?:#once|#10s)\b/gi, '')
+      .trim();
+    if (!cleanedText) return;
+
+    const updated = updateDispatchedTelegramMessageText(
+      mapping.conversationId,
+      mapping.sentMessageId,
+      cleanedText
+    );
+    if (updated) {
+      await sendTelegramText(
+        chatIdStr,
+        `✏️ <b>Updated message</b> for <b>${escapeHtml(mapping.visitorLabel)}</b>`,
+        { replyToMessageId: edited.message_id }
+      );
+    }
+    return;
+  }
+
   // Handle inline button taps (callback_query)
   if (update.callback_query) {
     const cq = update.callback_query;
@@ -1901,6 +2032,30 @@ async function processTelegramUpdate(update: TelegramUpdate) {
 
     if (!telegramConfig.adminChatId || chatIdStr !== telegramConfig.adminChatId || !telegramConfig.enabled) {
       await answerTelegramCallbackQuery(cq.id, '⚠️ Bridge disabled or unauthorized chat.');
+      return;
+    }
+
+    if (data === 'qa:unsend') {
+      const mapping = cq.message?.message_id
+        ? state.telegramMessageMap?.[String(cq.message.message_id)]
+        : undefined;
+      if (!mapping?.sentMessageId) {
+        await answerTelegramCallbackQuery(cq.id, '⚠️ Cannot locate that sent message anymore.');
+        return;
+      }
+      const deleted = deleteDispatchedTelegramMessage(mapping.conversationId, mapping.sentMessageId);
+      if (deleted) {
+        await answerTelegramCallbackQuery(cq.id, '🗑️ Unsent from visitor chat');
+        if (cq.message?.message_id) {
+          await editTelegramMessageText(
+            chatIdStr,
+            cq.message.message_id,
+            `🗑️ <i>Unsent message from <b>${escapeHtml(mapping.visitorLabel)}</b> (${escapeHtml(mapping.providerName)})</i>`
+          );
+        }
+      } else {
+        await answerTelegramCallbackQuery(cq.id, '⚠️ Message was already removed.');
+      }
       return;
     }
 
@@ -1919,15 +2074,22 @@ async function processTelegramUpdate(update: TelegramUpdate) {
         return;
       }
       const payload = renderTelegramPresetPayload(preset, target.profileId);
-      dispatchProviderReplyFromTelegram(target, payload);
+      const dispatched = dispatchProviderReplyFromTelegram(target, payload);
       await answerTelegramCallbackQuery(cq.id, `✅ Sent "${preset.label}" to ${target.visitorLabel}`);
       const confirm = await sendTelegramText(
         chatIdStr,
         `⚡ <b>Sent "${escapeHtml(preset.label)}"</b> → <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>`,
-        cq.message?.message_id ? { replyToMessageId: cq.message.message_id } : undefined
+        {
+          ...(cq.message?.message_id ? { replyToMessageId: cq.message.message_id } : {}),
+          replyMarkup: buildSentConfirmationKeyboard(),
+        }
       );
       if (confirm?.message_id) {
-        recordTelegramMapping(confirm.message_id, { ...target, createdAt: Date.now() });
+        recordTelegramMapping(confirm.message_id, {
+          ...target,
+          sentMessageId: dispatched.id,
+          createdAt: Date.now(),
+        });
       }
       return;
     }
@@ -2140,14 +2302,16 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     }
     const queued = pendingTelegramMedia.payload;
     pendingTelegramMedia = null;
-    dispatchProviderReplyFromTelegram(target, queued);
+    const dispatched = dispatchProviderReplyFromTelegram(target, queued);
     const confirm = await sendTelegramText(
       chatIdStr,
-      `✅ Delivered to <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>`
+      `✅ Delivered to <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>`,
+      { replyMarkup: buildSentConfirmationKeyboard() }
     );
     if (confirm?.message_id) {
       recordTelegramMapping(confirm.message_id, {
         ...target,
+        sentMessageId: dispatched.id,
         createdAt: Date.now(),
       });
     }
@@ -2175,15 +2339,21 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       await sendTelegramText(chatIdStr, '⚠️ Include a message or attach a photo/media with <code>/r 1</code>.');
       return;
     }
-    dispatchProviderReplyFromTelegram(target, payload);
+    const dispatched = dispatchProviderReplyFromTelegram(target, payload);
+    recordTelegramMapping(tgMsg.message_id, {
+      ...target,
+      sentMessageId: dispatched.id,
+      createdAt: Date.now(),
+    });
     const confirm = await sendTelegramText(
       chatIdStr,
       `✅ Sent to <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>`,
-      { replyToMessageId: tgMsg.message_id }
+      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
     );
     if (confirm?.message_id) {
       recordTelegramMapping(confirm.message_id, {
         ...target,
+        sentMessageId: dispatched.id,
         createdAt: Date.now(),
       });
     }
@@ -2208,15 +2378,21 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       return;
     }
 
-    dispatchProviderReplyFromTelegram(mapping, payload);
+    const dispatched = dispatchProviderReplyFromTelegram(mapping, payload);
+    recordTelegramMapping(tgMsg.message_id, {
+      ...mapping,
+      sentMessageId: dispatched.id,
+      createdAt: Date.now(),
+    });
     const confirm = await sendTelegramText(
       chatIdStr,
       `✅ Delivered to <b>${escapeHtml(mapping.visitorLabel)}</b> as <b>${escapeHtml(mapping.providerName)}</b>`,
-      { replyToMessageId: tgMsg.message_id }
+      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
     );
     if (confirm?.message_id) {
       recordTelegramMapping(confirm.message_id, {
         ...mapping,
+        sentMessageId: dispatched.id,
         createdAt: Date.now(),
       });
     }
@@ -2241,15 +2417,16 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       return;
     }
     const payload = renderTelegramPresetPayload(matchedPreset, pinnedTelegramThread.profileId);
-    dispatchProviderReplyFromTelegram(pinnedTelegramThread, payload);
+    const dispatched = dispatchProviderReplyFromTelegram(pinnedTelegramThread, payload);
     const confirm = await sendTelegramText(
       chatIdStr,
       `⚡ <b>Sent "${escapeHtml(matchedPreset.label)}"</b> → <b>${escapeHtml(pinnedTelegramThread.visitorLabel)}</b> as <b>${escapeHtml(pinnedTelegramThread.providerName)}</b>`,
-      { replyToMessageId: tgMsg.message_id }
+      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
     );
     if (confirm?.message_id) {
       recordTelegramMapping(confirm.message_id, {
         ...pinnedTelegramThread,
+        sentMessageId: dispatched.id,
         createdAt: Date.now(),
       });
     }
@@ -2259,15 +2436,21 @@ async function processTelegramUpdate(update: TelegramUpdate) {
   if (pinnedTelegramThread && !text.startsWith('/')) {
     const payload = extractTelegramMediaPayload(tgMsg);
     if (payload) {
-      dispatchProviderReplyFromTelegram(pinnedTelegramThread, payload);
+      const dispatched = dispatchProviderReplyFromTelegram(pinnedTelegramThread, payload);
+      recordTelegramMapping(tgMsg.message_id, {
+        ...pinnedTelegramThread,
+        sentMessageId: dispatched.id,
+        createdAt: Date.now(),
+      });
       const confirm = await sendTelegramText(
         chatIdStr,
         `✅ Delivered to <b>${escapeHtml(pinnedTelegramThread.visitorLabel)}</b> as <b>${escapeHtml(pinnedTelegramThread.providerName)}</b>`,
-        { replyToMessageId: tgMsg.message_id }
+        { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
       );
       if (confirm?.message_id) {
         recordTelegramMapping(confirm.message_id, {
           ...pinnedTelegramThread,
+          sentMessageId: dispatched.id,
           createdAt: Date.now(),
         });
       }
@@ -2356,7 +2539,7 @@ async function startTelegramPollingLoop() {
       const res = await callTelegramApi<TelegramUpdate[]>(token, 'getUpdates', {
         offset,
         timeout: 20,
-        allowed_updates: ['message', 'callback_query'],
+        allowed_updates: ['message', 'edited_message', 'callback_query'],
       });
       telegramLastPollAt = Date.now();
       if (res.ok && Array.isArray(res.result)) {

@@ -327,31 +327,65 @@ function mergeConversationRecords(
   for (const [key, serverConv] of Object.entries(incoming)) {
     if (!serverConv) continue;
     const localConv = merged[key];
+    const deletedIds = new Set<string>([
+      ...(localConv?.deletedMessageIds || []),
+      ...(serverConv?.deletedMessageIds || []),
+    ]);
     const combinedMap = new Map<string, ChatMessage>();
     for (const m of localConv?.messages || []) {
-      if (m?.id) combinedMap.set(m.id, m);
+      if (m?.id && !deletedIds.has(m.id)) combinedMap.set(m.id, m);
     }
     for (const m of serverConv?.messages || []) {
-      if (m?.id) {
+      if (m?.id && !deletedIds.has(m.id)) {
         const existing = combinedMap.get(m.id);
-        combinedMap.set(m.id, existing ? { ...existing, ...m } : m);
+        if (!existing) {
+          combinedMap.set(m.id, m);
+        } else {
+          const incomingEdited = m.editedAt || 0;
+          const existingEdited = existing.editedAt || 0;
+          combinedMap.set(
+            m.id,
+            incomingEdited >= existingEdited
+              ? { ...existing, ...m }
+              : { ...m, ...existing }
+          );
+        }
       }
     }
     const sorted = sortMessagesByTime(Array.from(combinedMap.values()));
-    const lastMsg = sorted[sorted.length - 1] || serverConv.lastMessage || localConv?.lastMessage;
+    const lastMsg =
+      sorted[sorted.length - 1] ||
+      (serverConv.lastMessage && !deletedIds.has(serverConv.lastMessage.id)
+        ? serverConv.lastMessage
+        : undefined) ||
+      (localConv?.lastMessage && !deletedIds.has(localConv.lastMessage.id)
+        ? localConv.lastMessage
+        : undefined) ||
+      { id: '0', senderId: 'me', text: '', timestamp: '', read: true };
     const pid = serverConv.profileId || localConv?.profileId || parseConversationId(key).profileId;
     const nextUnread =
       activeProfileId && pid === activeProfileId
         ? 0
         : serverConv.unreadCount ?? localConv?.unreadCount ?? 0;
 
+    const msgsSignatureChanged =
+      !localConv ||
+      localConv.messages.length !== sorted.length ||
+      sorted.some(
+        (m, idx) =>
+          localConv.messages[idx]?.id !== m.id ||
+          localConv.messages[idx]?.text !== m.text ||
+          localConv.messages[idx]?.editedAt !== m.editedAt ||
+          localConv.messages[idx]?.isExpired !== m.isExpired
+      );
+
     if (
+      !msgsSignatureChanged &&
       localConv &&
-      localConv.messages.length === sorted.length &&
       localConv.lastMessage?.id === lastMsg?.id &&
-      localConv.lastMessage?.isExpired === lastMsg?.isExpired &&
       localConv.unreadCount === nextUnread &&
-      localConv.adminUnreadCount === (serverConv.adminUnreadCount ?? localConv.adminUnreadCount ?? 0)
+      localConv.adminUnreadCount === (serverConv.adminUnreadCount ?? localConv.adminUnreadCount ?? 0) &&
+      (localConv.deletedMessageIds?.length || 0) === deletedIds.size
     ) {
       continue;
     }
@@ -363,6 +397,7 @@ function mergeConversationRecords(
       profileId: pid,
       unreadCount: nextUnread,
       adminUnreadCount: serverConv.adminUnreadCount ?? localConv?.adminUnreadCount ?? 0,
+      deletedMessageIds: Array.from(deletedIds).slice(-50),
       lastMessage: lastMsg,
       messages: sorted,
     };
@@ -1088,6 +1123,67 @@ export default function App() {
                 messages: updatedMsgs,
               },
             };
+          });
+        }
+      } else if (event.type === 'MESSAGE_UPDATED' && event.message && event.profileId) {
+        const msg = event.message;
+        const pid = event.profileId;
+        const cid = event.conversationId || buildConversationId(evVisitorId, pid);
+        const patchConv = (conv: Conversation | undefined): Conversation | undefined => {
+          if (!conv) return conv;
+          const idx = conv.messages.findIndex((m) => m.id === msg.id);
+          if (idx === -1) return conv;
+          const updatedMsgs = [...conv.messages];
+          updatedMsgs[idx] = { ...updatedMsgs[idx], ...msg };
+          return {
+            ...conv,
+            messages: updatedMsgs,
+            lastMessage:
+              conv.lastMessage?.id === msg.id ? updatedMsgs[idx] : updatedMsgs[updatedMsgs.length - 1] || conv.lastMessage,
+            updatedAt: Date.now(),
+          };
+        };
+        setAdminConversations((prev) => {
+          const next = patchConv(prev[cid]);
+          return next ? { ...prev, [cid]: next } : prev;
+        });
+        if (isForMyBrowser) {
+          setVisitorConversations((prev) => {
+            const next = patchConv(prev[pid]);
+            return next ? { ...prev, [pid]: next } : prev;
+          });
+        }
+      } else if (event.type === 'MESSAGE_DELETED' && event.messageId && event.profileId) {
+        const mid = event.messageId;
+        const pid = event.profileId;
+        const cid = event.conversationId || buildConversationId(evVisitorId, pid);
+        const removeFromConv = (conv: Conversation | undefined): Conversation | undefined => {
+          if (!conv) return conv;
+          const filtered = conv.messages.filter((m) => m.id !== mid);
+          const deletedIds = Array.from(new Set([...(conv.deletedMessageIds || []), mid])).slice(-50);
+          const fallbackLast: ChatMessage = filtered[filtered.length - 1] || {
+            id: '0',
+            senderId: 'me',
+            text: '',
+            timestamp: '',
+            read: true,
+          };
+          return {
+            ...conv,
+            messages: filtered,
+            deletedMessageIds: deletedIds,
+            lastMessage: fallbackLast,
+            updatedAt: Date.now(),
+          };
+        };
+        setAdminConversations((prev) => {
+          const next = removeFromConv(prev[cid]);
+          return next ? { ...prev, [cid]: next } : prev;
+        });
+        if (isForMyBrowser) {
+          setVisitorConversations((prev) => {
+            const next = removeFromConv(prev[pid]);
+            return next ? { ...prev, [pid]: next } : prev;
           });
         }
       } else if (event.type === 'MESSAGES_READ' && event.profileId) {
