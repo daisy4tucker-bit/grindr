@@ -126,6 +126,14 @@ export interface DetectedTelegramChat {
   lastSeenAt: number;
 }
 
+export interface TelegramQuickPreset {
+  id: string;
+  label: string;
+  message: string;
+  includePhoto?: boolean;
+  isExpiring?: boolean;
+}
+
 export interface TelegramBridgeStatus {
   enabled: boolean;
   hasBotToken: boolean;
@@ -141,6 +149,9 @@ export interface TelegramBridgeStatus {
   lastPollAt: number | null;
   envConfigured: boolean;
   detectedChats: DetectedTelegramChat[];
+  quickPresets?: TelegramQuickPreset[];
+  autoWelcomeEnabled?: boolean;
+  autoWelcomeMessage?: string;
   storageBackend?: string;
   sharedStorageConfigured?: boolean;
   webhookUrl?: string;
@@ -291,6 +302,9 @@ export async function saveTelegramBridgeConfig(payload: {
   forwardMessages?: boolean;
   forwardSignIns?: boolean;
   forwardReports?: boolean;
+  quickPresets?: TelegramQuickPreset[];
+  autoWelcomeEnabled?: boolean;
+  autoWelcomeMessage?: string;
 }): Promise<{ ok: boolean; status?: TelegramBridgeStatus; error?: string }> {
   try {
     const res = await fetch('/api/admin/telegram/config', {

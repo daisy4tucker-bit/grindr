@@ -10,6 +10,77 @@ const SHARED_REDIS_KEY = 'grinnnnn:shared:v1';
 const DEFAULT_FIREBASE_PROJECT_ID = 'project-637b0a67-8b7c-4310-900';
 const DEFAULT_FIREBASE_DB_ID = 'ai-studio-3ce05180-b546-4939-a018-357051c96036';
 
+interface TelegramQuickPreset {
+  id: string;
+  label: string;
+  message: string;
+  includePhoto?: boolean;
+  isExpiring?: boolean;
+}
+
+const DEFAULT_AUTO_WELCOME_MESSAGE =
+  "Hey! Thanks for reaching out to {name} 😊 I'm currently {status} in {city}. What time were you looking to meet?";
+
+const DEFAULT_TELEGRAM_QUICK_PRESETS: TelegramQuickPreset[] = [
+  {
+    id: 'available',
+    label: '✅ Available Now',
+    message: "Hey handsome! I'm {name} and I'm available right now in {city}. When were you hoping to meet?",
+  },
+  {
+    id: 'rates',
+    label: '💎 Rates & Info',
+    message:
+      'Here are my session details for {name}:\n{headline}\nLocation: {city}\nRates: {rates}\nServices: {services}',
+  },
+  {
+    id: 'incall',
+    label: '📍 Incall Details',
+    message:
+      "I host privately in {city}. Reply with your name and what time works best and I'll send exact check-in details.",
+  },
+  {
+    id: 'insession',
+    label: '⏳ In Session',
+    message:
+      "Hey babe, I'm wrapping up a session right now — I'll be free in about 30 mins. Should I hold a spot for you?",
+  },
+  {
+    id: 'photo',
+    label: '📸 Send Pic + Hi',
+    message: "Hey 😉 Here's a fresh photo from {name}. Let me know when you're free to connect.",
+    includePhoto: true,
+  },
+];
+
+function normalizeQuickPresets(raw: unknown): TelegramQuickPreset[] {
+  if (!Array.isArray(raw)) return DEFAULT_TELEGRAM_QUICK_PRESETS.map((p) => ({ ...p }));
+  const cleaned: TelegramQuickPreset[] = [];
+  const seenIds = new Set<string>();
+  for (let i = 0; i < raw.length && cleaned.length < 12; i++) {
+    const item = raw[i] as Partial<TelegramQuickPreset> | null;
+    if (!item || typeof item !== 'object') continue;
+    const label = String(item.label || '').trim().slice(0, 32);
+    const message = String(item.message || '').trim().slice(0, 1200);
+    if (!label || (!message && !item.includePhoto)) continue;
+    let id = String(item.id || `p_${i + 1}`)
+      .replace(/[^a-zA-Z0-9_\-]/g, '')
+      .slice(0, 20);
+    if (!id || seenIds.has(id)) {
+      id = `p_${i + 1}_${cleaned.length}`;
+    }
+    seenIds.add(id);
+    cleaned.push({
+      id,
+      label,
+      message,
+      includePhoto: Boolean(item.includePhoto),
+      isExpiring: Boolean(item.isExpiring),
+    });
+  }
+  return cleaned.length > 0 ? cleaned : DEFAULT_TELEGRAM_QUICK_PRESETS.map((p) => ({ ...p }));
+}
+
 interface TelegramConfig {
   botToken: string;
   adminChatId: string;
@@ -18,6 +89,9 @@ interface TelegramConfig {
   forwardSignIns: boolean;
   forwardReports: boolean;
   botUsername?: string;
+  quickPresets?: TelegramQuickPreset[];
+  autoWelcomeEnabled?: boolean;
+  autoWelcomeMessage?: string;
 }
 
 interface TelegramThreadMapping {
@@ -118,6 +192,10 @@ interface StoredState {
   lastListedTelegramThreads?: TelegramThreadMapping[];
   pendingTelegramMedia?: { payload: TelegramReplyPayload; createdAt: number } | null;
   detectedTelegramChats?: DetectedTelegramChat[];
+  telegramQuickPresets?: TelegramQuickPreset[];
+  autoWelcomeEnabled?: boolean;
+  autoWelcomeMessage?: string;
+  telegramPresetsUpdatedAt?: number;
 }
 
 function ensureDir() {
@@ -162,6 +240,17 @@ function loadState(): StoredState {
         detectedTelegramChats: Array.isArray(parsed.detectedTelegramChats)
           ? parsed.detectedTelegramChats
           : [],
+        telegramQuickPresets: Array.isArray(parsed.telegramQuickPresets)
+          ? normalizeQuickPresets(parsed.telegramQuickPresets)
+          : undefined,
+        autoWelcomeEnabled:
+          typeof parsed.autoWelcomeEnabled === 'boolean' ? parsed.autoWelcomeEnabled : undefined,
+        autoWelcomeMessage:
+          typeof parsed.autoWelcomeMessage === 'string' ? parsed.autoWelcomeMessage : undefined,
+        telegramPresetsUpdatedAt:
+          typeof parsed.telegramPresetsUpdatedAt === 'number'
+            ? parsed.telegramPresetsUpdatedAt
+            : undefined,
       };
     }
   } catch {
@@ -466,6 +555,18 @@ function mergeStoredStates(base: StoredState, incoming: Partial<StoredState> | n
     detectedTelegramChats: Array.from(chatMap.values())
       .sort((a, b) => b.lastSeenAt - a.lastSeenAt)
       .slice(0, 20),
+    ...(() => {
+      const baseTs = Number(base.telegramPresetsUpdatedAt || 0);
+      const incTs = Number(incoming.telegramPresetsUpdatedAt || 0);
+      const pickIncoming = incTs >= baseTs && incTs > 0;
+      const src = pickIncoming ? incoming : baseTs > 0 ? base : incoming;
+      return {
+        telegramQuickPresets: src.telegramQuickPresets ?? base.telegramQuickPresets ?? incoming.telegramQuickPresets,
+        autoWelcomeEnabled: src.autoWelcomeEnabled ?? base.autoWelcomeEnabled ?? incoming.autoWelcomeEnabled,
+        autoWelcomeMessage: src.autoWelcomeMessage ?? base.autoWelcomeMessage ?? incoming.autoWelcomeMessage,
+        telegramPresetsUpdatedAt: Math.max(baseTs, incTs) || undefined,
+      };
+    })(),
   };
 }
 
@@ -627,6 +728,12 @@ function loadTelegramConfig(): TelegramConfig {
     forwardSignIns: typeof fileCfg.forwardSignIns === 'boolean' ? fileCfg.forwardSignIns : true,
     forwardReports: typeof fileCfg.forwardReports === 'boolean' ? fileCfg.forwardReports : true,
     botUsername: fileCfg.botUsername || '',
+    quickPresets: normalizeQuickPresets(fileCfg.quickPresets),
+    autoWelcomeEnabled: Boolean(fileCfg.autoWelcomeEnabled),
+    autoWelcomeMessage:
+      typeof fileCfg.autoWelcomeMessage === 'string' && fileCfg.autoWelcomeMessage.trim()
+        ? fileCfg.autoWelcomeMessage
+        : DEFAULT_AUTO_WELCOME_MESSAGE,
   };
 }
 
@@ -667,6 +774,25 @@ function maskToken(token: string): string {
   return `${token.slice(0, 6)}••••••${token.slice(-4)}`;
 }
 
+function getActiveQuickPresets(): TelegramQuickPreset[] {
+  if (Array.isArray(state.telegramQuickPresets) && state.telegramQuickPresets.length > 0) {
+    return normalizeQuickPresets(state.telegramQuickPresets);
+  }
+  return normalizeQuickPresets(telegramConfig.quickPresets);
+}
+
+function isAutoWelcomeEnabled(): boolean {
+  if (typeof state.autoWelcomeEnabled === 'boolean') return state.autoWelcomeEnabled;
+  return Boolean(telegramConfig.autoWelcomeEnabled);
+}
+
+function getAutoWelcomeMessage(): string {
+  if (typeof state.autoWelcomeMessage === 'string' && state.autoWelcomeMessage.trim()) {
+    return state.autoWelcomeMessage;
+  }
+  return telegramConfig.autoWelcomeMessage || DEFAULT_AUTO_WELCOME_MESSAGE;
+}
+
 function getTelegramPublicStatus() {
   const combinedChats =
     state.detectedTelegramChats && state.detectedTelegramChats.length > 0
@@ -688,6 +814,9 @@ function getTelegramPublicStatus() {
     lastPollAt: Date.now(),
     envConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
     detectedChats: combinedChats,
+    quickPresets: getActiveQuickPresets(),
+    autoWelcomeEnabled: isAutoWelcomeEnabled(),
+    autoWelcomeMessage: getAutoWelcomeMessage(),
     storageBackend,
     sharedStorageConfigured: storageBackend !== 'ephemeral-tmp',
     webhookUrl: lastRegisteredWebhookUrl || undefined,
@@ -707,10 +836,86 @@ async function callTelegramApi<T = unknown>(
   return (await res.json()) as { ok: boolean; result?: T; description?: string };
 }
 
+function buildAlertInlineKeyboard(): Record<string, unknown> {
+  const presets = getActiveQuickPresets().slice(0, 8);
+  const rows: Array<Array<{ text: string; callback_data: string }>> = [];
+  for (let i = 0; i < presets.length; i += 2) {
+    rows.push(
+      presets.slice(i, i + 2).map((p) => ({
+        text: p.label,
+        callback_data: `qr:${p.id}`.slice(0, 64),
+      }))
+    );
+  }
+  rows.push([
+    { text: '📌 Pin Thread', callback_data: 'qa:pin' },
+    { text: '📋 All Threads', callback_data: 'qa:threads' },
+  ]);
+  return { inline_keyboard: rows };
+}
+
+function buildThreadsInlineKeyboard(threads: Array<{ visitorLabel: string; providerName: string }>): Record<string, unknown> {
+  const rows: Array<Array<{ text: string; callback_data: string }>> = [];
+  threads.slice(0, 8).forEach((t, idx) => {
+    const shortVisitor = t.visitorLabel.length > 18 ? `${t.visitorLabel.slice(0, 17)}…` : t.visitorLabel;
+    const shortProvider = t.providerName.length > 16 ? `${t.providerName.slice(0, 15)}…` : t.providerName;
+    rows.push([
+      {
+        text: `📌 #${idx + 1} ${shortVisitor} → ${shortProvider}`,
+        callback_data: `qa:pin_idx:${idx}`,
+      },
+    ]);
+  });
+  return { inline_keyboard: rows };
+}
+
+function buildPersistentMenuKeyboard(): Record<string, unknown> {
+  const presets = getActiveQuickPresets().slice(0, 8);
+  const rows: Array<Array<{ text: string }>> = [];
+  for (let i = 0; i < presets.length; i += 2) {
+    rows.push(presets.slice(i, i + 2).map((p) => ({ text: p.label })));
+  }
+  rows.push([{ text: '📋 Threads' }, { text: '🔓 Unpin' }]);
+  return {
+    keyboard: rows,
+    resize_keyboard: true,
+    is_persistent: true,
+  };
+}
+
+async function answerTelegramCallbackQuery(callbackQueryId: string, text?: string) {
+  const token = telegramConfig.botToken;
+  if (!token || !callbackQueryId) return;
+  try {
+    await callTelegramApi(token, 'answerCallbackQuery', {
+      callback_query_id: callbackQueryId,
+      ...(text ? { text: text.slice(0, 190), show_alert: false } : {}),
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function registerTelegramBotCommands(token: string) {
+  if (!token) return;
+  try {
+    await callTelegramApi(token, 'setMyCommands', {
+      commands: [
+        { command: 'menu', description: 'Show zero-typing quick-reply keyboard' },
+        { command: 'threads', description: 'List active visitor threads with pin buttons' },
+        { command: 'unpin', description: 'Clear active thread pin' },
+        { command: 'help', description: 'Show Telegram dispatch instructions' },
+      ],
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
 async function sendTelegramText(
   chatId: string,
   html: string,
-  options?: { replyToMessageId?: number }
+  options?: { replyToMessageId?: number; replyMarkup?: Record<string, unknown> }
 ) {
   if (!telegramConfig.botToken || !chatId) return null;
   try {
@@ -723,6 +928,7 @@ async function sendTelegramText(
         parse_mode: 'HTML',
         disable_web_page_preview: true,
         ...(options?.replyToMessageId ? { reply_to_message_id: options.replyToMessageId } : {}),
+        ...(options?.replyMarkup ? { reply_markup: options.replyMarkup } : {}),
       }
     );
     if (!res.ok) {
@@ -773,21 +979,28 @@ async function ensureVercelTelegramWebhook(
   }
 
   try {
-    const info = await callTelegramApi<{ url?: string }>(telegramConfig.botToken, 'getWebhookInfo');
-    if (info.ok && info.result?.url === webhookUrl) {
+    const info = await callTelegramApi<{ url?: string; allowed_updates?: string[] }>(
+      telegramConfig.botToken,
+      'getWebhookInfo'
+    );
+    const hasCallbackSupport =
+      Array.isArray(info.result?.allowed_updates) &&
+      info.result.allowed_updates.includes('callback_query');
+    if (!force && info.ok && info.result?.url === webhookUrl && hasCallbackSupport) {
       lastRegisteredWebhookUrl = webhookUrl;
       lastWebhookVerifiedAt = now;
       return webhookUrl;
     }
     const setRes = await callTelegramApi(telegramConfig.botToken, 'setWebhook', {
       url: webhookUrl,
-      allowed_updates: ['message'],
+      allowed_updates: ['message', 'callback_query'],
       drop_pending_updates: false,
     });
     if (setRes.ok) {
       lastRegisteredWebhookUrl = webhookUrl;
       lastWebhookVerifiedAt = now;
       telegramLastError = null;
+      void registerTelegramBotCommands(telegramConfig.botToken);
       return webhookUrl;
     }
     telegramLastError = setRes.description || 'Failed to register Telegram webhook';
@@ -987,6 +1200,70 @@ function getProviderName(profileId: string, overrideName?: string): string {
   if (profile?.name) return String(profile.name);
   if (KNOWN_PROFILE_ID_TO_NAME[profileId]) return KNOWN_PROFILE_ID_TO_NAME[profileId];
   return profileId;
+}
+
+function getProviderProfileInfo(profileId: string) {
+  const match = state.profiles.find((p) => String(p.id || '') === profileId) as
+    | Record<string, unknown>
+    | undefined;
+  const name = (match?.name ? String(match.name) : '') || getProviderName(profileId);
+  const headline = (match?.headline ? String(match.headline) : '') || 'Private Session & Massage';
+  const rates = (match?.rates ? String(match.rates) : '') || 'Ask for current 30m / 60m session rates';
+  const city = (match?.locationCity ? String(match.locationCity) : '') || 'Midtown / Private Incall';
+  const escortInfo =
+    match?.escortInfo && typeof match.escortInfo === 'object'
+      ? (match.escortInfo as { services?: unknown[] })
+      : null;
+  const servicesList = Array.isArray(escortInfo?.services) && escortInfo.services.length > 0
+    ? escortInfo.services.map((s) => String(s))
+    : Array.isArray(match?.lookingFor) && (match.lookingFor as unknown[]).length > 0
+    ? (match.lookingFor as unknown[]).map((s) => String(s))
+    : ['Private Incall & Outcall'];
+  const services = servicesList.join(', ');
+  const rawStatus =
+    state.providerStatuses[profileId] ||
+    (match?.availabilityStatus ? String(match.availabilityStatus) : 'available');
+  const status =
+    rawStatus === 'in_session'
+      ? 'in a session (free soon)'
+      : rawStatus === 'offline'
+      ? 'taking bookings by appointment'
+      : 'available now';
+  const primaryImage =
+    (match?.image ? String(match.image).trim() : '') || getProviderImageCandidates(profileId)[0] || '';
+  return { name, headline, rates, city, services, status, primaryImage };
+}
+
+function renderTelegramTemplateText(template: string, profileId: string): string {
+  const info = getProviderProfileInfo(profileId);
+  return String(template || '')
+    .replace(/\{name\}/gi, info.name)
+    .replace(/\{headline\}/gi, info.headline)
+    .replace(/\{rates\}/gi, info.rates)
+    .replace(/\{city\}/gi, info.city)
+    .replace(/\{services\}/gi, info.services)
+    .replace(/\{status\}/gi, info.status)
+    .trim();
+}
+
+function renderTelegramPresetPayload(
+  preset: TelegramQuickPreset,
+  profileId: string
+): TelegramReplyPayload {
+  const renderedText = renderTelegramTemplateText(preset.message, profileId);
+  const info = getProviderProfileInfo(profileId);
+  if (preset.includePhoto && info.primaryImage) {
+    return {
+      mediaType: 'image',
+      imageUrl: info.primaryImage,
+      text: renderedText || undefined,
+      isExpiring: preset.isExpiring || undefined,
+      viewOnceSeconds: preset.isExpiring ? 10 : undefined,
+    };
+  }
+  return {
+    text: renderedText || `Hi, this is ${info.name}!`,
+  };
 }
 
 function recordTelegramMapping(tgMessageId: number, mapping: TelegramThreadMapping) {
@@ -1268,6 +1545,24 @@ interface TelegramUpdate {
     voice?: { file_id: string; duration?: number };
     location?: { latitude: number; longitude: number };
   };
+  callback_query?: {
+    id: string;
+    from: { id: number | string; username?: string; first_name?: string; last_name?: string };
+    message?: {
+      message_id: number;
+      chat: {
+        id: number | string;
+        type?: string;
+        title?: string;
+        username?: string;
+        first_name?: string;
+        last_name?: string;
+      };
+      text?: string;
+      caption?: string;
+    };
+    data?: string;
+  };
 }
 
 function extractTelegramMediaPayload(
@@ -1373,6 +1668,127 @@ function extractTelegramMediaPayload(
 }
 
 async function processTelegramUpdate(update: TelegramUpdate) {
+  if (update.callback_query) {
+    const cq = update.callback_query;
+    const chatIdStr = cq.message?.chat ? String(cq.message.chat.id) : '';
+    const data = String(cq.data || '').trim();
+
+    if (!telegramConfig.adminChatId || chatIdStr !== telegramConfig.adminChatId || !telegramConfig.enabled) {
+      await answerTelegramCallbackQuery(cq.id, '⚠️ Bridge disabled or unauthorized chat.');
+      return;
+    }
+
+    if (data.startsWith('qr:')) {
+      const presetId = data.slice(3);
+      const preset = getActiveQuickPresets().find((p) => p.id === presetId);
+      if (!preset) {
+        await answerTelegramCallbackQuery(cq.id, '⚠️ Preset no longer exists.');
+        return;
+      }
+      const target =
+        resolveThreadFromRepliedMessage(cq.message) ||
+        (state.pinnedTelegramThread ? { ...state.pinnedTelegramThread, createdAt: Date.now() } : null);
+      if (!target) {
+        await answerTelegramCallbackQuery(cq.id, '⚠️ Could not locate visitor thread. Tap All Threads.');
+        return;
+      }
+      const payload = renderTelegramPresetPayload(preset, target.profileId);
+      dispatchProviderReplyFromTelegram(target, payload);
+      const [, confirm] = await Promise.all([
+        answerTelegramCallbackQuery(cq.id, `✅ Sent "${preset.label}" to ${target.visitorLabel}`),
+        sendTelegramText(
+          chatIdStr,
+          `⚡ <b>Sent "${escapeHtml(preset.label)}"</b> → <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>`,
+          cq.message?.message_id ? { replyToMessageId: cq.message.message_id } : undefined
+        ),
+      ]);
+      if (confirm?.message_id) {
+        recordTelegramMapping(confirm.message_id, { ...target, createdAt: Date.now() });
+      }
+      return;
+    }
+
+    if (data === 'qa:pin') {
+      const target = resolveThreadFromRepliedMessage(cq.message);
+      if (!target) {
+        await answerTelegramCallbackQuery(cq.id, '⚠️ Thread not found on that message.');
+        return;
+      }
+      state.pinnedTelegramThread = target;
+      saveState();
+      await Promise.all([
+        answerTelegramCallbackQuery(cq.id, `📌 Pinned ${target.visitorLabel}`),
+        sendTelegramText(
+          chatIdStr,
+          `📌 <b>Pinned:</b> ${escapeHtml(target.visitorLabel)} → <b>${escapeHtml(
+            target.providerName
+          )}</b>\nTap any preset button below (or send photos/text) to deliver instantly.`,
+          { replyMarkup: buildPersistentMenuKeyboard() }
+        ),
+      ]);
+      return;
+    }
+
+    if (data === 'qa:threads') {
+      const active = getRecentActiveThreads();
+      state.lastListedTelegramThreads = active;
+      saveState();
+      if (active.length === 0) {
+        await answerTelegramCallbackQuery(cq.id, '📭 No active visitor threads.');
+        await sendTelegramText(chatIdStr, '📭 No active visitor conversations yet.');
+        return;
+      }
+      const lines = active.map((t, idx) => {
+        const conv = state.conversations[t.conversationId];
+        const unread = conv?.adminUnreadCount || 0;
+        const preview = conv?.lastMessage?.text
+          ? ` — "${escapeHtml(conv.lastMessage.text.slice(0, 40))}"`
+          : '';
+        return `<b>${idx + 1}.</b> ${escapeHtml(t.visitorLabel)} → <b>${escapeHtml(
+          t.providerName
+        )}</b>${unread > 0 ? ` (${unread} unread)` : ''}${preview}`;
+      });
+      lines.push('', '👇 <b>Tap a thread below to pin it</b>, then use bottom quick-reply buttons:');
+      await Promise.all([
+        answerTelegramCallbackQuery(cq.id, `📋 ${active.length} active threads`),
+        sendTelegramText(chatIdStr, lines.join('\n'), {
+          replyMarkup: buildThreadsInlineKeyboard(active),
+        }),
+      ]);
+      return;
+    }
+
+    if (data.startsWith('qa:pin_idx:')) {
+      const idx = Number(data.slice('qa:pin_idx:'.length));
+      let listed = state.lastListedTelegramThreads || [];
+      if (listed.length === 0) {
+        listed = getRecentActiveThreads();
+        state.lastListedTelegramThreads = listed;
+      }
+      const target = listed[idx];
+      if (!target) {
+        await answerTelegramCallbackQuery(cq.id, '⚠️ Thread expired. Tap All Threads again.');
+        return;
+      }
+      state.pinnedTelegramThread = target;
+      saveState();
+      await Promise.all([
+        answerTelegramCallbackQuery(cq.id, `📌 Pinned ${target.visitorLabel}`),
+        sendTelegramText(
+          chatIdStr,
+          `📌 <b>Pinned:</b> ${escapeHtml(target.visitorLabel)} → <b>${escapeHtml(
+            target.providerName
+          )}</b>\nTap any preset button below (or send photos/text) to deliver instantly.`,
+          { replyMarkup: buildPersistentMenuKeyboard() }
+        ),
+      ]);
+      return;
+    }
+
+    await answerTelegramCallbackQuery(cq.id);
+    return;
+  }
+
   const tgMsg = update.message;
   if (!tgMsg || !tgMsg.chat) return;
 
@@ -1409,12 +1825,12 @@ async function processTelegramUpdate(update: TelegramUpdate) {
         `🆔 <b>Your Chat ID:</b> <code>${escapeHtml(chatIdStr)}</code>`,
         statusLine,
         '',
-        `<b>Commands:</b>`,
-        `• Swipe/Reply to any visitor message with text or photos to reply as that provider`,
-        `• <code>/threads</code> — list recent active visitor conversations`,
-        `• <code>/use 1</code> — pin thread #1 so every photo or message delivers instantly`,
-        `• <code>/r 1 Your message</code> — reply to thread #1 (also works in photo captions)`,
-      ].join('\n')
+        `<b>Zero-Typing &amp; Reply Controls:</b>`,
+        `• Tap the inline quick-reply buttons attached to every visitor alert`,
+        `• Tap <b>📌 Pin Thread</b> + use the bottom preset keyboard`,
+        `• Or Swipe/Reply with custom text, photos, video, or voice notes`,
+      ].join('\n'),
+      isAuthorized ? { replyMarkup: buildPersistentMenuKeyboard() } : undefined
     );
     return;
   }
@@ -1424,30 +1840,45 @@ async function processTelegramUpdate(update: TelegramUpdate) {
   }
   if (!telegramConfig.enabled) return;
 
+  if (text === '/menu') {
+    await sendTelegramText(
+      chatIdStr,
+      state.pinnedTelegramThread
+        ? `⌨️ <b>Quick-Reply Menu Loaded</b>\n📌 Currently pinned: <b>${escapeHtml(
+            state.pinnedTelegramThread.visitorLabel
+          )} → ${escapeHtml(state.pinnedTelegramThread.providerName)}</b>`
+        : `⌨️ <b>Quick-Reply Menu Loaded</b>\nTap <b>📋 Threads</b> below or <b>📌 Pin Thread</b> on any visitor alert to send presets in 1 tap.`,
+      { replyMarkup: buildPersistentMenuKeyboard() }
+    );
+    return;
+  }
+
   if (text === '/help') {
     await sendTelegramText(
       chatIdStr,
       [
         `📘 <b>Telegram Dispatch Commands</b>`,
-        `• <b>Swipe/Reply</b> to any forwarded visitor alert to answer directly as that provider (text, photo, video, voice note, or location). Add <code>#once</code> in caption for View-Once 10s.`,
-        `• <code>/threads</code> — list the 8 newest visitor conversations`,
-        `• <code>/use &lt;num&gt;</code> — pin a thread for rapid back-and-forth photos &amp; text`,
+        `• <b>One-Tap Buttons:</b> Tap preset buttons right under any visitor alert to reply with zero typing.`,
+        `• <b>Swipe/Reply</b> to any forwarded visitor alert to answer with custom text, photo, video, voice note, or location. Add <code>#once</code> in caption for View-Once 10s.`,
+        `• <code>/menu</code> — open the persistent bottom quick-reply keyboard`,
+        `• <code>/threads</code> — list active conversations with 1-tap Pin buttons`,
+        `• <code>/use &lt;num&gt;</code> — pin a thread for rapid back-and-forth presets &amp; photos`,
         `• <code>/unpin</code> — clear the pinned thread`,
         `• <code>/r &lt;num&gt; [message]</code> — reply (or attach photo with caption) to thread #num`,
-        `• <code>/send &lt;num&gt;</code> — deliver the last queued image to thread #num`,
-      ].join('\n')
+      ].join('\n'),
+      { replyMarkup: buildPersistentMenuKeyboard() }
     );
     return;
   }
 
-  if (text === '/unpin' || text === '/clear') {
+  if (text === '/unpin' || text === '/clear' || text === '🔓 Unpin') {
     state.pinnedTelegramThread = null;
     saveState();
     await sendTelegramText(chatIdStr, '📌 Active thread pin cleared.');
     return;
   }
 
-  if (text === '/threads') {
+  if (text === '/threads' || text === '📋 Threads') {
     const active = getRecentActiveThreads();
     if (active.length === 0) {
       await sendTelegramText(chatIdStr, '📭 No active visitor conversations yet.');
@@ -1468,9 +1899,11 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     });
     lines.push(
       '',
-      'Reply with <code>/r 1 Your message</code> or pin with <code>/use 1</code> to send photos fast.'
+      '👇 Tap a thread below to pin it &amp; use zero-typing preset buttons:'
     );
-    await sendTelegramText(chatIdStr, lines.join('\n'));
+    await sendTelegramText(chatIdStr, lines.join('\n'), {
+      replyMarkup: buildThreadsInlineKeyboard(active),
+    });
     return;
   }
 
@@ -1493,7 +1926,8 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       chatIdStr,
       `📌 Pinned: <b>${escapeHtml(target.visitorLabel)} → ${escapeHtml(
         target.providerName
-      )}</b>\nAll photos & messages you send now deliver straight to this thread. Send <code>/unpin</code> when done.`
+      )}</b>\nTap any preset button below or send photos/text to deliver straight to this thread.`,
+      { replyMarkup: buildPersistentMenuKeyboard() }
     );
     return;
   }
@@ -1622,6 +2056,45 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     return;
   }
 
+  const matchedPreset = text && !text.startsWith('/')
+    ? getActiveQuickPresets().find((p) => p.label === text)
+    : undefined;
+  if (matchedPreset) {
+    if (!state.pinnedTelegramThread) {
+      const active = getRecentActiveThreads();
+      state.lastListedTelegramThreads = active;
+      saveState();
+      await sendTelegramText(
+        chatIdStr,
+        active.length > 0
+          ? `⚠️ Pin a thread first, or tap <b>📌 Pin Thread</b> on any visitor alert.\n\n👇 Tap a recent thread to pin it:`
+          : '📭 No active visitor threads yet.',
+        active.length > 0 ? { replyMarkup: buildThreadsInlineKeyboard(active) } : undefined
+      );
+      return;
+    }
+    const pinned = state.pinnedTelegramThread;
+    const payload = renderTelegramPresetPayload(matchedPreset, pinned.profileId);
+    dispatchProviderReplyFromTelegram(pinned, payload);
+    const [, confirm] = await Promise.all([
+      persistSharedState(),
+      sendTelegramText(
+        chatIdStr,
+        `⚡ <b>Sent "${escapeHtml(matchedPreset.label)}"</b> → <b>${escapeHtml(pinned.visitorLabel)}</b> as <b>${escapeHtml(
+          pinned.providerName
+        )}</b>`,
+        { replyToMessageId: tgMsg.message_id }
+      ),
+    ]);
+    if (confirm?.message_id) {
+      recordTelegramMapping(confirm.message_id, {
+        ...pinned,
+        createdAt: Date.now(),
+      });
+    }
+    return;
+  }
+
   if (state.pinnedTelegramThread && !text.startsWith('/')) {
     const payload = extractTelegramMediaPayload(tgMsg);
     if (payload) {
@@ -1667,7 +2140,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
           )}</b> — send <code>/send ${idx + 1}</code>`
       ),
       '',
-      `💡 Tip: Swipe/reply directly on any visitor alert, or send <code>/use 1</code> to pin a thread.`,
+      `💡 Tip: Swipe/reply directly on any visitor alert, or tap <b>📌 Pin Thread</b>.`,
     ];
     await sendTelegramText(chatIdStr, lines.join('\n'), { replyToMessageId: tgMsg.message_id });
     return;
@@ -1676,7 +2149,8 @@ async function processTelegramUpdate(update: TelegramUpdate) {
   if (text && !text.startsWith('/')) {
     await sendTelegramText(
       chatIdStr,
-      '↩️ Please <b>swipe/reply</b> directly to a visitor message to answer as that provider, or send <code>/threads</code> + <code>/use 1</code>.'
+      '↩️ Tap a quick-reply button under any visitor alert, swipe/reply directly, or tap <b>📋 Threads</b> to pin a visitor.',
+      { replyMarkup: buildPersistentMenuKeyboard() }
     );
   }
 }
@@ -1884,7 +2358,7 @@ async function sendTelegramPhoto(
   chatId: string,
   imageUrl: string,
   caption: string,
-  options?: { replyToMessageId?: number }
+  options?: { replyToMessageId?: number; replyMarkup?: Record<string, unknown> }
 ): Promise<{ message_id?: number } | null> {
   const token = telegramConfig.botToken;
   if (!token || !chatId) return null;
@@ -1903,6 +2377,7 @@ async function sendTelegramPhoto(
           caption,
           parse_mode: 'HTML',
           reply_to_message_id: options?.replyToMessageId,
+          ...(options?.replyMarkup ? { reply_markup: options.replyMarkup } : {}),
         }
       );
       if (res.ok && res.result) return { message_id: res.result.message_id };
@@ -1916,6 +2391,9 @@ async function sendTelegramPhoto(
       form.append('parse_mode', 'HTML');
       if (options?.replyToMessageId) {
         form.append('reply_to_message_id', String(options.replyToMessageId));
+      }
+      if (options?.replyMarkup) {
+        form.append('reply_markup', JSON.stringify(options.replyMarkup));
       }
       form.append('photo', new Blob([new Uint8Array(resolved.buf)], { type: resolved.mime }), resolved.filename);
       const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
@@ -1946,6 +2424,7 @@ async function sendTelegramPhoto(
           caption,
           parse_mode: 'HTML',
           reply_to_message_id: options?.replyToMessageId,
+          ...(options?.replyMarkup ? { reply_markup: options.replyMarkup } : {}),
         }
       );
       if (res.ok && res.result) {
@@ -2119,6 +2598,7 @@ async function forwardVisitorMessageToTelegram(
   };
 
   let sentMessageIds: number[] = [];
+  const replyMarkup = buildAlertInlineKeyboard();
 
   if (msg.imageUrl) {
     const groupIds =
@@ -2133,8 +2613,21 @@ async function forwardVisitorMessageToTelegram(
 
     if (groupIds && groupIds.length > 0) {
       sentMessageIds = groupIds;
+      const barRes = await sendTelegramText(
+        telegramConfig.adminChatId,
+        `⚡ <b>One-Tap Reply as ${safeProvider}</b> → ${safeVisitor}\n<code>ref:${escapeHtml(vid)}|${escapeHtml(profileId)}</code>`,
+        { replyToMessageId: groupIds[0], replyMarkup }
+      );
+      if (barRes?.message_id) {
+        sentMessageIds.push(barRes.message_id);
+      }
     } else {
-      const visitorPhotoRes = await sendTelegramPhoto(telegramConfig.adminChatId, msg.imageUrl, captionText);
+      const visitorPhotoRes = await sendTelegramPhoto(
+        telegramConfig.adminChatId,
+        msg.imageUrl,
+        captionText,
+        { replyMarkup }
+      );
       if (visitorPhotoRes?.message_id) {
         sentMessageIds = [visitorPhotoRes.message_id];
       }
@@ -2143,7 +2636,7 @@ async function forwardVisitorMessageToTelegram(
 
   if (sentMessageIds.length === 0) {
     const fullText = formatEnvelope(buildBodyLine(3500).bodyLine);
-    const textRes = await sendTelegramText(telegramConfig.adminChatId, fullText);
+    const textRes = await sendTelegramText(telegramConfig.adminChatId, fullText, { replyMarkup });
     if (textRes?.message_id) {
       sentMessageIds = [textRes.message_id];
     }
@@ -2370,6 +2863,34 @@ app.post('/api/chat/message', async (req, res) => {
     saveState();
 
     const resolvedRole = senderRole || (message.senderId === 'me' ? 'visitor' : 'escort');
+    if (resolvedRole !== 'escort') {
+      const hasAnyEscortReply = existing.messages.some((m) => m.senderId !== 'me');
+      if (
+        isAutoWelcomeEnabled() &&
+        getAutoWelcomeMessage().trim() &&
+        !hasAnyEscortReply &&
+        existing.messages.length === 1
+      ) {
+        const welcomeText = renderTelegramTemplateText(getAutoWelcomeMessage(), profileId);
+        if (welcomeText) {
+          dispatchProviderReplyFromTelegram(
+            {
+              conversationId: cid,
+              visitorId: vid,
+              visitorLabel: existing.visitorLabel || label,
+              profileId,
+              providerName:
+                typeof providerName === 'string' && providerName
+                  ? providerName
+                  : getProviderName(profileId),
+              createdAt: Date.now(),
+            },
+            { text: welcomeText }
+          );
+        }
+      }
+    }
+
     const forwardPromise =
       resolvedRole !== 'escort'
         ? forwardVisitorMessageToTelegram(
@@ -2806,6 +3327,8 @@ app.get('/api/admin/telegram/status', async (req, res) => {
 });
 
 app.post('/api/admin/telegram/config', async (req, res) => {
+  await hydrateSharedState();
+
   const {
     botToken,
     clearToken,
@@ -2814,6 +3337,9 @@ app.post('/api/admin/telegram/config', async (req, res) => {
     forwardMessages,
     forwardSignIns,
     forwardReports,
+    quickPresets,
+    autoWelcomeEnabled,
+    autoWelcomeMessage,
   } = req.body || {};
 
   let nextToken = telegramConfig.botToken;
@@ -2852,8 +3378,35 @@ app.post('/api/admin/telegram/config', async (req, res) => {
   if (typeof forwardSignIns === 'boolean') telegramConfig.forwardSignIns = forwardSignIns;
   if (typeof forwardReports === 'boolean') telegramConfig.forwardReports = forwardReports;
 
+  let presetChanged = false;
+  if (Array.isArray(quickPresets)) {
+    const normalized = normalizeQuickPresets(quickPresets);
+    telegramConfig.quickPresets = normalized;
+    state.telegramQuickPresets = normalized;
+    presetChanged = true;
+  }
+  if (typeof autoWelcomeEnabled === 'boolean') {
+    telegramConfig.autoWelcomeEnabled = autoWelcomeEnabled;
+    state.autoWelcomeEnabled = autoWelcomeEnabled;
+    presetChanged = true;
+  }
+  if (typeof autoWelcomeMessage === 'string') {
+    const cleanedWelcome = autoWelcomeMessage.trim().slice(0, 1200) || DEFAULT_AUTO_WELCOME_MESSAGE;
+    telegramConfig.autoWelcomeMessage = cleanedWelcome;
+    state.autoWelcomeMessage = cleanedWelcome;
+    presetChanged = true;
+  }
+  if (presetChanged) {
+    state.telegramPresetsUpdatedAt = Date.now();
+    saveState();
+  }
+
   saveTelegramConfig();
-  await ensureVercelTelegramWebhook(req, true);
+  await Promise.all([
+    ensureVercelTelegramWebhook(req, true),
+    presetChanged ? persistSharedState() : Promise.resolve(),
+    telegramConfig.botToken ? registerTelegramBotCommands(telegramConfig.botToken) : Promise.resolve(),
+  ]);
   res.json({ ok: true, status: getTelegramPublicStatus() });
 });
 
@@ -2926,16 +3479,18 @@ app.post('/api/admin/telegram/test', async (req, res) => {
     return;
   }
 
-  await ensureVercelTelegramWebhook(req, true);
+  await Promise.all([hydrateSharedState(), ensureVercelTelegramWebhook(req, true)]);
 
   const testCaption = [
     `✅ <b>Telegram Bridge Connected!</b>`,
     `🤖 Bot: @${escapeHtml(telegramConfig.botUsername || 'dispatch_bot')}`,
     '',
-    `Visitor sign-ins, exact GPS pins, and messages from your custom domain will arrive here instantly. Swipe/Reply to any visitor message to answer directly as that provider.`,
+    `Incoming visitor alerts include 1-tap quick-reply buttons below. You can also swipe/reply anytime.`,
   ].join('\n');
 
-  const sent = await sendTelegramText(telegramConfig.adminChatId, testCaption);
+  const sent = await sendTelegramText(telegramConfig.adminChatId, testCaption, {
+    replyMarkup: buildAlertInlineKeyboard(),
+  });
   if (!sent) {
     res.status(400).json({ error: telegramLastError || 'Failed to send test message.' });
     return;

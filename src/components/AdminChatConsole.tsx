@@ -44,6 +44,8 @@ import {
   Edit3,
   Users,
   ArrowLeft,
+  Plus,
+  Zap,
 } from 'lucide-react';
 import {
   Profile,
@@ -66,6 +68,7 @@ import {
   detectTelegramBridgeChats,
   sendTelegramBridgeTest,
   TelegramBridgeStatus,
+  TelegramQuickPreset,
 } from '../utils/chatSync';
 import { getConversationRecencyScore, sortMessagesByTime } from '../utils/timeUtils';
 import {
@@ -259,6 +262,12 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const [tgForwardMessages, setTgForwardMessages] = useState(true);
   const [tgForwardSignIns, setTgForwardSignIns] = useState(true);
   const [tgForwardReports, setTgForwardReports] = useState(true);
+  const [tgPresets, setTgPresets] = useState<TelegramQuickPreset[]>([]);
+  const [tgAutoWelcomeEnabled, setTgAutoWelcomeEnabled] = useState(false);
+  const [tgAutoWelcomeMsg, setTgAutoWelcomeMsg] = useState(
+    "Hey! Thanks for reaching out to {name} 😊 I'm currently {status} in {city}. What time were you looking to meet?"
+  );
+  const tgPresetsDirtyRef = useRef(false);
   const [tgBusy, setTgBusy] = useState(false);
   const [tgFeedback, setTgFeedback] = useState<string | null>(null);
   const [tgError, setTgError] = useState<string | null>(null);
@@ -665,7 +674,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   // -------------------------------------------------------------
   // TELEGRAM REMOTE REPLY BRIDGE HANDLERS
   // -------------------------------------------------------------
-  const applyTelegramStatus = (status: TelegramBridgeStatus | null) => {
+  const applyTelegramStatus = (status: TelegramBridgeStatus | null, forcePresets = false) => {
     if (!status) return;
     setTgStatus(status);
     setTgChatIdInput((prev) => status.adminChatId || prev);
@@ -673,6 +682,17 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
     setTgForwardMessages(status.forwardMessages);
     setTgForwardSignIns(status.forwardSignIns);
     setTgForwardReports(status.forwardReports);
+    if (forcePresets || !tgPresetsDirtyRef.current) {
+      if (Array.isArray(status.quickPresets)) {
+        setTgPresets(status.quickPresets);
+      }
+      if (typeof status.autoWelcomeEnabled === 'boolean') {
+        setTgAutoWelcomeEnabled(status.autoWelcomeEnabled);
+      }
+      if (typeof status.autoWelcomeMessage === 'string' && status.autoWelcomeMessage.trim()) {
+        setTgAutoWelcomeMsg(status.autoWelcomeMessage);
+      }
+    }
   };
 
   useEffect(() => {
@@ -701,8 +721,8 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
     };
   }, [isAuthenticated, mainTab, tgStatus?.adminChatId]);
 
-  const handleSaveTelegramBridge = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveTelegramBridge = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     setTgError(null);
     setTgFeedback(null);
     setTgBusy(true);
@@ -714,21 +734,52 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
         forwardMessages: tgForwardMessages,
         forwardSignIns: tgForwardSignIns,
         forwardReports: tgForwardReports,
+        quickPresets: tgPresets.length > 0 ? tgPresets : undefined,
+        autoWelcomeEnabled: tgAutoWelcomeEnabled,
+        autoWelcomeMessage: tgAutoWelcomeMsg.trim() || undefined,
       });
       if (!res.ok) {
         setTgError(res.error || 'Could not save Telegram settings.');
       } else if (res.status) {
-        applyTelegramStatus(res.status);
+        tgPresetsDirtyRef.current = false;
+        applyTelegramStatus(res.status, true);
         setTgTokenInput('');
         setTgFeedback(
           res.status.botUsername
-            ? `Saved! Connected to @${res.status.botUsername}.`
-            : 'Telegram settings saved.'
+            ? `Saved! Connected to @${res.status.botUsername} with ${res.status.quickPresets?.length || 0} quick-reply presets.`
+            : 'Telegram settings & zero-typing presets saved.'
         );
       }
     } finally {
       setTgBusy(false);
     }
+  };
+
+  const handleAddTelegramPreset = () => {
+    if (tgPresets.length >= 12) return;
+    tgPresetsDirtyRef.current = true;
+    const idx = tgPresets.length + 1;
+    setTgPresets((prev) => [
+      ...prev,
+      {
+        id: `custom_${Date.now().toString(36).slice(-5)}`,
+        label: `💬 Quick #${idx}`,
+        message: 'Hi! {name} is available in {city}. Let me know when you want to book.',
+        includePhoto: false,
+        isExpiring: false,
+      },
+    ]);
+  };
+
+  const handleUpdateTelegramPreset = (id: string, patch: Partial<TelegramQuickPreset>) => {
+    tgPresetsDirtyRef.current = true;
+    setTgPresets((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  };
+
+  const handleDeleteTelegramPreset = (id: string) => {
+    if (tgPresets.length <= 1) return;
+    tgPresetsDirtyRef.current = true;
+    setTgPresets((prev) => prev.filter((p) => p.id !== id));
   };
 
   const handleDetectTelegramChat = async () => {
@@ -2949,7 +3000,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                   </div>
                   <p>1. Create a bot via <span className="text-sky-300 font-mono">@BotFather</span> on Telegram and paste its Bot Token below.</p>
                   <p>2. Send <span className="text-sky-300 font-mono">/start</span> to your bot{tgStatus?.botUsername ? ` (@${tgStatus.botUsername})` : ''}, then click <strong>Detect ID</strong> (or wait a few seconds for it to appear below).</p>
-                  <p>3. Whenever a visitor chats with a provider, swipe/reply to that alert in Telegram (text, photo, or voice note) — or use <span className="text-sky-300 font-mono">/threads</span> &amp; <span className="text-sky-300 font-mono">/r 1 message</span> — and it delivers straight to that visitor as the provider.</p>
+                  <p>3. Every visitor alert arrives with <strong>1-Tap Quick-Reply Buttons</strong> attached automatically, plus a persistent bottom preset keyboard (<span className="text-sky-300 font-mono">/menu</span>) so you can answer or send provider rates, incall info, and photos with <strong>zero typing</strong>.</p>
                 </div>
 
                 {tgStatus && tgStatus.sharedStorageConfigured === false && typeof window !== 'undefined' && !/localhost|127\.0\.0\.1|\.run\.app$/i.test(window.location.hostname) && (
@@ -3086,6 +3137,166 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                       />
                       <span className="text-neutral-200">Forward Moderation Reports</span>
                     </label>
+                  </div>
+
+                  {/* Zero-Typing Bot Quick-Reply Presets & Auto-Welcome */}
+                  <div className="pt-3 mt-1 border-t border-white/10 space-y-3">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div>
+                        <h4 className="text-xs font-black uppercase tracking-wider text-sky-300 flex items-center gap-1.5">
+                          <Zap className="w-3.5 h-3.5 text-sky-400" />
+                          <span>Zero-Typing Telegram Quick-Reply Buttons</span>
+                        </h4>
+                        <p className="text-[11px] text-neutral-400 mt-0.5">
+                          Tap any button directly on a Telegram visitor alert to reply without typing. Placeholders:{' '}
+                          <span className="font-mono text-sky-300/90">
+                            {'{name}'} {'{rates}'} {'{city}'} {'{headline}'} {'{services}'} {'{status}'}
+                          </span>
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAddTelegramPreset}
+                        disabled={tgPresets.length >= 12}
+                        className="px-2.5 py-1.5 bg-sky-500/20 hover:bg-sky-500/30 disabled:opacity-40 text-sky-200 border border-sky-500/40 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add Button</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                      {tgPresets.map((preset, idx) => (
+                        <div
+                          key={preset.id}
+                          className="p-3 rounded-xl bg-black/45 border border-white/10 space-y-2"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-black text-neutral-500 w-5 shrink-0">
+                              #{idx + 1}
+                            </span>
+                            <input
+                              type="text"
+                              value={preset.label}
+                              maxLength={32}
+                              onChange={(e) =>
+                                handleUpdateTelegramPreset(preset.id, { label: e.target.value })
+                              }
+                              placeholder="Button label (e.g. ✅ Available Now)"
+                              className="flex-1 min-w-0 bg-black/60 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white placeholder-neutral-500 focus:outline-none focus:border-sky-400"
+                            />
+                            {tgPresets.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTelegramPreset(preset.id)}
+                                title="Remove preset button"
+                                className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-300 border border-red-500/20 cursor-pointer shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          <textarea
+                            rows={2}
+                            value={preset.message}
+                            onChange={(e) =>
+                              handleUpdateTelegramPreset(preset.id, { message: e.target.value })
+                            }
+                            placeholder="Message delivered to visitor when tapped..."
+                            className="w-full bg-black/60 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-sky-400 resize-y"
+                          />
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <div className="flex flex-wrap items-center gap-3">
+                              <label className="flex items-center gap-1.5 text-neutral-300 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(preset.includePhoto)}
+                                  onChange={(e) =>
+                                    handleUpdateTelegramPreset(preset.id, {
+                                      includePhoto: e.target.checked,
+                                      isExpiring: e.target.checked ? preset.isExpiring : false,
+                                    })
+                                  }
+                                  className="accent-sky-400 w-3.5 h-3.5"
+                                />
+                                <span>Attach Provider Photo</span>
+                              </label>
+                              {preset.includePhoto && (
+                                <label className="flex items-center gap-1.5 text-amber-300 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(preset.isExpiring)}
+                                    onChange={(e) =>
+                                      handleUpdateTelegramPreset(preset.id, {
+                                        isExpiring: e.target.checked,
+                                      })
+                                    }
+                                    className="accent-amber-400 w-3.5 h-3.5"
+                                  />
+                                  <span>10s View-Once</span>
+                                </label>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap gap-1">
+                              {['{name}', '{rates}', '{city}', '{services}'].map((token) => (
+                                <button
+                                  key={token}
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateTelegramPreset(preset.id, {
+                                      message: preset.message
+                                        ? `${preset.message}${preset.message.endsWith(' ') ? '' : ' '}${token}`
+                                        : token,
+                                    })
+                                  }
+                                  className="px-1.5 py-0.5 rounded bg-white/5 hover:bg-sky-500/20 text-[10px] font-mono text-neutral-300 hover:text-sky-200 border border-white/10 cursor-pointer"
+                                >
+                                  +{token}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Optional Auto-Welcome on First Visitor Message */}
+                    <div className="p-3 rounded-xl bg-black/45 border border-white/10 space-y-2">
+                      <label className="flex items-center justify-between gap-2 cursor-pointer">
+                        <div>
+                          <span className="text-xs font-bold text-white block">
+                            Auto-Welcome on First Visitor Message
+                          </span>
+                          <span className="text-[11px] text-neutral-400">
+                            Automatically sends an instant provider-aware greeting the first time a visitor messages, even before you tap Telegram.
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={tgAutoWelcomeEnabled}
+                          onChange={(e) => {
+                            tgPresetsDirtyRef.current = true;
+                            setTgAutoWelcomeEnabled(e.target.checked);
+                          }}
+                          className="accent-sky-400 w-4 h-4 shrink-0"
+                        />
+                      </label>
+                      {tgAutoWelcomeEnabled && (
+                        <textarea
+                          rows={2}
+                          value={tgAutoWelcomeMsg}
+                          onChange={(e) => {
+                            tgPresetsDirtyRef.current = true;
+                            setTgAutoWelcomeMsg(e.target.value);
+                          }}
+                          placeholder="Auto-welcome message using {name}, {status}, {city}..."
+                          className="w-full bg-black/60 border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-sky-400"
+                        />
+                      )}
+                    </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5 pt-1">
