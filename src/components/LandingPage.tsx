@@ -640,8 +640,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </p>
           <a
             href="https://MyEscort.Network"
-            target="_blank"
-            rel="noopener noreferrer"
             className="hover:text-[#ffce00] transition-colors underline underline-offset-2"
           >
             MyEscort.Network - Free Escort Ads Directory

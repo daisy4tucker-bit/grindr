@@ -682,8 +682,6 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
         <p className="text-[11px] text-neutral-500 mt-2">
           <a
             href="https://MyEscort.Network"
-            target="_blank"
-            rel="noopener noreferrer"
             className="hover:text-[#ffce00] transition-colors underline underline-offset-2"
           >
             MyEscort.Network - Free Escort Ads Directory
