@@ -284,6 +284,19 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
 
       {/* Main Auth Stack */}
       <main className="relative z-10 w-full max-w-[390px] mx-auto flex-1 flex flex-col justify-center py-6">
+        {stepMode === 'main' && (
+          <div className="mb-6">
+            <button
+              type="button"
+              onClick={onVisitAsVisitor}
+              className="w-full h-12 rounded-full bg-[#1e1e22] hover:bg-[#28282d] active:scale-[0.99] border border-white/10 text-white font-semibold text-[15px] transition-all cursor-pointer flex items-center justify-center gap-2.5 shadow-lg"
+            >
+              <Compass className="w-5 h-5 text-[#ffce00] shrink-0" />
+              <span>Visit Web as a Visitor</span>
+            </button>
+          </div>
+        )}
+
         {/* Centered Brand Logo & Wordmark matching mobile Sign-In screen */}
         <div className="flex items-center justify-center gap-2.5 mb-8">
           <GrindrLogo iconOnly size={30} color="#ffce00" />
@@ -622,15 +635,6 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
               >
                 <AppleIcon />
                 <span>Sign In With Apple</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={onVisitAsVisitor}
-                className="w-full h-12 rounded-full bg-white/10 hover:bg-white/15 active:scale-[0.99] border border-white/20 text-white font-semibold text-[15px] transition-all cursor-pointer flex items-center justify-center gap-2.5 mt-3"
-              >
-                <Compass className="w-4 h-4 text-[#ffce00]" />
-                <span>Visit Web as a Visitor</span>
               </button>
             </div>
           </div>
