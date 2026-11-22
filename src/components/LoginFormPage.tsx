@@ -43,6 +43,7 @@ interface LoginFormPageProps {
     coords?: ExactCoordsPayload;
     locationStatus?: 'granted' | 'denied' | 'unavailable';
   }) => void;
+  onVisitAsVisitor: () => void;
   onBackToHome: () => void;
   onOpenInfo?: (type: InfoModalType) => void;
 }
@@ -86,6 +87,7 @@ const AppleIcon: React.FC = () => (
 
 export const LoginFormPage: React.FC<LoginFormPageProps> = ({
   onLoginSuccess,
+  onVisitAsVisitor,
   onBackToHome,
   onOpenInfo,
 }) => {
@@ -620,6 +622,15 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
               >
                 <AppleIcon />
                 <span>Sign In With Apple</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onVisitAsVisitor}
+                className="w-full h-12 rounded-full bg-white/10 hover:bg-white/15 active:scale-[0.99] border border-white/20 text-white font-semibold text-[15px] transition-all cursor-pointer flex items-center justify-center gap-2.5 mt-3"
+              >
+                <Compass className="w-4 h-4 text-[#ffce00]" />
+                <span>Visit Web as a Visitor</span>
               </button>
             </div>
           </div>

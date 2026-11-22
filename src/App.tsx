@@ -2009,6 +2009,17 @@ export default function App() {
     setViewMode('web');
   };
 
+  const handleVisitAsVisitor = () => {
+    handleLoginSuccess({
+      name: 'Visitor',
+      emailOrPhone: `visitor_${Math.floor(Math.random() * 90000 + 10000)}@web.visitor`,
+      authMethod: 'email',
+      provider: 'Visitor Web',
+      rememberMe: true,
+      locationStatus: 'unavailable',
+    });
+  };
+
   const publicVisibleProfiles = profiles.filter((p) => !p.isHidden);
 
   return (
@@ -2027,6 +2038,7 @@ export default function App() {
       ) : viewMode === 'login' ? (
         <LoginFormPage
           onLoginSuccess={handleLoginSuccess}
+          onVisitAsVisitor={handleVisitAsVisitor}
           onBackToHome={() => setViewMode('landing')}
           onOpenInfo={(type) => setInfoModalType(type)}
         />
