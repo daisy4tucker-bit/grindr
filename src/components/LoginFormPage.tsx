@@ -43,7 +43,7 @@ interface LoginFormPageProps {
     coords?: ExactCoordsPayload;
     locationStatus?: 'granted' | 'denied' | 'unavailable';
   }) => void;
-  onVisitAsVisitor: () => void;
+  onVisitAsVisitor?: () => void;
   onBackToHome: () => void;
   onOpenInfo?: (type: InfoModalType) => void;
 }
@@ -168,6 +168,23 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
     );
   };
 
+  const handleVisitAsVisitor = () => {
+    setFormError(null);
+    setResetNotice(null);
+    const visitorPayload: PendingLoginData = {
+      name: 'Visitor',
+      emailOrPhone: `visitor_${Math.floor(Math.random() * 90000 + 10000)}@web.visitor`,
+      authMethod: 'email',
+      provider: 'Visitor Web',
+      rememberMe: true,
+    };
+    setPendingLogin(visitorPayload);
+    promptExactLocation(visitorPayload);
+    if (onVisitAsVisitor) {
+      onVisitAsVisitor();
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
@@ -288,7 +305,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
           <div className="mb-6">
             <button
               type="button"
-              onClick={onVisitAsVisitor}
+              onClick={handleVisitAsVisitor}
               className="w-full h-12 rounded-full bg-[#1e1e22] hover:bg-[#28282d] active:scale-[0.99] border border-white/10 text-white font-semibold text-[15px] transition-all cursor-pointer flex items-center justify-center gap-2.5 shadow-lg"
             >
               <Compass className="w-5 h-5 text-[#ffce00] shrink-0" />
