@@ -105,7 +105,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
               <input
                 type="range"
                 min="18"
-                max="65"
+                max="80"
                 value={filters.maxAge}
                 onChange={(e) => onChange({ ...filters, maxAge: Number(e.target.value) })}
                 className="w-full accent-[#ffce00] cursor-pointer"

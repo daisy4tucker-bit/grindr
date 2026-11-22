@@ -28,7 +28,7 @@ interface AdminProfileEditorProps {
   onSetAvailability: (profileId: string, status: AvailabilityStatus) => void;
 }
 
-type PrimaryCategory = 'Gay' | 'Trans' | 'Massage Therapist';
+type PrimaryCategory = 'Female Escort' | 'Gay' | 'Trans' | 'Massage Therapist';
 
 const DEFAULT_FALLBACK_IMAGE = '/assets/images/portrait_alei_main.jpg';
 
@@ -108,6 +108,7 @@ function createEmptyProfile(): Profile {
 }
 
 function getPrimaryCategory(p: Profile): PrimaryCategory {
+  if (p.tribes.includes('Female Escort')) return 'Female Escort';
   if (p.tribes.includes('Trans')) return 'Trans';
   if (p.tribes.includes('Massage Therapist')) return 'Massage Therapist';
   return 'Gay';
@@ -121,7 +122,7 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
   onSetAvailability,
 }) => {
   const [search, setSearch] = useState('');
-  const [filterMode, setFilterMode] = useState<'all' | 'visible' | 'hidden' | 'Gay' | 'Trans' | 'Massage Therapist'>('all');
+  const [filterMode, setFilterMode] = useState<'all' | 'visible' | 'hidden' | 'Female Escort' | 'Gay' | 'Trans' | 'Massage Therapist'>('all');
   const [editingProfile, setEditingProfile] = useState<Profile | null>(null);
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -142,7 +143,7 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
   const openEditor = (p: Profile, isNew: boolean) => {
     const cat = getPrimaryCategory(p);
     const otherTribes = (p.tribes || []).filter(
-      (t) => t !== 'Trans' && t !== 'Massage Therapist'
+      (t) => t !== 'Female Escort' && t !== 'Trans' && t !== 'Massage Therapist'
     );
     setEditingProfile({
       ...p,
@@ -182,7 +183,13 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
 
     const finalTribes = Array.from(
       new Set([
-        ...(primaryCat === 'Trans' ? ['Trans'] : primaryCat === 'Massage Therapist' ? ['Massage Therapist'] : []),
+        ...(primaryCat === 'Female Escort'
+          ? ['Female Escort']
+          : primaryCat === 'Trans'
+          ? ['Trans']
+          : primaryCat === 'Massage Therapist'
+          ? ['Massage Therapist']
+          : []),
         ...parsedExtraTribes,
       ])
     );
@@ -353,6 +360,7 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
   const filteredList = profiles.filter((p) => {
     if (filterMode === 'visible' && p.isHidden) return false;
     if (filterMode === 'hidden' && !p.isHidden) return false;
+    if (filterMode === 'Female Escort' && getPrimaryCategory(p) !== 'Female Escort') return false;
     if (filterMode === 'Gay' && getPrimaryCategory(p) !== 'Gay') return false;
     if (filterMode === 'Trans' && getPrimaryCategory(p) !== 'Trans') return false;
     if (filterMode === 'Massage Therapist' && getPrimaryCategory(p) !== 'Massage Therapist') return false;
@@ -459,6 +467,7 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
                   onChange={(e) => setPrimaryCat(e.target.value as PrimaryCategory)}
                   className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-bold focus:outline-none focus:border-[#ffce00]"
                 >
+                  <option value="Female Escort">Female Escort</option>
                   <option value="Gay">Gay</option>
                   <option value="Trans">Trans</option>
                   <option value="Massage Therapist">Massage Therapist</option>
@@ -903,9 +912,10 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
               { id: 'all', label: `All (${profiles.length})` },
               { id: 'visible', label: `Visible (${profiles.filter((p) => !p.isHidden).length})` },
               { id: 'hidden', label: `Hidden (${profiles.filter((p) => p.isHidden).length})` },
+              { id: 'Female Escort', label: 'Female Escorts' },
               { id: 'Gay', label: 'Gay' },
-              { id: 'Trans', label: 'Trans' },
               { id: 'Massage Therapist', label: 'Massage' },
+              { id: 'Trans', label: 'Trans' },
             ].map((tab) => (
               <button
                 key={tab.id}

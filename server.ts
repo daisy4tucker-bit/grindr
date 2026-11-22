@@ -33,7 +33,7 @@ interface TelegramQuickPreset {
   isExpiring?: boolean;
 }
 
-const DEFAULT_AUTO_WELCOME_ENABLED = true;
+const DEFAULT_AUTO_WELCOME_ENABLED = false;
 
 const DEFAULT_AUTO_WELCOME_MESSAGE =
   'Hey! Thanks for reaching out to {name} 😊 how may i serve you ?\nWhat time were you looking to meet?';
@@ -1725,9 +1725,13 @@ const KNOWN_PROFILE_NAME_TO_ID: Record<string, string> = {
   'camila-star': 'massage-new-3',
   'elena-star': 'massage-new-8',
   'luna-healing': 'massage-new-9',
-  'sofia-zen': 'massage-new-10',
-  'lily-touch': 'massage-new-10',
-  'lily - touch': 'massage-new-10',
+  sophia: 'female-escort-1',
+  victoria: 'female-escort-2',
+  natalia: 'female-escort-3',
+  aria: 'female-escort-4',
+  scarlett: 'female-escort-5',
+  nadia: 'female-escort-6',
+  gabriella: 'female-escort-7',
 };
 
 function resolveProfileIdByNameOrId(rawName: string): string {
@@ -3427,9 +3431,44 @@ async function startServer() {
   });
 
   if (process.env.NODE_ENV !== 'production') {
+    if (!process.env.DISABLE_HMR) {
+      process.env.DISABLE_HMR = 'true';
+    }
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false, ws: false, watch: null },
       appType: 'spa',
+    });
+    app.use((req, res, next) => {
+      if (req.path !== '/@vite/client' && req.path !== '/bundledDevClient.mjs') {
+        next();
+        return;
+      }
+      const chunks: Buffer[] = [];
+      const origEnd = res.end.bind(res);
+      res.write = ((chunk: unknown) => {
+        if (chunk) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+        }
+        return true;
+      }) as typeof res.write;
+      res.end = ((chunk?: unknown, ...rest: unknown[]) => {
+        if (chunk && typeof chunk !== 'function') {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+        }
+        if (res.statusCode === 204 || res.statusCode === 304 || chunks.length === 0) {
+          return (origEnd as (...args: unknown[]) => unknown)(chunk, ...rest) as ReturnType<typeof res.end>;
+        }
+        const body = Buffer.concat(chunks)
+          .toString('utf8')
+          .replace(
+            'transport.connect(createHMRHandler(handleMessage));',
+            '/* HMR disabled */'
+          );
+        res.removeHeader('Content-Length');
+        res.removeHeader('ETag');
+        return origEnd(body);
+      }) as typeof res.end;
+      next();
     });
     app.use(vite.middlewares);
   } else {

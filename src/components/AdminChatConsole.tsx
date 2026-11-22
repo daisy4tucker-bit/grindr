@@ -325,7 +325,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const [mobileChatView, setMobileChatView] = useState<'list' | 'chat'>('list');
   const [showMobileIntel, setShowMobileIntel] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState<
-    'all' | 'active' | 'unread' | 'massage' | 'escorts' | 'gay'
+    'all' | 'active' | 'unread' | 'female' | 'massage' | 'escorts' | 'gay'
   >('all');
   const [chatSearchQuery, setChatSearchQuery] = useState('');
 
@@ -467,11 +467,14 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
       const p = item.profile;
       if (categoryFilter === 'active' && !item.hasConversation) return false;
       if (categoryFilter === 'unread' && getAdminUnreadCount(item.conv) <= 0) return false;
+      if (categoryFilter === 'female' && !p.tribes.includes('Female Escort')) return false;
       if (categoryFilter === 'massage' && !p.tribes.includes('Massage Therapist')) return false;
       if (categoryFilter === 'escorts' && !p.tribes.includes('Trans')) return false;
       if (
         categoryFilter === 'gay' &&
-        (p.tribes.includes('Trans') || p.tribes.includes('Massage Therapist'))
+        (p.tribes.includes('Female Escort') ||
+          p.tribes.includes('Trans') ||
+          p.tribes.includes('Massage Therapist'))
       ) {
         return false;
       }
@@ -1622,9 +1625,10 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                     { id: 'all', label: `All (${threadList.length})` },
                     { id: 'active', label: `Active (${activeThreadsCount})` },
                     { id: 'unread', label: `Unread (${totalUnreadAcrossAll})` },
+                    { id: 'female', label: 'Female' },
+                    { id: 'gay', label: 'Gay' },
                     { id: 'massage', label: 'Massage' },
                     { id: 'escorts', label: 'Trans' },
-                    { id: 'gay', label: 'Gay' },
                   ].map((cat) => (
                     <button
                       key={cat.id}

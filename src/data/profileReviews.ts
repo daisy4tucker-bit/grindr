@@ -463,36 +463,247 @@ const SEED_REVIEWS_BY_PROFILE: Record<string, Array<Omit<ProfileReview, 'id' | '
   ],
 };
 
-const FALLBACK_TEMPLATES: Array<Omit<ProfileReview, 'id' | 'profileId'>> = [
-  {
-    authorName: 'Liam K.',
-    rating: 5,
-    comment:
-      'Verified photos and prompt replies. Smooth, discreet meetup with zero hassle.',
-    dateFormatted: 'Nov 10',
-    createdAt: 1794297600000,
-    isVerified: true,
-    tag: 'Verified Meet',
-  },
-  {
-    authorName: 'Jordan V.',
-    rating: 5,
-    comment:
-      'Friendly energy and very respectful. Everything matched what was listed on the profile.',
-    dateFormatted: 'Nov 4',
-    createdAt: 1793779200000,
-    isVerified: true,
-    tag: 'Great Vibes',
-  },
+const REVIEW_AUTHORS = [
+  'Marcus T.',
+  'David L.',
+  'Anthony R.',
+  'Liam K.',
+  'Carlos M.',
+  'Alex P.',
+  'Christian B.',
+  'Jason W.',
+  'Roberto S.',
+  'Julian F.',
+  'Tyler N.',
+  'Brian C.',
+  'Sam E.',
+  'Eric H.',
+  'Derek O.',
+  'Nathan K.',
+  'Jordan V.',
+  'Brandon M.',
+  'Devon K.',
+  'Trevor L.',
+  'Marc D.',
+  'Samir K.',
+  'Victor S.',
+  'Keith W.',
+  'Owen B.',
 ];
 
+const REVIEW_DATES = [
+  'Nov 20',
+  'Nov 18',
+  'Nov 16',
+  'Nov 14',
+  'Nov 12',
+  'Nov 10',
+  'Nov 08',
+  'Nov 06',
+  'Nov 04',
+  'Nov 02',
+  'Oct 30',
+  'Oct 28',
+  'Oct 26',
+  'Oct 24',
+  'Oct 22',
+  'Oct 20',
+];
+
+const REVIEW_TAGS = [
+  'Verified Meet',
+  'Incall',
+  'Outcall',
+  'Great Vibes',
+  'VIP Session',
+  '5 Stars',
+];
+
+const POOL_FEMALE_ESCORTS = [
+  'Absolute sweetheart and 100% real photos. Unhurried, attentive, and made the evening magical.',
+  'Booked a 2-hour outcall to my hotel. She arrived on time, looked breathtaking in person, and smelled amazing.',
+  'Great conversation over drinks first, then an unforgettable, relaxing session. Highly recommended.',
+  'Spotless private incall setup, wonderful welcoming energy, and zero rush. Will definitely book again.',
+  'The full GFE was authentic and warm. She knows how to make a gentleman feel genuinely appreciated.',
+  'Incredible Nuru and full body rub. Melted all the week’s tension away in minutes.',
+  'Super communicative on chat before meeting, discreet, and completely respectful of privacy.',
+  'Even prettier than her pictures! Sweet smile, gentle touch, and amazing chemistry.',
+  'Smooth and professional communication. Everything promised on her profile was delivered with a smile.',
+  'Classy, charming, and delightful company. Truly top tier.',
+  'Very relaxed and accommodating. She has a way of making you feel completely at ease right away.',
+  'One of the best experiences in the city. Punctual, polite, and gorgeous.',
+  'Discreet VIP session that exceeded every expectation. Can’t wait for our next appointment.',
+  'Warm, affectionate, and genuine. A breath of fresh air.',
+  'Her massage skills are phenomenal—left feeling revitalized and stress-free.',
+  'Flawless meetup from start to finish. 5 stars all the way.',
+  'Elegance, poise, and playful sensuality all in one. Exceeded every desire.',
+  'Booking was quick and easy. Attentive, sweet, and stunning in person.',
+  'Top-notch discretion and wonderful presence. Made me feel like the only man in the room.',
+  'Effortless vibe and true high-class companionship. Will be a regular whenever I visit.',
+];
+
+const POOL_TRANS_ESCORTS = [
+  'Stunning in person—flawless skin, welcoming smile, and an immaculate private place. True 5-star experience.',
+  'She was prompt, gorgeous, and made me feel completely at ease. 100% real photos.',
+  'Sensual, feminine, and so sweet. Time flew by during our evening session.',
+  'Unbelievable charm and unhurried touch. Easily the highlight of my trip.',
+  'Professional, discreet, and warmhearted. Beautiful host and lovely space.',
+  'Her touch is soft, attentive, and deeply relaxing. Truly exceptional companion.',
+  'Felt like meeting an old friend—zero awkwardness, pure chemistry.',
+  'Breathtaking beauty with a magnetic personality. Highly recommend.',
+  'Spotless setup, great music, and thoughtful hospitality. Loved every minute.',
+  'Sweet voice, dazzling smile, and completely respectful of boundaries.',
+  'Super reliable on timing and communication. Exceeded all expectations.',
+  'A goddess in every sense. Gracious, unhurried, and very attentive.',
+  'Discreet hotel outcall was smooth and stress-free. 10/10.',
+  'Warm botanical oil massage followed by wonderful intimacy. Can’t wait to return.',
+  'The genuine connection made all the difference. An absolute gem.',
+  'Polite, punctual, and mesmerizingly beautiful. Five stars.',
+  'Soft and welcoming energy throughout. Completely made my week.',
+  'Very natural connection and completely authentic. Will see her again soon.',
+  'Outstanding service, clean and private. Everything you could ask for.',
+  'One of the sweetest people I have ever met on this platform.',
+];
+
+const POOL_MASSAGE_THERAPY = [
+  'Incredible technique! Relieved chronic shoulder and back tension in a single session.',
+  'Peaceful, candlelit studio that immediately puts you in a state of calm. Warm organic oils were amazing.',
+  'Professional, intuitive, and deeply therapeutic touch. The Nuru and deep tissue combination is unbeatable.',
+  'Certified therapist who really understands muscle anatomy and tension relief. Slept like a baby afterwards.',
+  'The table experience was heavenly. Clean sheets, soothing acoustics, and respectful energy.',
+  'Extremely welcoming and attentive to pressure preferences. One of the best body rubs I have received.',
+  'Punctual outcall session at my residence. Brought a professional setup and created a serene oasis.',
+  'Soothing hands, grounding energy, and effortless relaxation. Truly revitalizing.',
+  'Great communication before the appointment. Spotless hygiene and top-tier professionalism.',
+  'Helped relieve severe workout soreness. Her stretching and pressure point work is gold.',
+  'Warm eucalyptus and botanical oils smelled incredible. Left feeling ten years younger.',
+  'Unhurried, attentive, and respectful throughout. Highly recommended for wellness seekers.',
+  'Sensorial journey from start to finish. The hot stone and warm oil rubdown was pure bliss.',
+  'Compassionate and skilled practitioner. Felt safe, relaxed, and deeply cared for.',
+  'Worth every penny. Booking recurring appointments on my monthly visits.',
+  'Five-star massage therapy in a discreet, upscale setting.',
+  'Relaxed my nervous system completely. Unmatched tension relief.',
+  'Very clean, warm towels, and attentive to every sore muscle.',
+  'Pure relaxation from head to toe. Best massage in the area by far.',
+  'Thoughtful, professional, and genuinely rejuvenating bodywork.',
+];
+
+const POOL_GENERAL_AND_GAY = [
+  'Pictures are 100% accurate and he looks even better in person. Super chill energy, spotless incall, and zero rush.',
+  'Great conversationalist and very attentive. Communication before meeting was quick and discreet.',
+  'Booked a 90-minute evening session—warm, muscular, and genuinely made the whole time feel effortless.',
+  'Gentle giant energy. Huge frame, super respectful of boundaries, and smelled amazing.',
+  'Right on time for outcall at my hotel. Easygoing, confident, and unforgettable physique.',
+  'Sweet, handsome, and really responsive over chat. Had a great time hanging out first.',
+  'Polished, charming, and effortless chemistry right away. Easily one of the best experiences.',
+  'Discreet luxury apartment setup and completely matches his photos. Will definitely see him again.',
+  'Athletic, energetic, and 100% real. Kept the mood fun and relaxed the whole evening.',
+  'Super laid-back and attentive. Made me feel comfortable within five minutes.',
+  'Fast replies, honest photos, and great sense of humor. Highly recommend.',
+  'Fit, respectful, and made sure everything was comfortable from start to finish.',
+  'Smart, handsome, and totally genuine. Time flew by—already planning our next meetup.',
+  'Adorable smile, super clean studio, and great company. Exceeded every expectation.',
+  'Warm charm, athletic build, and great vibe. 10/10.',
+  'Punctual, polite, and totally matches his album. Would book again without hesitation.',
+  'Incredible physique and even nicer personality. Smooth communication throughout.',
+  'Great energy from start to finish. Felt completely natural and fun.',
+  'Spotless place and super respectful host. Highly recommended.',
+  'Honest, attractive, and great host. Looking forward to catching up again.',
+];
+
+function getProfileHash(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) {
+    h = (h << 5) - h + id.charCodeAt(i);
+    h |= 0;
+  }
+  return Math.abs(h);
+}
+
+function selectReviewPool(id: string): string[] {
+  const lower = id.toLowerCase();
+  if (
+    lower.startsWith('female-escort') ||
+    lower.includes('sophia') ||
+    lower.includes('victoria') ||
+    lower.includes('natalia') ||
+    lower.includes('aria') ||
+    lower.includes('scarlett') ||
+    lower.includes('nadia') ||
+    lower.includes('gabriella')
+  ) {
+    return POOL_FEMALE_ESCORTS;
+  }
+  if (
+    lower.includes('trans') ||
+    lower.includes('valentina') ||
+    lower.includes('chloe') ||
+    lower.includes('sasha') ||
+    lower.includes('isabella') ||
+    lower.includes('maya') ||
+    lower.includes('nikki') ||
+    lower.includes('elena-trans')
+  ) {
+    return POOL_TRANS_ESCORTS;
+  }
+  if (
+    lower.includes('massage') ||
+    lower.includes('camila') ||
+    lower.includes('luna') ||
+    lower.includes('healing') ||
+    lower.includes('touch')
+  ) {
+    return POOL_MASSAGE_THERAPY;
+  }
+  return POOL_GENERAL_AND_GAY;
+}
+
 export function getInitialReviewsForProfile(profile: Pick<Profile, 'id'>): ProfileReview[] {
-  const raw = SEED_REVIEWS_BY_PROFILE[profile.id] || FALLBACK_TEMPLATES;
-  return raw.map((item, idx) => ({
-    ...item,
-    id: `seed-rev-${profile.id}-${idx + 1}`,
-    profileId: profile.id,
-  }));
+  const pid = String(profile.id || '');
+  const hash = getProfileHash(pid);
+  const targetCount = 12 + (hash % 5); // strictly 12 to 16 reviews
+  const manual = SEED_REVIEWS_BY_PROFILE[pid] || [];
+  const pool = selectReviewPool(pid);
+  const reviews: ProfileReview[] = [];
+  const usedComments = new Set<string>();
+
+  // Include any existing manual profile reviews first
+  for (let i = 0; i < manual.length && reviews.length < targetCount; i++) {
+    const item = manual[i];
+    reviews.push({
+      ...item,
+      id: `seed-rev-${pid}-${reviews.length + 1}`,
+      profileId: pid,
+    });
+    usedComments.add(item.comment);
+  }
+
+  // Fill up to targetCount (12-16) from the category-tailored pool
+  for (let idx = 0; reviews.length < targetCount; idx++) {
+    let commentIdx = (hash + idx) % pool.length;
+    let attempts = 0;
+    while (usedComments.has(pool[commentIdx]) && attempts < pool.length) {
+      commentIdx = (commentIdx + 1) % pool.length;
+      attempts++;
+    }
+    const comment = pool[commentIdx];
+    usedComments.add(comment);
+
+    const revIdx = reviews.length;
+    reviews.push({
+      id: `seed-rev-${pid}-${revIdx + 1}`,
+      profileId: pid,
+      authorName: REVIEW_AUTHORS[(hash + revIdx * 3) % REVIEW_AUTHORS.length],
+      rating: revIdx === 4 && hash % 3 === 0 ? 4 : 5,
+      comment,
+      dateFormatted: REVIEW_DATES[revIdx % REVIEW_DATES.length],
+      createdAt: 1795000000000 - revIdx * 86400000 * 1.5 - (hash % 10000000),
+      isVerified: true,
+      tag: REVIEW_TAGS[(hash + revIdx) % REVIEW_TAGS.length],
+    });
+  }
+
+  return reviews.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
 export function mergeProfileReviews(

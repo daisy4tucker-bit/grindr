@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight, Sparkles, Star } from 'lucide-react';
 import { Profile } from '../types';
 import { IdVerifiedBadge } from './IdVerifiedBadge';
 
-type CarouselCategory = 'all' | 'gay' | 'trans' | 'massage';
+type CarouselCategory = 'all' | 'female' | 'gay' | 'trans' | 'massage';
 
 interface ProfileCarouselProps {
   profiles: Profile[];
@@ -50,11 +50,14 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
   }, [profiles]);
 
   const categoryCounts = useMemo(() => {
+    let female = 0;
     let gay = 0;
     let trans = 0;
     let massage = 0;
     for (const p of uniqueVisibleProfiles) {
-      if (p.tribes.includes('Trans')) {
+      if (p.tribes.includes('Female Escort')) {
+        female += 1;
+      } else if (p.tribes.includes('Trans')) {
         trans += 1;
       } else if (p.tribes.includes('Massage Therapist')) {
         massage += 1;
@@ -64,6 +67,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
     }
     return {
       all: uniqueVisibleProfiles.length,
+      female,
       gay,
       trans,
       massage,
@@ -72,6 +76,9 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
 
   const filteredProfiles = useMemo(() => {
     if (activeCategory === 'all') return uniqueVisibleProfiles;
+    if (activeCategory === 'female') {
+      return uniqueVisibleProfiles.filter((p) => p.tribes.includes('Female Escort'));
+    }
     if (activeCategory === 'trans') {
       return uniqueVisibleProfiles.filter((p) => p.tribes.includes('Trans'));
     }
@@ -79,7 +86,10 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
       return uniqueVisibleProfiles.filter((p) => p.tribes.includes('Massage Therapist'));
     }
     return uniqueVisibleProfiles.filter(
-      (p) => !p.tribes.includes('Trans') && !p.tribes.includes('Massage Therapist')
+      (p) =>
+        !p.tribes.includes('Female Escort') &&
+        !p.tribes.includes('Trans') &&
+        !p.tribes.includes('Massage Therapist')
     );
   }, [uniqueVisibleProfiles, activeCategory]);
 
@@ -110,20 +120,23 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
     return () => el.removeEventListener('scroll', checkScroll);
   }, [filteredProfiles]);
 
-  // Gentle smooth auto-gliding
+  // Live auto-gliding every 1.7s
   useEffect(() => {
-    if (!isAutoPlaying || isHovered || filteredProfiles.length <= 3) return;
+    if (!isAutoPlaying || isHovered || filteredProfiles.length <= 1) return;
 
     const interval = setInterval(() => {
       if (!scrollContainerRef.current || isDragging.current) return;
       const { scrollLeft, scrollWidth, clientWidth } = scrollContainerRef.current;
+      if (scrollWidth <= clientWidth + 4) return;
 
-      if (scrollLeft + clientWidth >= scrollWidth - 20) {
+      if (scrollLeft + clientWidth >= scrollWidth - 16) {
         scrollContainerRef.current.scrollTo({ left: 0, behavior: 'smooth' });
       } else {
-        scrollContainerRef.current.scrollBy({ left: 220, behavior: 'smooth' });
+        const firstCard = scrollContainerRef.current.firstElementChild as HTMLElement | null;
+        const cardStep = firstCard ? firstCard.offsetWidth + 12 : 160;
+        scrollContainerRef.current.scrollBy({ left: cardStep, behavior: 'smooth' });
       }
-    }, 3200);
+    }, 1700);
 
     return () => clearInterval(interval);
   }, [isAutoPlaying, isHovered, filteredProfiles.length]);
@@ -164,17 +177,23 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
 
   const categories: Array<{ id: CarouselCategory; label: string; count: number }> = [
     { id: 'all', label: 'All', count: categoryCounts.all },
+    { id: 'female', label: 'Female', count: categoryCounts.female },
     { id: 'gay', label: 'Gay', count: categoryCounts.gay },
-    { id: 'trans', label: 'Trans', count: categoryCounts.trans },
     { id: 'massage', label: 'Massage', count: categoryCounts.massage },
+    { id: 'trans', label: 'Trans', count: categoryCounts.trans },
   ];
 
   return (
     <div
-      className="relative w-full my-3.5 select-none bg-gradient-to-b from-white/5 to-transparent border border-white/10 rounded-2xl p-2.5 sm:p-3.5 shadow-xl backdrop-blur-md overflow-hidden max-w-5xl"
+      className="relative w-full my-3.5 select-none bg-gradient-to-b from-white/5 to-transparent border border-white/10 rounded-2xl p-2.5 sm:p-3.5 shadow-xl backdrop-blur-md overflow-hidden"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => {
         setIsHovered(false);
+        isDragging.current = false;
+      }}
+      onTouchStart={() => setIsHovered(true)}
+      onTouchEnd={() => {
+        setTimeout(() => setIsHovered(false), 2000);
         isDragging.current = false;
       }}
     >
@@ -184,8 +203,9 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
       {/* Header + Quick Category Filter Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3 px-1 relative z-10">
         <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-[#00e676] animate-pulse shrink-0" />
           <h3 className="text-sm font-bold tracking-tight text-white">
-            Nearby Profiles
+            Live Profiles
           </h3>
           <span className="text-xs text-neutral-400 tabular-nums">
             · {filteredProfiles.length} active

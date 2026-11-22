@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { 
   Grid, MessageSquare, Star, User, Sparkles, 
-  SlidersHorizontal, Search, ArrowLeft, Volume2, 
+  SlidersHorizontal, ArrowLeft, Volume2, 
   Flame, Check, Bell, Shield, LogOut, ChevronRight, Lock,
   Video, Image as ImageIcon, Plus, ChevronDown, Heart, Clock, Home, MapPin
 } from 'lucide-react';
@@ -10,6 +10,7 @@ import { Profile, ChatMessage, Conversation, FilterState, TapType } from '../typ
 import { ChatView } from './ChatView';
 import { MyProfileData } from './MyProfileModal';
 import { IdVerifiedBadge } from './IdVerifiedBadge';
+import { ProfileCarousel } from './ProfileCarousel';
 import { getConversationRecencyScore } from '../utils/timeUtils';
 
 interface GrindrWebClientProps {
@@ -36,6 +37,8 @@ interface GrindrWebClientProps {
   onExitToLanding: () => void;
   onOpenBackendAccess?: () => void;
   onMarkConversationAsRead?: (profileId: string, byRole: 'visitor' | 'escort') => void;
+  visitorLocationStatus?: 'prompt' | 'requesting' | 'granted' | 'denied' | 'unavailable';
+  onRequestVisitorLocation?: () => void;
 }
 
 export type WebTab = 'grid' | 'messages' | 'favorites' | 'profile';
@@ -64,17 +67,27 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   onExitToLanding,
   onOpenBackendAccess,
   onMarkConversationAsRead,
+  visitorLocationStatus,
+  onRequestVisitorLocation,
 }) => {
   const [activeTab, setActiveTab] = useState<WebTab>(initialTab || 'grid');
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewChatPicker, setShowNewChatPicker] = useState(false);
+  const [showLocationBanner, setShowLocationBanner] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('grindr_visitor_location_dismissed') !== 'true';
+    } catch {
+      return true;
+    }
+  });
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
+    female: false,
     gay: false,
-    trans: false,
     massage: false,
+    trans: false,
   });
 
-  const toggleSection = (key: 'gay' | 'trans' | 'massage') => {
+  const toggleSection = (key: 'female' | 'gay' | 'massage' | 'trans') => {
     setOpenSections((prev) => ({
       ...prev,
       [key]: !prev[key],
@@ -238,11 +251,21 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           </button>
 
           <button
-            onClick={onExitToLanding}
+            onClick={() => {
+              setActiveTab('grid');
+              setSearchQuery('');
+              setOpenSections({
+                female: false,
+                gay: false,
+                massage: false,
+                trans: false,
+              });
+              onCloseChat();
+            }}
             className="w-10 h-10 rounded-xl text-neutral-400 hover:text-white hover:bg-white/5 flex items-center justify-center transition-colors"
-            title="Return to Landing Page"
+            title="Reset Home View"
           >
-            <LogOut className="w-5 h-5" />
+            <Home className="w-5 h-5" />
           </button>
         </div>
       </aside>
@@ -255,9 +278,19 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
         <header className="px-4 sm:px-6 py-3 bg-[#141416] border-b border-white/10 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 sm:gap-3">
             <button
-              onClick={onExitToLanding}
+              onClick={() => {
+                setActiveTab('grid');
+                setSearchQuery('');
+                setOpenSections({
+                  female: false,
+                  gay: false,
+                  massage: false,
+                  trans: false,
+                });
+                onCloseChat();
+              }}
               className="px-3 py-1.5 min-h-[38px] bg-white/10 hover:bg-[#ffce00] hover:text-black text-white border border-white/20 rounded-full transition-colors flex items-center gap-1.5 text-xs font-extrabold cursor-pointer shrink-0"
-              title="Back to Home"
+              title="Home"
             >
               <Home className="w-4 h-4 shrink-0" />
               <span>Home</span>
@@ -270,19 +303,8 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
             </div>
           </div>
 
-          {/* Search & Filter tools */}
+          {/* Filter tools */}
           <div className="flex items-center gap-2">
-            <div className="relative hidden md:block w-48 lg:w-64">
-              <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search profiles or tribes..."
-                className="w-full bg-black/40 text-xs text-white placeholder-neutral-500 pl-9 pr-3 py-2 rounded-xl border border-white/10 focus:outline-none focus:border-[#ffce00]"
-              />
-            </div>
-
             <button
               onClick={onOpenFilters}
               className={`p-2 rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all ${
@@ -315,15 +337,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
             <div className="flex-1 flex overflow-hidden">
               {/* Profile Grid Scroll Area */}
               <div className="flex-1 overflow-y-auto p-3 sm:p-5 pb-24 md:pb-5">
-                {/* Mobile Search Bar */}
-                <div className="relative md:hidden mb-3">
-                  <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search profiles or tribes..."
-                    className="w-full bg-black/50 text-sm text-white placeholder-neutral-500 pl-10 pr-3 py-2.5 rounded-xl border border-white/10 focus:outline-none focus:border-[#ffce00]"
+                {/* Live Profiles Carousel (1.7s) - Displayed before Nearby container */}
+                <div className="mb-3.5">
+                  <ProfileCarousel
+                    profiles={visibleProfiles}
+                    onSelectProfile={onSelectProfile}
                   />
                 </div>
 
@@ -340,11 +358,25 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     </span>
                   </div>
 
-                  {myProfile.incognito && (
-                    <span className="px-2 py-0.5 bg-amber-950/40 border border-amber-500/30 text-amber-400 font-bold text-[10px] rounded-md">
-                      👻 Ghost Mode Active
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {visitorLocationStatus !== 'granted' && onRequestVisitorLocation && (
+                      <button
+                        type="button"
+                        onClick={onRequestVisitorLocation}
+                        className="px-2.5 py-1 rounded-full bg-[#ffce00]/15 hover:bg-[#ffce00]/25 text-[#ffce00] border border-[#ffce00]/30 text-[10px] font-extrabold flex items-center gap-1 cursor-pointer transition-colors"
+                        title="Enable GPS Location"
+                      >
+                        <MapPin className="w-3 h-3 text-[#ffce00]" />
+                        <span>Enable GPS</span>
+                      </button>
+                    )}
+
+                    {myProfile.incognito && (
+                      <span className="px-2 py-0.5 bg-amber-950/40 border border-amber-500/30 text-amber-400 font-bold text-[10px] rounded-md">
+                        👻 Ghost Mode Active
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 {/* Profiles Grid */}
@@ -360,31 +392,29 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   </div>
                 ) : (
                   <div className="w-full space-y-4 pb-6">
-                    {/* Gay Section */}
+                    {/* Female Escorts Section */}
                     {(() => {
-                      const gayProfiles = profiles
-                        .filter(p => !p.tribes.includes('Trans') && !p.tribes.includes('Massage Therapist'))
-                        .filter((p, index, self) => index === self.findIndex((t) => t.id === p.id));
-                      const isExpanded = !!openSections.gay;
+                      const femaleProfiles = profiles.filter(p => p.tribes.includes('Female Escort'));
+                      const isExpanded = !!openSections.female;
                       return (
                         <div className="w-full bg-[#141417]/90 border border-white/10 rounded-2xl overflow-hidden shadow-lg transition-all">
                           <button
                             type="button"
-                            onClick={() => toggleSection('gay')}
+                            onClick={() => toggleSection('female')}
                             className="w-full px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between text-left hover:bg-white/5 transition-colors cursor-pointer group"
                             aria-expanded={isExpanded}
                           >
                             <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-xl bg-[#ffce00]/15 text-[#ffce00] flex items-center justify-center shrink-0">
-                                <Flame className="w-5 h-5 fill-[#ffce00]" />
+                              <div className="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0">
+                                <Sparkles className="w-5 h-5 fill-purple-400" />
                               </div>
                               <div>
                                 <div className="flex items-center gap-2">
                                   <span className="text-sm sm:text-base font-black text-white tracking-wide uppercase">
-                                    Gay Profiles
+                                    Female Escorts
                                   </span>
-                                  <span className="px-2 py-0.5 rounded-full bg-[#ffce00]/20 text-[#ffce00] text-[10px] font-black">
-                                    {gayProfiles.length}
+                                  <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-black">
+                                    {femaleProfiles.length}
                                   </span>
                                 </div>
                                 <p className="text-[11px] text-neutral-400 font-medium">
@@ -397,7 +427,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                               <span className="text-xs font-bold text-neutral-400 group-hover:text-white transition-colors hidden sm:inline">
                                 {isExpanded ? 'Collapse' : 'Expand'}
                               </span>
-                              <div className={`w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center transition-transform duration-300 ${isExpanded ? 'rotate-180 bg-[#ffce00]/20 border-[#ffce00]/40 text-[#ffce00]' : 'text-neutral-300'}`}>
+                              <div className={`w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center transition-transform duration-300 ${isExpanded ? 'rotate-180 bg-purple-500/20 border-purple-400/40 text-purple-300' : 'text-neutral-300'}`}>
                                 <ChevronDown className="w-4 h-4 stroke-[2.5]" />
                               </div>
                             </div>
@@ -406,11 +436,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                           {isExpanded && (
                             <div className="p-3 sm:p-5 pt-0 border-t border-white/5 animate-in fade-in duration-200">
                               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 mt-3.5">
-                                {gayProfiles.map(p => (
+                                {femaleProfiles.map(p => (
                                   <div
                                     key={p.id}
                                     onClick={() => onSelectProfile(p)}
-                                    className="group relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 hover:border-[#ffce00] transition-all duration-200 cursor-pointer shadow-md hover:scale-102 hover:shadow-xl hover:shadow-[#ffce00]/15"
+                                    className="group relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 hover:border-purple-400 transition-all duration-200 cursor-pointer shadow-md hover:scale-102 hover:shadow-xl hover:shadow-purple-500/15"
                                   >
                                     <img
                                       src={p.image}
@@ -459,29 +489,31 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                       );
                     })()}
 
-                    {/* Trans Section */}
+                    {/* Gay Section */}
                     {(() => {
-                      const transProfiles = profiles.filter(p => p.tribes.includes('Trans'));
-                      const isExpanded = !!openSections.trans;
+                      const gayProfiles = profiles
+                        .filter(p => !p.tribes.includes('Trans') && !p.tribes.includes('Massage Therapist') && !p.tribes.includes('Female Escort'))
+                        .filter((p, index, self) => index === self.findIndex((t) => t.id === p.id));
+                      const isExpanded = !!openSections.gay;
                       return (
                         <div className="w-full bg-[#141417]/90 border border-white/10 rounded-2xl overflow-hidden shadow-lg transition-all">
                           <button
                             type="button"
-                            onClick={() => toggleSection('trans')}
+                            onClick={() => toggleSection('gay')}
                             className="w-full px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between text-left hover:bg-white/5 transition-colors cursor-pointer group"
                             aria-expanded={isExpanded}
                           >
                             <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-xl bg-pink-500/15 text-pink-400 flex items-center justify-center shrink-0">
-                                <Sparkles className="w-5 h-5 fill-pink-400" />
+                              <div className="w-9 h-9 rounded-xl bg-[#ffce00]/15 text-[#ffce00] flex items-center justify-center shrink-0">
+                                <Flame className="w-5 h-5 fill-[#ffce00]" />
                               </div>
                               <div>
                                 <div className="flex items-center gap-2">
                                   <span className="text-sm sm:text-base font-black text-white tracking-wide uppercase">
-                                    Trans Escorts & Profiles
+                                    Gay Profiles
                                   </span>
-                                  <span className="px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-300 text-[10px] font-black">
-                                    {transProfiles.length}
+                                  <span className="px-2 py-0.5 rounded-full bg-[#ffce00]/20 text-[#ffce00] text-[10px] font-black">
+                                    {gayProfiles.length}
                                   </span>
                                 </div>
                                 <p className="text-[11px] text-neutral-400 font-medium">
@@ -494,7 +526,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                               <span className="text-xs font-bold text-neutral-400 group-hover:text-white transition-colors hidden sm:inline">
                                 {isExpanded ? 'Collapse' : 'Expand'}
                               </span>
-                              <div className={`w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center transition-transform duration-300 ${isExpanded ? 'rotate-180 bg-pink-500/20 border-pink-400/40 text-pink-300' : 'text-neutral-300'}`}>
+                              <div className={`w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center transition-transform duration-300 ${isExpanded ? 'rotate-180 bg-[#ffce00]/20 border-[#ffce00]/40 text-[#ffce00]' : 'text-neutral-300'}`}>
                                 <ChevronDown className="w-4 h-4 stroke-[2.5]" />
                               </div>
                             </div>
@@ -503,11 +535,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                           {isExpanded && (
                             <div className="p-3 sm:p-5 pt-0 border-t border-white/5 animate-in fade-in duration-200">
                               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 mt-3.5">
-                                {transProfiles.map(p => (
+                                {gayProfiles.map(p => (
                                   <div
                                     key={p.id}
                                     onClick={() => onSelectProfile(p)}
-                                    className="group relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 hover:border-pink-400 transition-all duration-200 cursor-pointer shadow-md hover:scale-102 hover:shadow-xl hover:shadow-pink-500/15"
+                                    className="group relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 hover:border-[#ffce00] transition-all duration-200 cursor-pointer shadow-md hover:scale-102 hover:shadow-xl hover:shadow-[#ffce00]/15"
                                   >
                                     <img
                                       src={p.image}
@@ -652,6 +684,114 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                         </div>
                       );
                     })()}
+
+                    {/* Trans Section */}
+                    {(() => {
+                      const transProfiles = profiles.filter(p => p.tribes.includes('Trans'));
+                      const isExpanded = !!openSections.trans;
+                      return (
+                        <div className="w-full bg-[#141417]/90 border border-white/10 rounded-2xl overflow-hidden shadow-lg transition-all">
+                          <button
+                            type="button"
+                            onClick={() => toggleSection('trans')}
+                            className="w-full px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between text-left hover:bg-white/5 transition-colors cursor-pointer group"
+                            aria-expanded={isExpanded}
+                          >
+                            <div className="flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-xl bg-pink-500/15 text-pink-400 flex items-center justify-center shrink-0">
+                                <Sparkles className="w-5 h-5 fill-pink-400" />
+                              </div>
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-sm sm:text-base font-black text-white tracking-wide uppercase">
+                                    Trans Escorts & Profiles
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-300 text-[10px] font-black">
+                                    {transProfiles.length}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-neutral-400 font-medium">
+                                  {isExpanded ? 'Click to collapse section' : 'Click to drop down and view profiles'}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-neutral-400 group-hover:text-white transition-colors hidden sm:inline">
+                                {isExpanded ? 'Collapse' : 'Expand'}
+                              </span>
+                              <div className={`w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center transition-transform duration-300 ${isExpanded ? 'rotate-180 bg-pink-500/20 border-pink-400/40 text-pink-300' : 'text-neutral-300'}`}>
+                                <ChevronDown className="w-4 h-4 stroke-[2.5]" />
+                              </div>
+                            </div>
+                          </button>
+
+                          {isExpanded && (
+                            <div className="p-3 sm:p-5 pt-0 border-t border-white/5 animate-in fade-in duration-200">
+                              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 mt-3.5">
+                                {transProfiles.map(p => (
+                                  <div
+                                    key={p.id}
+                                    onClick={() => onSelectProfile(p)}
+                                    className="group relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 hover:border-pink-400 transition-all duration-200 cursor-pointer shadow-md hover:scale-102 hover:shadow-xl hover:shadow-pink-500/15"
+                                  >
+                                    <img
+                                      src={p.image}
+                                      alt={p.name}
+                                      referrerPolicy="no-referrer"
+                                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                                    />
+                                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent pointer-events-none" />
+
+                                    <div className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-md bg-black/70 backdrop-blur-sm border border-white/10 text-[9px] font-bold text-neutral-200">
+                                      {p.distance}
+                                    </div>
+
+                                    {p.isIdVerified !== false && (
+                                      <IdVerifiedBadge variant="overlay" className="absolute top-2 right-2 z-10" />
+                                    )}
+
+                                    <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 pointer-events-none">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className={`w-2 h-2 rounded-full shrink-0 ${p.availabilityStatus === 'in_session' ? 'bg-amber-400' : p.availabilityStatus === 'offline' || !p.isOnline ? 'bg-neutral-500' : 'bg-[#00e676]'}`} />
+                                        <span className="text-white font-extrabold text-xs sm:text-sm truncate drop-shadow-sm">
+                                          {p.name}, {p.age}
+                                        </span>
+                                        {p.isIdVerified !== false && <IdVerifiedBadge variant="icon" />}
+                                      </div>
+                                      <div className="flex items-center justify-between gap-1.5 mt-0.5">
+                                        {p.headline ? (
+                                          <p className="text-[10px] text-neutral-300 truncate font-medium opacity-90">
+                                            {p.headline}
+                                          </p>
+                                        ) : <span />}
+                                        {typeof p.rating === 'number' && (
+                                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#ffce00] shrink-0 tabular-nums">
+                                            <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
+                                            <span>{p.rating.toFixed(1)}</span>
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                    {/* Directory Link Footer */}
+                    <footer className="pt-3 pb-2 text-center text-[11px] text-neutral-500">
+                      <a
+                        href="https://MyEscort.Network"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:text-[#ffce00] transition-colors underline underline-offset-2"
+                      >
+                        MyEscort.Network - Free Escort Ads Directory
+                      </a>
+                    </footer>
                   </div>
                 )}
               </div>
@@ -1070,6 +1210,65 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
               onViewProfile={() => onSelectProfile(activeChatProfile)}
             />
         </div>
+      )}
+      {/* Visitor Location Request Prompt on visitation */}
+      {showLocationBanner && visitorLocationStatus !== 'granted' && onRequestVisitorLocation && (
+        <aside
+          role="region"
+          aria-label="Location permission"
+          className="fixed bottom-18 md:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-md bg-[#161619]/95 border border-[#ffce00]/40 rounded-2xl p-4 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4 duration-300"
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#ffce00]/20 text-[#ffce00] flex items-center justify-center shrink-0 mt-0.5">
+              <MapPin className="w-5 h-5 text-[#ffce00]" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-extrabold text-white">Enable Radar Location</h4>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowLocationBanner(false);
+                    try {
+                      localStorage.setItem('grindr_visitor_location_dismissed', 'true');
+                    } catch {}
+                  }}
+                  className="text-neutral-400 hover:text-white text-xs p-1 cursor-pointer"
+                  aria-label="Dismiss location request"
+                >
+                  ✕
+                </button>
+              </div>
+              <p className="text-xs text-neutral-300 mt-1 leading-relaxed">
+                Allow location access to view verified companions, escorts & therapists closest to your exact position.
+              </p>
+              <div className="flex items-center gap-2 mt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRequestVisitorLocation();
+                  }}
+                  className="px-4 py-2 bg-[#ffce00] hover:bg-[#ebd200] text-black font-extrabold text-xs rounded-xl transition-all cursor-pointer shadow-md flex items-center gap-1.5 active:scale-95"
+                >
+                  <MapPin className="w-3.5 h-3.5 fill-black" />
+                  <span>Allow Exact Location</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowLocationBanner(false);
+                    try {
+                      localStorage.setItem('grindr_visitor_location_dismissed', 'true');
+                    } catch {}
+                  }}
+                  className="px-3 py-2 bg-white/5 hover:bg-white/10 text-neutral-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
+                >
+                  Not Now
+                </button>
+              </div>
+            </div>
+          </div>
+        </aside>
       )}
     </div>
   );

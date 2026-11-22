@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { LandingPage } from './components/LandingPage';
 import { GrindrWebClient } from './components/GrindrWebClient';
 import { LoginFormPage } from './components/LoginFormPage';
@@ -75,9 +75,9 @@ import {
 const DEFAULT_FILTERS: FilterState = {
   onlineOnly: false,
   photosOnly: false,
-  maxDistanceKm: 25,
+  maxDistanceKm: 50,
   minAge: 18,
-  maxAge: 50,
+  maxAge: 80,
   selectedTribes: [],
   selectedLookingFor: [],
 };
@@ -414,31 +414,25 @@ export default function App() {
   const [splashFading, setSplashFading] = useState(false);
 
   useEffect(() => {
-    const fadeTimer = window.setTimeout(() => setSplashFading(true), 1100);
-    const hideTimer = window.setTimeout(() => setShowSplash(false), 1450);
+    const fadeTimer = window.setTimeout(() => setSplashFading(true), 150);
+    const hideTimer = window.setTimeout(() => setShowSplash(false), 300);
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(hideTimer);
     };
   }, []);
 
-  const [viewMode, setViewMode] = useState<'landing' | 'login' | 'web'>(() => {
-    try {
-      const saved = localStorage.getItem('grindr_view_mode_v2');
-      if (saved === 'web' || saved === 'login') return saved;
-    } catch {
-      /* ignore */
-    }
-    return 'login';
-  });
+  const [viewMode, setViewMode] = useState<'landing' | 'login' | 'web'>('web');
 
   useEffect(() => {
     try {
-      localStorage.setItem('grindr_view_mode_v2', viewMode);
+      localStorage.removeItem('grindr_view_mode_v2');
+      localStorage.removeItem('grindr_view_mode_v3');
+      localStorage.setItem('grindr_view_mode_v4', 'web');
     } catch {
       /* ignore */
     }
-  }, [viewMode]);
+  }, []);
 
   const [submittedReviewsMap, setSubmittedReviewsMap] = useState<Record<string, ProfileReview[]>>(
     () => {
@@ -646,6 +640,147 @@ export default function App() {
   const [isTyping, setIsTyping] = useState<Record<string, boolean>>({});
   const activeChatProfileRef = useRef(activeChatProfile);
   activeChatProfileRef.current = activeChatProfile;
+  const signInRecordsRef = useRef(signInRecords);
+  signInRecordsRef.current = signInRecords;
+
+  // Visitor Location Access - Prompt on website visitation
+  const [visitorLocationStatus, setVisitorLocationStatus] = useState<
+    'prompt' | 'requesting' | 'granted' | 'denied' | 'unavailable'
+  >(() => {
+    try {
+      const saved = localStorage.getItem('grindr_visitor_location_status');
+      if (saved === 'granted' || saved === 'denied') return saved as any;
+    } catch {
+      /* ignore */
+    }
+    return 'prompt';
+  });
+
+  const handleRequestVisitorLocation = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setVisitorLocationStatus('unavailable');
+      return;
+    }
+
+    setVisitorLocationStatus('requesting');
+
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const coords = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: Math.round(pos.coords.accuracy),
+        };
+
+        setVisitorLocationStatus('granted');
+
+        let cityName = 'Nearby';
+        try {
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords.lat}&lon=${coords.lng}&zoom=10`
+          );
+          if (res.ok) {
+            const data = await res.json();
+            cityName =
+              data.address?.city ||
+              data.address?.town ||
+              data.address?.suburb ||
+              data.address?.state ||
+              'Nearby';
+          }
+        } catch {
+          /* ignore network errors */
+        }
+
+        try {
+          localStorage.setItem('grindr_visitor_location_status', 'granted');
+          localStorage.setItem('grindr_visitor_coords', JSON.stringify(coords));
+          localStorage.setItem('grindr_visitor_city', cityName);
+        } catch {
+          /* ignore */
+        }
+
+        // Register / update visitor SignInRecord with exact location
+        const updatedSession = getOrCreateVisitorSession();
+        const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        const dateNow = new Date().toLocaleDateString([], {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        });
+        const exactLocation = {
+          lat: coords.lat,
+          lng: coords.lng,
+          accuracy: coords.accuracy,
+          city: cityName,
+          mapsUrl: `https://maps.google.com/?q=${coords.lat},${coords.lng}`,
+          capturedAt: Date.now(),
+        };
+
+        const currentRecords = signInRecordsRef.current;
+        const existingVisitorRecord = currentRecords.find(
+          (r) => r.visitorId === updatedSession.visitorId
+        );
+        const isReturning = Boolean(existingVisitorRecord);
+        const visitCount =
+          existingVisitorRecord && existingVisitorRecord.visitCount
+            ? existingVisitorRecord.visitCount + 1
+            : existingVisitorRecord
+            ? 2
+            : 1;
+        const visitorNumber = existingVisitorRecord?.visitorNumber || 1001 + currentRecords.length;
+
+        const visitorRecord: SignInRecord = {
+          id: `visitor-loc-${updatedSession.visitorId}`,
+          visitorId: updatedSession.visitorId,
+          visitorNumber,
+          provider: 'Visitor Web',
+          isReturning,
+          visitCount,
+          name: updatedSession.visitorLabel || 'Visitor',
+          emailOrPhone: `visitor_${updatedSession.visitorId.slice(0, 8)}@web.radar`,
+          authMethod: 'email',
+          rememberMe: true,
+          location: exactLocation,
+          locationCity: cityName,
+          locationStatus: 'granted',
+          timestamp: timeNow,
+          dateFormatted: dateNow,
+          userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+          status: 'active',
+        };
+
+        setSignInRecords((prev) => {
+          const filtered = prev.filter((r) => r.id !== visitorRecord.id && r.visitorId !== visitorRecord.visitorId);
+          return [visitorRecord, ...filtered];
+        });
+
+        void saveSignInRecordToFirestore(visitorRecord);
+
+        broadcastChatEvent({
+          type: 'SIGN_IN',
+          visitorId: updatedSession.visitorId,
+          visitorLabel: updatedSession.visitorLabel,
+          signInRecord: visitorRecord,
+        });
+      },
+      (err) => {
+        const status = err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable';
+        setVisitorLocationStatus(status);
+        try {
+          localStorage.setItem('grindr_visitor_location_status', status);
+        } catch {
+          /* ignore */
+        }
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+    );
+  }, []);
+
+  // Automatically prompt for visitor location on website visitation
+  useEffect(() => {
+    handleRequestVisitorLocation();
+  }, [handleRequestVisitorLocation]);
 
   // Hydrate visitor-scoped state & live public catalog on boot
   useEffect(() => {
@@ -2024,22 +2159,11 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0b0b0c] text-white">
-      {viewMode === 'landing' ? (
-        <LandingPage
-          profiles={publicVisibleProfiles}
-          onSelectProfile={(p) => setActiveProfileModal(p)}
-          onOpenWebClient={() => setViewMode('login')}
-          onOpenPrivateChat={handleOpenPrivateChat}
-          onOpenGetApp={() => setIsGetAppOpen(true)}
-          onOpenUnlimited={() => setIsUnlimitedOpen(true)}
-          onOpenInfo={(type) => setInfoModalType(type)}
-          onOpenBackendAccess={() => setIsAdminConsoleOpen(true)}
-        />
-      ) : viewMode === 'login' ? (
+      {viewMode === 'login' ? (
         <LoginFormPage
           onLoginSuccess={handleLoginSuccess}
           onVisitAsVisitor={handleVisitAsVisitor}
-          onBackToHome={() => setViewMode('landing')}
+          onBackToHome={() => setViewMode('web')}
           onOpenInfo={(type) => setInfoModalType(type)}
         />
       ) : (
@@ -2053,6 +2177,8 @@ export default function App() {
           activeProfile={activeProfileModal}
           activeChatProfile={activeChatProfile}
           initialTab={webInitialTab}
+          visitorLocationStatus={visitorLocationStatus}
+          onRequestVisitorLocation={handleRequestVisitorLocation}
           onSelectProfile={(p) => setActiveProfileModal(p)}
           onOpenChat={(p) => setActiveChatProfile(p)}
           onCloseChat={() => setActiveChatProfile(null)}
@@ -2065,7 +2191,10 @@ export default function App() {
           onOpenFilters={() => setIsFilterModalOpen(true)}
           onOpenUnlimited={() => setIsUnlimitedOpen(true)}
           onOpenMyProfile={() => setIsMyProfileModalOpen(true)}
-          onExitToLanding={() => setViewMode('landing')}
+          onExitToLanding={() => {
+            setViewMode('web');
+            setWebInitialTab('grid');
+          }}
           onOpenBackendAccess={() => setIsAdminConsoleOpen(true)}
           isTyping={isTyping}
           onMarkConversationAsRead={(id, byRole) =>

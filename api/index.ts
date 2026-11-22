@@ -18,7 +18,7 @@ interface TelegramQuickPreset {
   isExpiring?: boolean;
 }
 
-const DEFAULT_AUTO_WELCOME_ENABLED = true;
+const DEFAULT_AUTO_WELCOME_ENABLED = false;
 
 const DEFAULT_AUTO_WELCOME_MESSAGE =
   'Hey! Thanks for reaching out to {name} 😊 how may i serve you ?\nWhat time were you looking to meet?';
@@ -1263,12 +1263,23 @@ const KNOWN_PROFILE_NAME_TO_ID: Record<string, string> = {
   'camila-star': 'massage-new-3',
   'elena-star': 'massage-new-8',
   'luna-healing': 'massage-new-9',
-  'sofia-zen': 'massage-new-10',
-  'lily-touch': 'massage-new-10',
-  'lily - touch': 'massage-new-10',
+  sophia: 'female-escort-1',
+  victoria: 'female-escort-2',
+  natalia: 'female-escort-3',
+  aria: 'female-escort-4',
+  scarlett: 'female-escort-5',
+  nadia: 'female-escort-6',
+  gabriella: 'female-escort-7',
 };
 
 const KNOWN_PROFILE_ID_TO_NAME: Record<string, string> = {
+  'female-escort-1': 'Sophia',
+  'female-escort-2': 'Victoria',
+  'female-escort-3': 'Natalia',
+  'female-escort-4': 'Aria',
+  'female-escort-5': 'Scarlett',
+  'female-escort-6': 'Nadia',
+  'female-escort-7': 'Gabriella',
   'derek-muscular': 'Derek',
   'brock-huge': 'Brock',
   'lucas-simp': 'Lucas',
@@ -1291,7 +1302,6 @@ const KNOWN_PROFILE_ID_TO_NAME: Record<string, string> = {
   'massage-new-3': 'Camila-Star',
   'massage-new-8': 'Elena-Star',
   'massage-new-9': 'Luna-Healing',
-  'massage-new-10': 'Lily - TOUCH',
 };
 
 function getProviderName(profileId: string, overrideName?: string): string {
