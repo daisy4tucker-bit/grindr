@@ -1,6 +1,6 @@
 {
   "name": "Grindr: The Global Gayborhood",
-  "description": "Connect with guys nearby and around the world. Live radar grid, interactive profiles, messaging, and global explore.",
+  "description": "Connect with verified profiles nearby using live radar, explore local listings, and start instant private chats worldwide on Grindr.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

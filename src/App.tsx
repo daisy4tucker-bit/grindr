@@ -640,8 +640,6 @@ export default function App() {
   const [isTyping, setIsTyping] = useState<Record<string, boolean>>({});
   const activeChatProfileRef = useRef(activeChatProfile);
   activeChatProfileRef.current = activeChatProfile;
-  const signInRecordsRef = useRef(signInRecords);
-  signInRecordsRef.current = signInRecords;
 
   // Visitor Location Access - Prompt on website visitation
   const [visitorLocationStatus, setVisitorLocationStatus] = useState<
@@ -717,51 +715,44 @@ export default function App() {
           capturedAt: Date.now(),
         };
 
-        const currentRecords = signInRecordsRef.current;
-        const existingVisitorRecord = currentRecords.find(
-          (r) => r.visitorId === updatedSession.visitorId
-        );
-        const isReturning = Boolean(existingVisitorRecord);
-        const visitCount =
-          existingVisitorRecord && existingVisitorRecord.visitCount
-            ? existingVisitorRecord.visitCount + 1
-            : existingVisitorRecord
-            ? 2
-            : 1;
-        const visitorNumber = existingVisitorRecord?.visitorNumber || 1001 + currentRecords.length;
-
-        const visitorRecord: SignInRecord = {
-          id: `visitor-loc-${updatedSession.visitorId}`,
-          visitorId: updatedSession.visitorId,
-          visitorNumber,
-          provider: 'Visitor Web',
-          isReturning,
-          visitCount,
-          name: updatedSession.visitorLabel || 'Visitor',
-          emailOrPhone: `visitor_${updatedSession.visitorId.slice(0, 8)}@web.radar`,
-          authMethod: 'email',
-          rememberMe: true,
-          location: exactLocation,
-          locationCity: cityName,
-          locationStatus: 'granted',
-          timestamp: timeNow,
-          dateFormatted: dateNow,
-          userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
-          status: 'active',
-        };
-
         setSignInRecords((prev) => {
-          const filtered = prev.filter((r) => r.id !== visitorRecord.id && r.visitorId !== visitorRecord.visitorId);
+          const existing = prev.find((r) => r.visitorId === updatedSession.visitorId);
+          const isReturning = Boolean(existing);
+          const visitCount = existing?.visitCount ? existing.visitCount + 1 : existing ? 2 : 1;
+          const visitorNumber = existing?.visitorNumber || 1001 + prev.length;
+
+          const visitorRecord: SignInRecord = {
+            id: `visitor-loc-${updatedSession.visitorId}`,
+            visitorId: updatedSession.visitorId,
+            visitorNumber,
+            provider: 'Visitor Web',
+            isReturning,
+            visitCount,
+            name: updatedSession.visitorLabel || 'Visitor',
+            emailOrPhone: `visitor_${updatedSession.visitorId.slice(0, 8)}@web.radar`,
+            authMethod: 'email',
+            rememberMe: true,
+            location: exactLocation,
+            locationCity: cityName,
+            locationStatus: 'granted',
+            timestamp: timeNow,
+            dateFormatted: dateNow,
+            userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+            status: 'active',
+          };
+
+          void saveSignInRecordToFirestore(visitorRecord);
+          broadcastChatEvent({
+            type: 'SIGN_IN',
+            visitorId: updatedSession.visitorId,
+            visitorLabel: updatedSession.visitorLabel,
+            signInRecord: visitorRecord,
+          });
+
+          const filtered = prev.filter(
+            (r) => r.id !== visitorRecord.id && r.visitorId !== visitorRecord.visitorId
+          );
           return [visitorRecord, ...filtered];
-        });
-
-        void saveSignInRecordToFirestore(visitorRecord);
-
-        broadcastChatEvent({
-          type: 'SIGN_IN',
-          visitorId: updatedSession.visitorId,
-          visitorLabel: updatedSession.visitorLabel,
-          signInRecord: visitorRecord,
         });
       },
       (err) => {
@@ -781,6 +772,28 @@ export default function App() {
   useEffect(() => {
     handleRequestVisitorLocation();
   }, [handleRequestVisitorLocation]);
+
+  // Synchronize canonical URL & OpenGraph URLs with runtime origin
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    const currentUrl = `${window.location.origin}${window.location.pathname}`;
+    const canonicalLink = document.querySelector('link[rel="canonical"]');
+    if (canonicalLink) canonicalLink.setAttribute('href', currentUrl);
+
+    const ogUrl = document.querySelector('meta[property="og:url"]');
+    if (ogUrl) ogUrl.setAttribute('content', currentUrl);
+
+    const ogImageUrl = `${window.location.origin}/og-image.png`;
+    const ogLogoUrl = `${window.location.origin}/og-logo.png`;
+    const ogImg = document.querySelector('meta[property="og:image"]');
+    if (ogImg) ogImg.setAttribute('content', ogImageUrl);
+    const ogImgSecure = document.querySelector('meta[property="og:image:secure_url"]');
+    if (ogImgSecure) ogImgSecure.setAttribute('content', ogImageUrl);
+    const ogLogo = document.querySelector('meta[property="og:logo"]');
+    if (ogLogo) ogLogo.setAttribute('content', ogLogoUrl);
+    const twitterImg = document.querySelector('meta[name="twitter:image"]');
+    if (twitterImg) twitterImg.setAttribute('content', ogImageUrl);
+  }, []);
 
   // Hydrate visitor-scoped state & live public catalog on boot
   useEffect(() => {

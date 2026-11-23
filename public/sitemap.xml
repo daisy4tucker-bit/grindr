@@ -1,21 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset
-  xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-  xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://grindr.site/</loc>
     <lastmod>2026-11-22</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
-    <image:image>
-      <image:loc>https://grindr.site/og-image.jpg</image:loc>
-      <image:title>Grindr Nearby Directory - Live Radar &amp; Verified Profiles</image:title>
-      <image:caption>Connect with verified local companions, gay profiles, female escorts, massage therapists, and trans profiles nearby.</image:caption>
-    </image:image>
-    <image:image>
-      <image:loc>https://grindr.site/og-logo.jpg</image:loc>
-      <image:title>Grindr Nearby Directory Official Web Logo</image:title>
-    </image:image>
   </url>
 </urlset>

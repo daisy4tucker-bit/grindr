@@ -76,9 +76,6 @@ const DEFAULT_TELEGRAM_QUICK_PRESETS: TelegramQuickPreset[] = [
   },
 ];
 
-const LEGACY_AVAILABLE_MSG_NORMALIZED =
-  'Hey handsome! how can i serve you ? When were you hoping to meet?';
-
 function normalizeQuickPresets(raw: unknown): TelegramQuickPreset[] {
   if (!Array.isArray(raw)) return DEFAULT_TELEGRAM_QUICK_PRESETS.map((p) => ({ ...p }));
   const cleaned: TelegramQuickPreset[] = [];
@@ -87,16 +84,13 @@ function normalizeQuickPresets(raw: unknown): TelegramQuickPreset[] {
     const item = raw[i] as Partial<TelegramQuickPreset> | null;
     if (!item || typeof item !== 'object') continue;
     const label = String(item.label || '').trim().slice(0, 32);
-    let message = String(item.message || '').trim().slice(0, 3800);
+    const message = String(item.message || '').trim().slice(0, 3800);
     if (!label || (!message && !item.includePhoto)) continue;
     let id = String(item.id || `p_${i + 1}`)
       .replace(/[^a-zA-Z0-9_\-]/g, '')
       .slice(0, 20);
     if (!id || seenIds.has(id)) {
       id = `p_${i + 1}_${cleaned.length}`;
-    }
-    if (id === 'available' && message.replace(/\s+/g, ' ').trim() === LEGACY_AVAILABLE_MSG_NORMALIZED) {
-      message = 'Hey handsome! how can i serve you ?';
     }
     seenIds.add(id);
     cleaned.push({
