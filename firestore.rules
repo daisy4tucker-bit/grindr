@@ -38,7 +38,8 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'name', 'age', 'isOnline', 'lastActive', 'updatedAt'])
         && data.keys().hasOnly([
           'id', 'name', 'age', 'distance', 'distanceMeters', 'isOnline', 'availabilityStatus',
-          'isHidden', 'isIdVerified', 'lastActive', 'image', 'album', 'headline', 'bio', 'rates', 'lookingFor',
+          'isHidden', 'isIdVerified', 'isPhotoVerified', 'isVip', 'isFeatured', 'memberSince',
+          'lastActive', 'image', 'album', 'headline', 'bio', 'rates', 'lookingFor',
           'tribes', 'height', 'weight', 'bodyType', 'relationshipStatus', 'position',
           'ethnicity', 'locationCity', 'health', 'social', 'isFavorite', 'hasAudioNote',
           'audioDuration', 'videoUrl', 'videoThumbnail', 'videoDuration', 'escortInfo',
@@ -56,6 +57,10 @@ service cloud.firestore {
         && (!('availabilityStatus' in data) || data.availabilityStatus in ['available', 'in_session', 'offline'])
         && (!('isHidden' in data) || data.isHidden is bool)
         && (!('isIdVerified' in data) || data.isIdVerified is bool)
+        && (!('isPhotoVerified' in data) || data.isPhotoVerified is bool)
+        && (!('isVip' in data) || data.isVip is bool)
+        && (!('isFeatured' in data) || data.isFeatured is bool)
+        && (!('memberSince' in data) || (data.memberSince is string && data.memberSince.size() <= 64))
         && (!('album' in data) || (data.album is list && data.album.size() <= 20))
         && (!('tribes' in data) || (data.tribes is list && data.tribes.size() <= 20))
         && (!('lookingFor' in data) || (data.lookingFor is list && data.lookingFor.size() <= 20))
@@ -84,8 +89,8 @@ service cloud.firestore {
     function isValidConversation(data) {
       return data.keys().hasAll(['conversationId', 'visitorId', 'profileId', 'unreadCount', 'updatedAt'])
         && data.keys().hasOnly([
-          'conversationId', 'visitorId', 'visitorLabel', 'profileId',
-          'unreadCount', 'adminUnreadCount', 'leadStage', 'adminNotes',
+          'conversationId', 'visitorId', 'visitorLabel', 'visitorLanguage', 'visitorLanguageName',
+          'profileId', 'unreadCount', 'adminUnreadCount', 'leadStage', 'adminNotes',
           'lastMessage', 'updatedAt'
         ])
         && isValidId(data.conversationId)
@@ -94,6 +99,8 @@ service cloud.firestore {
         && data.unreadCount is number && data.unreadCount >= 0
         && data.updatedAt is number
         && (!('visitorLabel' in data) || (data.visitorLabel is string && data.visitorLabel.size() <= 120))
+        && (!('visitorLanguage' in data) || (data.visitorLanguage is string && data.visitorLanguage.size() <= 16))
+        && (!('visitorLanguageName' in data) || (data.visitorLanguageName is string && data.visitorLanguageName.size() <= 64))
         && (!('adminUnreadCount' in data) || (data.adminUnreadCount is number && data.adminUnreadCount >= 0))
         && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 2000))
         && (!('leadStage' in data) || data.leadStage in ['inquiry', 'rates_sent', 'pending_confirmation', 'booked', 'vip', 'archived']);
@@ -102,7 +109,9 @@ service cloud.firestore {
     function isValidMessage(data) {
       return data.keys().hasAll(['id', 'senderId', 'timestamp', 'createdAt', 'read'])
         && data.keys().hasOnly([
-          'id', 'senderId', 'visitorId', 'text', 'tapType', 'mediaType',
+          'id', 'senderId', 'visitorId', 'text', 'originalText',
+          'detectedLanguage', 'detectedLanguageName', 'translatedTextEn',
+          'translatedLang', 'translatedLangName', 'tapType', 'mediaType',
           'imageUrl', 'videoUrl', 'videoDuration', 'thumbnailUrl',
           'isExpiring', 'isExpired', 'viewOnceSeconds', 'isAudio',
           'audioUrl', 'audioDuration', 'isLocation', 'locationName',
@@ -115,6 +124,12 @@ service cloud.firestore {
         && data.read is bool
         && (!('visitorId' in data) || (data.visitorId is string && data.visitorId.size() <= 64))
         && (!('text' in data) || (data.text is string && data.text.size() <= 4000))
+        && (!('originalText' in data) || (data.originalText is string && data.originalText.size() <= 4000))
+        && (!('detectedLanguage' in data) || (data.detectedLanguage is string && data.detectedLanguage.size() <= 16))
+        && (!('detectedLanguageName' in data) || (data.detectedLanguageName is string && data.detectedLanguageName.size() <= 64))
+        && (!('translatedTextEn' in data) || (data.translatedTextEn is string && data.translatedTextEn.size() <= 4000))
+        && (!('translatedLang' in data) || (data.translatedLang is string && data.translatedLang.size() <= 16))
+        && (!('translatedLangName' in data) || (data.translatedLangName is string && data.translatedLangName.size() <= 64))
         && (!('deliveryStatus' in data) || data.deliveryStatus in ['sent', 'delivered', 'read']);
     }
 
@@ -161,14 +176,21 @@ service cloud.firestore {
 
     function isValidReport(data) {
       return data.keys().hasAll(['id', 'profileId', 'profileName', 'reason', 'timestamp', 'status'])
-        && data.keys().hasOnly(['id', 'profileId', 'profileName', 'reason', 'details', 'timestamp', 'status'])
+        && data.keys().hasOnly([
+          'id', 'profileId', 'profileName', 'reason', 'details',
+          'detectedLanguage', 'translatedReasonEn', 'translatedDetailsEn',
+          'timestamp', 'status'
+        ])
         && isValidId(data.id)
         && data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 128
         && data.profileName is string && data.profileName.size() <= 120
         && data.reason is string && data.reason.size() <= 200
         && data.timestamp is string && data.timestamp.size() <= 64
         && data.status in ['pending', 'reviewed', 'resolved']
-        && (!('details' in data) || (data.details is string && data.details.size() <= 2000));
+        && (!('details' in data) || (data.details is string && data.details.size() <= 2000))
+        && (!('detectedLanguage' in data) || (data.detectedLanguage is string && data.detectedLanguage.size() <= 16))
+        && (!('translatedReasonEn' in data) || (data.translatedReasonEn is string && data.translatedReasonEn.size() <= 200))
+        && (!('translatedDetailsEn' in data) || (data.translatedDetailsEn is string && data.translatedDetailsEn.size() <= 2000));
     }
 
     function isValidSetting(data) {

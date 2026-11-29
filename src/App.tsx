@@ -71,6 +71,7 @@ import {
   updateReportStatusInFirestore,
   saveReviewToFirestore,
 } from './services/firestoreSync';
+import { useTranslation } from './utils/i18n';
 
 const DEFAULT_FILTERS: FilterState = {
   onlineOnly: false,
@@ -268,6 +269,10 @@ const areProfileListsEqual = (a: Profile[], b: Profile[]): boolean => {
       pa.availabilityStatus !== pb.availabilityStatus ||
       pa.isOnline !== pb.isOnline ||
       pa.isIdVerified !== pb.isIdVerified ||
+      pa.isPhotoVerified !== pb.isPhotoVerified ||
+      pa.isVip !== pb.isVip ||
+      pa.isFeatured !== pb.isFeatured ||
+      pa.memberSince !== pb.memberSince ||
       pa.image !== pb.image ||
       pa.headline !== pb.headline ||
       pa.bio !== pb.bio ||
@@ -306,6 +311,8 @@ const getSafeConversation = (
       conv?.conversationId || (visitorId ? buildConversationId(visitorId, profileId) : undefined),
     visitorId: conv?.visitorId || visitorId,
     visitorLabel: conv?.visitorLabel || visitorLabel,
+    visitorLanguage: conv?.visitorLanguage,
+    visitorLanguageName: conv?.visitorLanguageName,
     profileId,
     unreadCount: conv?.unreadCount || 0,
     adminUnreadCount: conv?.adminUnreadCount || 0,
@@ -376,13 +383,18 @@ function mergeConversationRecords(
           localConv.messages[idx]?.id !== m.id ||
           localConv.messages[idx]?.text !== m.text ||
           localConv.messages[idx]?.editedAt !== m.editedAt ||
-          localConv.messages[idx]?.isExpired !== m.isExpired
+          localConv.messages[idx]?.isExpired !== m.isExpired ||
+          localConv.messages[idx]?.translatedTextEn !== m.translatedTextEn ||
+          localConv.messages[idx]?.detectedLanguage !== m.detectedLanguage ||
+          localConv.messages[idx]?.translatedLang !== m.translatedLang
       );
 
     if (
       !msgsSignatureChanged &&
       localConv &&
+      localConv.visitorLanguage === (serverConv.visitorLanguage ?? localConv.visitorLanguage) &&
       localConv.lastMessage?.id === lastMsg?.id &&
+      localConv.lastMessage?.text === lastMsg?.text &&
       localConv.unreadCount === nextUnread &&
       localConv.adminUnreadCount === (serverConv.adminUnreadCount ?? localConv.adminUnreadCount ?? 0) &&
       (localConv.deletedMessageIds?.length || 0) === deletedIds.size
@@ -394,6 +406,8 @@ function mergeConversationRecords(
     merged[key] = {
       ...localConv,
       ...serverConv,
+      visitorLanguage: serverConv.visitorLanguage || localConv?.visitorLanguage,
+      visitorLanguageName: serverConv.visitorLanguageName || localConv?.visitorLanguageName,
       profileId: pid,
       unreadCount: nextUnread,
       adminUnreadCount: serverConv.adminUnreadCount ?? localConv?.adminUnreadCount ?? 0,
@@ -405,7 +419,21 @@ function mergeConversationRecords(
   return hasAnyChange ? merged : prev;
 }
 
+function isAdminRouteActive(): boolean {
+  if (typeof window === 'undefined') return false;
+  const pathname = window.location.pathname || '/';
+  const params = new URLSearchParams(window.location.search);
+  return (
+    /^\/admin(\/|$)/i.test(pathname) ||
+    params.get('admin') === 'true' ||
+    params.get('admin') === '1' ||
+    params.get('portal') === 'admin' ||
+    window.location.hash === '#admin'
+  );
+}
+
 export default function App() {
+  const { language, languageName, setDetectedCountryCode } = useTranslation();
   const [visitorSession, setVisitorSession] = useState<VisitorSession>(() =>
     getOrCreateVisitorSession()
   );
@@ -553,31 +581,23 @@ export default function App() {
   const [infoModalType, setInfoModalType] = useState<InfoModalType | null>(null);
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [isMyProfileModalOpen, setIsMyProfileModalOpen] = useState(false);
-  const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      if (
-        params.get('admin') === 'true' ||
-        params.get('admin') === '1' ||
-        params.get('portal') === 'admin' ||
-        window.location.hash === '#admin'
-      ) {
-        return true;
+  const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState(() => isAdminRouteActive());
+
+  const handleCloseAdminConsole = useCallback(() => {
+    setIsAdminConsoleOpen(false);
+    if (typeof window !== 'undefined' && /^\/admin(\/|$)/i.test(window.location.pathname)) {
+      try {
+        window.history.replaceState(null, '', '/');
+      } catch {
+        /* ignore */
       }
     }
-    return false;
-  });
+  }, []);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const handleHashOrQuery = () => {
-        const params = new URLSearchParams(window.location.search);
-        if (
-          params.get('admin') === 'true' ||
-          params.get('admin') === '1' ||
-          params.get('portal') === 'admin' ||
-          window.location.hash === '#admin'
-        ) {
+      const handleRouteChange = () => {
+        if (isAdminRouteActive()) {
           setIsAdminConsoleOpen(true);
         }
       };
@@ -587,10 +607,12 @@ export default function App() {
           setIsAdminConsoleOpen((prev) => !prev);
         }
       };
-      window.addEventListener('hashchange', handleHashOrQuery);
+      window.addEventListener('hashchange', handleRouteChange);
+      window.addEventListener('popstate', handleRouteChange);
       window.addEventListener('keydown', handleSecretShortcut);
       return () => {
-        window.removeEventListener('hashchange', handleHashOrQuery);
+        window.removeEventListener('hashchange', handleRouteChange);
+        window.removeEventListener('popstate', handleRouteChange);
         window.removeEventListener('keydown', handleSecretShortcut);
       };
     }
@@ -679,6 +701,9 @@ export default function App() {
           );
           if (res.ok) {
             const data = await res.json();
+            if (data?.address?.country_code) {
+              setDetectedCountryCode(data.address.country_code);
+            }
             cityName =
               data.address?.city ||
               data.address?.town ||
@@ -1240,6 +1265,8 @@ export default function App() {
             [cid]: {
               ...currentConv,
               visitorLabel: event.visitorLabel || currentConv.visitorLabel,
+              visitorLanguage: event.visitorLanguage || currentConv.visitorLanguage,
+              visitorLanguageName: event.visitorLanguageName || currentConv.visitorLanguageName,
               lastMessage: latestMsg,
               updatedAt: Date.now(),
               unreadCount: isEscortMsg ? currentConv.unreadCount + 1 : currentConv.unreadCount,
@@ -1262,6 +1289,8 @@ export default function App() {
               ...prev,
               [pid]: {
                 ...currentConv,
+                visitorLanguage: event.visitorLanguage || currentConv.visitorLanguage,
+                visitorLanguageName: event.visitorLanguageName || currentConv.visitorLanguageName,
                 lastMessage: latestMsg,
                 unreadCount: isEscortMsg
                   ? activeChatProfileRef.current?.id === pid
@@ -1285,6 +1314,8 @@ export default function App() {
           updatedMsgs[idx] = { ...updatedMsgs[idx], ...msg };
           return {
             ...conv,
+            visitorLanguage: event.visitorLanguage || conv.visitorLanguage,
+            visitorLanguageName: event.visitorLanguageName || conv.visitorLanguageName,
             messages: updatedMsgs,
             lastMessage:
               conv.lastMessage?.id === msg.id ? updatedMsgs[idx] : updatedMsgs[updatedMsgs.length - 1] || conv.lastMessage,
@@ -1637,6 +1668,8 @@ export default function App() {
       const updatedMsgs = sortMessagesByTime([...currentConv.messages, newMsg]);
       const nextConv: Conversation = {
         ...currentConv,
+        visitorLanguage: !asPartner ? language : currentConv.visitorLanguage,
+        visitorLanguageName: !asPartner ? languageName : currentConv.visitorLanguageName,
         adminUnreadCount: asPartner
           ? currentConv.adminUnreadCount || 0
           : (currentConv.adminUnreadCount || 0) + 1,
@@ -1658,6 +1691,8 @@ export default function App() {
       conversationId: cid,
       visitorId: vid,
       visitorLabel: visitorSession.visitorLabel,
+      visitorLanguage: !asPartner ? language : undefined,
+      visitorLanguageName: !asPartner ? languageName : undefined,
       profileId,
       providerName: targetProfile?.name,
       providerImage: targetProfile?.image,
@@ -2208,7 +2243,6 @@ export default function App() {
             setViewMode('web');
             setWebInitialTab('grid');
           }}
-          onOpenBackendAccess={() => setIsAdminConsoleOpen(true)}
           isTyping={isTyping}
           onMarkConversationAsRead={(id, byRole) =>
             handleMarkConversationAsRead(id, byRole || 'visitor')
@@ -2321,9 +2355,9 @@ export default function App() {
           onUpdateAvailability={handleUpdateAvailability}
           onUpdateAllAvailability={handleUpdateAllAvailability}
           onHydrateCloudState={handleHydrateCloudState}
-          onClose={() => setIsAdminConsoleOpen(false)}
+          onClose={handleCloseAdminConsole}
           onSwitchToVisitorView={(targetProfile) => {
-            setIsAdminConsoleOpen(false);
+            handleCloseAdminConsole();
             if (targetProfile) {
               handleStartChat(targetProfile);
             }

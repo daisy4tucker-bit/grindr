@@ -5,6 +5,14 @@ import crypto from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { createServer as createViteServer } from 'vite';
+import {
+  detectAndTranslateToEnglish,
+  getLanguageDisplayName,
+  hasGeminiTranslationConfigured,
+  normalizeLangCode,
+  translateFromEnglishToLanguage,
+  translateUiStringsBatch,
+} from './server/translation.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -151,12 +159,20 @@ interface StoredMessage {
   readAt?: string;
   readByAdmin?: boolean;
   deliveryStatus?: 'sent' | 'delivered' | 'read';
+  originalText?: string;
+  detectedLanguage?: string;
+  detectedLanguageName?: string;
+  translatedTextEn?: string;
+  translatedLang?: string;
+  translatedLangName?: string;
 }
 
 interface StoredConversation {
   conversationId: string;
   visitorId: string;
   visitorLabel?: string;
+  visitorLanguage?: string;
+  visitorLanguageName?: string;
   profileId: string;
   lastMessage: StoredMessage;
   unreadCount: number;
@@ -249,6 +265,8 @@ function loadState(): StoredState {
           conversationId: cid,
           visitorId: vid,
           visitorLabel: conv.visitorLabel || (vid === 'visitor_legacy' ? 'Visitor #Legacy' : `Visitor #${vid.slice(-4).toUpperCase()}`),
+          visitorLanguage: conv.visitorLanguage,
+          visitorLanguageName: conv.visitorLanguageName,
           profileId: pid,
           unreadCount: conv.unreadCount || 0,
           adminUnreadCount: conv.adminUnreadCount || 0,
@@ -462,6 +480,7 @@ function getTelegramPublicStatus() {
     quickPresets: getActiveQuickPresets(),
     autoWelcomeEnabled: Boolean(telegramConfig.autoWelcomeEnabled),
     autoWelcomeMessage: telegramConfig.autoWelcomeMessage || DEFAULT_AUTO_WELCOME_MESSAGE,
+    geminiTranslationReady: hasGeminiTranslationConfigured(),
   };
 }
 
@@ -689,7 +708,15 @@ async function editTelegramMessageText(chatId: string, messageId: number, html: 
 function updateDispatchedTelegramMessageText(
   conversationId: string,
   messageId: string,
-  newText: string
+  newText: string,
+  translationMeta?: {
+    originalText?: string;
+    detectedLanguage?: string;
+    detectedLanguageName?: string;
+    translatedTextEn?: string;
+    translatedLang?: string;
+    translatedLangName?: string;
+  }
 ): StoredMessage | null {
   const conv = state.conversations[conversationId];
   if (!conv || !Array.isArray(conv.messages)) return null;
@@ -698,6 +725,7 @@ function updateDispatchedTelegramMessageText(
   const updatedMsg: StoredMessage = {
     ...conv.messages[idx],
     text: newText,
+    ...(translationMeta || {}),
     editedAt: Date.now(),
   };
   conv.messages[idx] = updatedMsg;
@@ -1291,10 +1319,28 @@ async function forwardVisitorMessageToTelegram(
   const safeProvider = escapeHtml(providerName);
   const safeTime = escapeHtml(msg.timestamp || 'Just now');
 
+  const isNonEnglish = Boolean(
+    msg.detectedLanguage && msg.detectedLanguage !== 'en' && msg.translatedTextEn
+  );
+  const langLabel = msg.detectedLanguageName || msg.detectedLanguage || '';
+
   const buildBodyLine = (maxRawTextLen = 650) => {
     const rawText = msg.text || '';
     const wasTruncated = rawText.length > maxRawTextLen;
     const clippedText = wasTruncated ? `${rawText.slice(0, maxRawTextLen)}…` : rawText;
+    const rawEn = msg.translatedTextEn || '';
+    const clippedEn =
+      rawEn.length > maxRawTextLen ? `${rawEn.slice(0, maxRawTextLen)}…` : rawEn;
+
+    const formatMessageContent = () => {
+      if (isNonEnglish && clippedEn) {
+        return [
+          `🌐 <b>English (${escapeHtml(langLabel)}):</b>\n${escapeHtml(clippedEn)}`,
+          `📝 <b>Original (${escapeHtml(msg.detectedLanguage || '')}):</b>\n${escapeHtml(clippedText)}`,
+        ].join('\n\n');
+      }
+      return escapeHtml(clippedText || 'Sent a message');
+    };
 
     let bodyLine = '';
     if (msg.tapType) {
@@ -1314,12 +1360,12 @@ async function forwardVisitorMessageToTelegram(
       bodyLine = msg.isExpiring
         ? `🔥 Sent a View-Once photo (${msg.viewOnceSeconds || 10}s)`
         : `🖼️ Sent a photo`;
-      if (clippedText) bodyLine += `\n${escapeHtml(clippedText)}`;
+      if (clippedText) bodyLine += `\n${formatMessageContent()}`;
     } else if (msg.videoUrl) {
       bodyLine = `🎥 Sent a video clip`;
-      if (clippedText) bodyLine += `\n${escapeHtml(clippedText)}`;
+      if (clippedText) bodyLine += `\n${formatMessageContent()}`;
     } else {
-      bodyLine = escapeHtml(clippedText || 'Sent a message');
+      bodyLine = formatMessageContent();
     }
 
     return { bodyLine, wasTruncated };
@@ -1330,12 +1376,17 @@ async function forwardVisitorMessageToTelegram(
       `💬 <b>New Message → ${safeProvider}</b>`,
       `👤 <b>Visitor:</b> ${safeVisitor}`,
       `🕒 <b>Time:</b> ${safeTime}`,
+      isNonEnglish
+        ? `🌍 <b>Auto-Translate:</b> ${escapeHtml(langLabel)} ↔ English (replies auto-translate)`
+        : '',
       '',
       bodyLine,
       '',
-      `↩️ <i>Swipe/Reply to this message in Telegram to reply as ${safeProvider}</i>`,
+      `↩️ <i>Swipe/Reply in English in Telegram to respond as ${safeProvider}</i>`,
       `<code>ref:${escapeHtml(vid)}|${escapeHtml(profileId)}</code>`,
-    ].join('\n');
+    ]
+      .filter((line, idx, arr) => !(line === '' && idx > 0 && arr[idx - 1] === ''))
+      .join('\n');
 
   let { bodyLine, wasTruncated } = buildBodyLine(650);
   let captionText = formatEnvelope(bodyLine);
@@ -1545,13 +1596,114 @@ async function forwardReportToTelegram(report: Record<string, unknown>) {
   const profileName = escapeHtml(String(report.profileName || 'Profile'));
   const reason = escapeHtml(String(report.reason || 'Reported'));
   const details = report.details ? escapeHtml(String(report.details)) : '';
+  const detectedLang = typeof report.detectedLanguage === 'string' ? report.detectedLanguage : '';
+  const translatedReason =
+    typeof report.translatedReasonEn === 'string' ? report.translatedReasonEn : '';
+  const translatedDetails =
+    typeof report.translatedDetailsEn === 'string' ? report.translatedDetailsEn : '';
+
   const lines = [
     `🚩 <b>Profile Moderation Report</b>`,
     `👤 <b>Profile:</b> ${profileName}`,
-    `⚠️ <b>Reason:</b> ${reason}`,
+    detectedLang && detectedLang !== 'en' && translatedReason
+      ? `🌐 <b>Reason (EN from ${escapeHtml(detectedLang)}):</b> ${escapeHtml(translatedReason)}\n📝 <b>Original Reason:</b> ${reason}`
+      : `⚠️ <b>Reason:</b> ${reason}`,
   ];
-  if (details) lines.push(`📝 <b>Details:</b> ${details}`);
+  if (details) {
+    if (detectedLang && detectedLang !== 'en' && translatedDetails) {
+      lines.push(`🌐 <b>Details (EN):</b> ${escapeHtml(translatedDetails)}`);
+      lines.push(`📝 <b>Original Details:</b> ${details}`);
+    } else {
+      lines.push(`📝 <b>Details:</b> ${details}`);
+    }
+  }
   await sendTelegramText(telegramConfig.adminChatId, lines.join('\n'));
+}
+
+function resolveConversationVisitorLanguage(conversationId: string): {
+  code: string;
+  name: string;
+} | null {
+  const conv = state.conversations[conversationId];
+  if (!conv) return null;
+  if (conv.visitorLanguage && conv.visitorLanguage !== 'en') {
+    return {
+      code: conv.visitorLanguage,
+      name: getLanguageDisplayName(conv.visitorLanguage, conv.visitorLanguageName),
+    };
+  }
+  const msgs = Array.isArray(conv.messages) ? conv.messages : [];
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m.senderId === 'me' && m.detectedLanguage && m.detectedLanguage !== 'en') {
+      return {
+        code: m.detectedLanguage,
+        name: getLanguageDisplayName(m.detectedLanguage, m.detectedLanguageName),
+      };
+    }
+  }
+  return null;
+}
+
+type OutboundTelegramReplyPayload = {
+  text?: string;
+  mediaType?: 'image' | 'video' | 'audio' | 'location';
+  imageUrl?: string;
+  videoUrl?: string;
+  videoDuration?: string;
+  isExpiring?: boolean;
+  viewOnceSeconds?: number;
+  isAudio?: boolean;
+  audioUrl?: string;
+  audioDuration?: string;
+  isLocation?: boolean;
+  locationName?: string;
+  originalText?: string;
+  detectedLanguage?: string;
+  detectedLanguageName?: string;
+  translatedTextEn?: string;
+  translatedLang?: string;
+  translatedLangName?: string;
+};
+
+async function localizeOutboundReplyPayload(
+  conversationId: string,
+  payload: OutboundTelegramReplyPayload
+): Promise<OutboundTelegramReplyPayload> {
+  if (!payload.text || !payload.text.trim() || payload.isAudio || payload.isLocation) {
+    return payload;
+  }
+  const targetLang = resolveConversationVisitorLanguage(conversationId);
+  if (!targetLang || targetLang.code === 'en') {
+    return payload;
+  }
+  const englishText = payload.text.trim();
+  const translated = await translateFromEnglishToLanguage(
+    englishText,
+    targetLang.code,
+    targetLang.name
+  );
+  if (!translated.translated || translated.text === englishText) {
+    return payload;
+  }
+  return {
+    ...payload,
+    text: translated.text,
+    originalText: englishText,
+    translatedTextEn: englishText,
+    detectedLanguage: 'en',
+    detectedLanguageName: 'English',
+    translatedLang: translated.languageCode,
+    translatedLangName: translated.languageName,
+  };
+}
+
+function formatTranslationConfirmNote(payload: OutboundTelegramReplyPayload): string {
+  if (!payload.translatedLang || !payload.text || !payload.originalText) return '';
+  const langName = escapeHtml(payload.translatedLangName || payload.translatedLang);
+  const preview =
+    payload.text.length > 260 ? `${payload.text.slice(0, 260)}…` : payload.text;
+  return `\n🌐 <i>Delivered in ${langName}:</i>\n${escapeHtml(preview)}`;
 }
 
 function dispatchProviderReplyFromTelegram(
@@ -1562,20 +1714,7 @@ function dispatchProviderReplyFromTelegram(
     profileId: string;
     providerName: string;
   },
-  replyPayload: {
-    text?: string;
-    mediaType?: 'image' | 'video' | 'audio' | 'location';
-    imageUrl?: string;
-    videoUrl?: string;
-    videoDuration?: string;
-    isExpiring?: boolean;
-    viewOnceSeconds?: number;
-    isAudio?: boolean;
-    audioUrl?: string;
-    audioDuration?: string;
-    isLocation?: boolean;
-    locationName?: string;
-  }
+  replyPayload: OutboundTelegramReplyPayload
 ): StoredMessage {
   const now = Date.now();
   const timeNow = new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -1608,6 +1747,12 @@ function dispatchProviderReplyFromTelegram(
     senderId: target.profileId,
     visitorId: target.visitorId,
     text: replyPayload.text,
+    originalText: replyPayload.originalText,
+    detectedLanguage: replyPayload.detectedLanguage,
+    detectedLanguageName: replyPayload.detectedLanguageName,
+    translatedTextEn: replyPayload.translatedTextEn,
+    translatedLang: replyPayload.translatedLang,
+    translatedLangName: replyPayload.translatedLangName,
     mediaType: replyPayload.mediaType,
     imageUrl: replyPayload.imageUrl,
     videoUrl: replyPayload.videoUrl,
@@ -2024,15 +2169,28 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       .trim();
     if (!cleanedText) return;
 
+    const localizedEdited = await localizeOutboundReplyPayload(mapping.conversationId, {
+      text: cleanedText,
+    });
     const updated = updateDispatchedTelegramMessageText(
       mapping.conversationId,
       mapping.sentMessageId,
-      cleanedText
+      localizedEdited.text || cleanedText,
+      localizedEdited.translatedLang
+        ? {
+            originalText: localizedEdited.originalText,
+            detectedLanguage: localizedEdited.detectedLanguage,
+            detectedLanguageName: localizedEdited.detectedLanguageName,
+            translatedTextEn: localizedEdited.translatedTextEn,
+            translatedLang: localizedEdited.translatedLang,
+            translatedLangName: localizedEdited.translatedLangName,
+          }
+        : undefined
     );
     if (updated) {
       await sendTelegramText(
         chatIdStr,
-        `✏️ <b>Updated message</b> for <b>${escapeHtml(mapping.visitorLabel)}</b>`,
+        `✏️ <b>Updated message</b> for <b>${escapeHtml(mapping.visitorLabel)}</b>${formatTranslationConfirmNote(localizedEdited)}`,
         { replyToMessageId: edited.message_id }
       );
     }
@@ -2088,12 +2246,13 @@ async function processTelegramUpdate(update: TelegramUpdate) {
         await answerTelegramCallbackQuery(cq.id, '⚠️ Could not locate visitor thread. Tap All Threads.');
         return;
       }
-      const payload = renderTelegramPresetPayload(preset, target.profileId);
+      const rawPayload = renderTelegramPresetPayload(preset, target.profileId);
+      const payload = await localizeOutboundReplyPayload(target.conversationId, rawPayload);
       const dispatched = dispatchProviderReplyFromTelegram(target, payload);
       await answerTelegramCallbackQuery(cq.id, `✅ Sent "${preset.label}" to ${target.visitorLabel}`);
       const confirm = await sendTelegramText(
         chatIdStr,
-        `⚡ <b>Sent "${escapeHtml(preset.label)}"</b> → <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>`,
+        `⚡ <b>Sent "${escapeHtml(preset.label)}"</b> → <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
         {
           ...(cq.message?.message_id ? { replyToMessageId: cq.message.message_id } : {}),
           replyMarkup: buildSentConfirmationKeyboard(),
@@ -2315,12 +2474,15 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       await sendTelegramText(chatIdStr, '⚠️ Thread number not found. Send <code>/threads</code> first.');
       return;
     }
-    const queued = pendingTelegramMedia.payload;
+    const queued = await localizeOutboundReplyPayload(
+      target.conversationId,
+      pendingTelegramMedia.payload
+    );
     pendingTelegramMedia = null;
     const dispatched = dispatchProviderReplyFromTelegram(target, queued);
     const confirm = await sendTelegramText(
       chatIdStr,
-      `✅ Delivered to <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>`,
+      `✅ Delivered to <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>${formatTranslationConfirmNote(queued)}`,
       { replyMarkup: buildSentConfirmationKeyboard() }
     );
     if (confirm?.message_id) {
@@ -2349,11 +2511,12 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       );
       return;
     }
-    const payload = extractTelegramMediaPayload(tgMsg, replyBody);
-    if (!payload) {
+    const rawPayload = extractTelegramMediaPayload(tgMsg, replyBody);
+    if (!rawPayload) {
       await sendTelegramText(chatIdStr, '⚠️ Include a message or attach a photo/media with <code>/r 1</code>.');
       return;
     }
+    const payload = await localizeOutboundReplyPayload(target.conversationId, rawPayload);
     const dispatched = dispatchProviderReplyFromTelegram(target, payload);
     recordTelegramMapping(tgMsg.message_id, {
       ...target,
@@ -2362,7 +2525,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     });
     const confirm = await sendTelegramText(
       chatIdStr,
-      `✅ Sent to <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>`,
+      `✅ Sent to <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
       { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
     );
     if (confirm?.message_id) {
@@ -2387,12 +2550,13 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       return;
     }
 
-    const payload = extractTelegramMediaPayload(tgMsg);
-    if (!payload) {
+    const rawPayload = extractTelegramMediaPayload(tgMsg);
+    if (!rawPayload) {
       await sendTelegramText(chatIdStr, '⚠️ Unsupported reply type. Send text, photo, video, voice note, or location.');
       return;
     }
 
+    const payload = await localizeOutboundReplyPayload(mapping.conversationId, rawPayload);
     const dispatched = dispatchProviderReplyFromTelegram(mapping, payload);
     recordTelegramMapping(tgMsg.message_id, {
       ...mapping,
@@ -2401,7 +2565,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     });
     const confirm = await sendTelegramText(
       chatIdStr,
-      `✅ Delivered to <b>${escapeHtml(mapping.visitorLabel)}</b> as <b>${escapeHtml(mapping.providerName)}</b>`,
+      `✅ Delivered to <b>${escapeHtml(mapping.visitorLabel)}</b> as <b>${escapeHtml(mapping.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
       { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
     );
     if (confirm?.message_id) {
@@ -2431,11 +2595,12 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       );
       return;
     }
-    const payload = renderTelegramPresetPayload(matchedPreset, pinnedTelegramThread.profileId);
+    const rawPayload = renderTelegramPresetPayload(matchedPreset, pinnedTelegramThread.profileId);
+    const payload = await localizeOutboundReplyPayload(pinnedTelegramThread.conversationId, rawPayload);
     const dispatched = dispatchProviderReplyFromTelegram(pinnedTelegramThread, payload);
     const confirm = await sendTelegramText(
       chatIdStr,
-      `⚡ <b>Sent "${escapeHtml(matchedPreset.label)}"</b> → <b>${escapeHtml(pinnedTelegramThread.visitorLabel)}</b> as <b>${escapeHtml(pinnedTelegramThread.providerName)}</b>`,
+      `⚡ <b>Sent "${escapeHtml(matchedPreset.label)}"</b> → <b>${escapeHtml(pinnedTelegramThread.visitorLabel)}</b> as <b>${escapeHtml(pinnedTelegramThread.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
       { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
     );
     if (confirm?.message_id) {
@@ -2449,8 +2614,9 @@ async function processTelegramUpdate(update: TelegramUpdate) {
   }
 
   if (pinnedTelegramThread && !text.startsWith('/')) {
-    const payload = extractTelegramMediaPayload(tgMsg);
-    if (payload) {
+    const rawPayload = extractTelegramMediaPayload(tgMsg);
+    if (rawPayload) {
+      const payload = await localizeOutboundReplyPayload(pinnedTelegramThread.conversationId, rawPayload);
       const dispatched = dispatchProviderReplyFromTelegram(pinnedTelegramThread, payload);
       recordTelegramMapping(tgMsg.message_id, {
         ...pinnedTelegramThread,
@@ -2459,7 +2625,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       });
       const confirm = await sendTelegramText(
         chatIdStr,
-        `✅ Delivered to <b>${escapeHtml(pinnedTelegramThread.visitorLabel)}</b> as <b>${escapeHtml(pinnedTelegramThread.providerName)}</b>`,
+        `✅ Delivered to <b>${escapeHtml(pinnedTelegramThread.visitorLabel)}</b> as <b>${escapeHtml(pinnedTelegramThread.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
         { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
       );
       if (confirm?.message_id) {
@@ -2696,11 +2862,13 @@ async function startServer() {
     });
   });
 
-  app.post('/api/chat/message', (req, res) => {
+  app.post('/api/chat/message', async (req, res) => {
     const {
       profileId,
       visitorId,
       visitorLabel,
+      visitorLanguage,
+      visitorLanguageName,
       conversationId,
       senderRole,
       message,
@@ -2733,18 +2901,66 @@ async function startServer() {
     if (visitorLabel) {
       existing.visitorLabel = visitorLabel;
     }
+    const bodyLangNorm = normalizeLangCode(visitorLanguage);
+    if (bodyLangNorm && bodyLangNorm !== 'en') {
+      existing.visitorLanguage = bodyLangNorm;
+      existing.visitorLanguageName = getLanguageDisplayName(bodyLangNorm, visitorLanguageName);
+    }
 
     if (!existing.messages.some((m) => m.id === message.id)) {
-      const storedMsg: StoredMessage = {
+      const resolvedRole = senderRole || (message.senderId === 'me' ? 'visitor' : 'escort');
+      const rawText = typeof message.text === 'string' ? message.text.slice(0, 4000) : undefined;
+      let storedMsg: StoredMessage = {
         ...message,
+        text: rawText,
         visitorId: vid,
         createdAt: typeof message.createdAt === 'number' ? message.createdAt : Date.now(),
-        readByAdmin: senderRole === 'escort',
+        readByAdmin: resolvedRole === 'escort',
       };
+
+      // Inbound non-English detection & English translation for visitor messages/media captions
+      if (resolvedRole !== 'escort' && rawText && rawText.trim() && !message.tapType && !message.isLocation) {
+        const hintLang = bodyLangNorm || existing.visitorLanguage;
+        const detected = await detectAndTranslateToEnglish(rawText, hintLang);
+        if (!detected.isEnglish && detected.languageCode !== 'en') {
+          existing.visitorLanguage = detected.languageCode;
+          existing.visitorLanguageName = detected.languageName;
+          storedMsg = {
+            ...storedMsg,
+            originalText: rawText,
+            detectedLanguage: detected.languageCode,
+            detectedLanguageName: detected.languageName,
+            translatedTextEn: detected.englishText,
+          };
+        }
+      } else if (resolvedRole === 'escort' && rawText && rawText.trim() && !message.tapType && !message.isLocation && !message.isAudio) {
+        // If web Admin Console replied in English to a non-English visitor thread, translate for the visitor
+        const targetLang = resolveConversationVisitorLanguage(cid);
+        if (targetLang && targetLang.code !== 'en' && !message.translatedLang) {
+          const localized = await translateFromEnglishToLanguage(
+            rawText,
+            targetLang.code,
+            targetLang.name
+          );
+          if (localized.translated && localized.text !== rawText) {
+            storedMsg = {
+              ...storedMsg,
+              text: localized.text,
+              originalText: rawText,
+              translatedTextEn: rawText,
+              detectedLanguage: 'en',
+              detectedLanguageName: 'English',
+              translatedLang: localized.languageCode,
+              translatedLangName: localized.languageName,
+            };
+          }
+        }
+      }
+
       existing.messages.push(storedMsg);
       existing.lastMessage = storedMsg;
       existing.updatedAt = Date.now();
-      if (senderRole === 'escort') {
+      if (resolvedRole === 'escort') {
         existing.unreadCount = (existing.unreadCount || 0) + 1;
       } else {
         existing.adminUnreadCount = (existing.adminUnreadCount || 0) + 1;
@@ -2757,12 +2973,27 @@ async function startServer() {
         conversationId: cid,
         visitorId: vid,
         visitorLabel: existing.visitorLabel,
+        visitorLanguage: existing.visitorLanguage,
+        visitorLanguageName: existing.visitorLanguageName,
         profileId,
-        senderRole: senderRole || (message.senderId === 'me' ? 'visitor' : 'escort'),
+        senderRole: resolvedRole,
         message: storedMsg,
       });
 
-      const resolvedRole = senderRole || (message.senderId === 'me' ? 'visitor' : 'escort');
+      // If server translated an escort web reply or visitor message beyond optimistic local state, emit MESSAGE_UPDATED
+      if (storedMsg.translatedTextEn) {
+        broadcastSSE({
+          type: 'MESSAGE_UPDATED',
+          conversationId: cid,
+          visitorId: vid,
+          visitorLanguage: existing.visitorLanguage,
+          visitorLanguageName: existing.visitorLanguageName,
+          profileId,
+          senderRole: resolvedRole,
+          message: storedMsg,
+        });
+      }
+
       if (resolvedRole !== 'escort') {
         void forwardVisitorMessageToTelegram(
           cid,
@@ -2789,6 +3020,9 @@ async function startServer() {
             profileId
           );
           if (welcomeText) {
+            const localizedWelcome = await localizeOutboundReplyPayload(cid, {
+              text: welcomeText,
+            });
             dispatchProviderReplyFromTelegram(
               {
                 conversationId: cid,
@@ -2800,11 +3034,14 @@ async function startServer() {
                     ? providerName
                     : getProviderName(profileId),
               },
-              { text: welcomeText }
+              localizedWelcome
             );
           }
         }
       }
+
+      res.json({ ok: true, conversationId: cid, message: storedMsg });
+      return;
     }
 
     res.json({ ok: true, conversationId: cid });
@@ -3005,13 +3242,36 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  app.post('/api/reports', (req, res) => {
+  app.post('/api/reports', async (req, res) => {
     const { report } = req.body || {};
     if (report && report.id) {
-      state.reports.unshift(report);
+      const enrichedReport: Record<string, unknown> = { ...report };
+      const reasonRaw = String(report.reason || '').slice(0, 200);
+      const detailsRaw = typeof report.details === 'string' ? report.details.slice(0, 2000) : '';
+      if (reasonRaw) {
+        const reasonTr = await detectAndTranslateToEnglish(reasonRaw);
+        if (!reasonTr.isEnglish && reasonTr.languageCode !== 'en') {
+          enrichedReport.detectedLanguage = reasonTr.languageCode;
+          enrichedReport.translatedReasonEn = reasonTr.englishText;
+        }
+      }
+      if (detailsRaw.trim()) {
+        const detailsTr = await detectAndTranslateToEnglish(
+          detailsRaw,
+          typeof enrichedReport.detectedLanguage === 'string'
+            ? enrichedReport.detectedLanguage
+            : undefined
+        );
+        if (!detailsTr.isEnglish && detailsTr.languageCode !== 'en') {
+          enrichedReport.detectedLanguage =
+            enrichedReport.detectedLanguage || detailsTr.languageCode;
+          enrichedReport.translatedDetailsEn = detailsTr.englishText;
+        }
+      }
+      state.reports.unshift(enrichedReport);
       saveState();
-      broadcastSSE({ type: 'REPORT_CREATED', report });
-      void forwardReportToTelegram(report as Record<string, unknown>);
+      broadcastSSE({ type: 'REPORT_CREATED', report: enrichedReport });
+      void forwardReportToTelegram(enrichedReport);
     }
     res.json({ ok: true });
   });
@@ -3386,6 +3646,63 @@ async function startServer() {
       return;
     }
     res.json({ ok: true, status: getTelegramPublicStatus() });
+  });
+
+  app.post('/api/admin/telegram/test-translation', async (req, res) => {
+    const sampleText =
+      typeof req.body?.sampleText === 'string' && req.body.sampleText.trim()
+        ? req.body.sampleText.trim().slice(0, 500)
+        : 'Hola, ¿estás disponible esta noche cerca del centro?';
+    const replyEnglish =
+      typeof req.body?.replyEnglish === 'string' && req.body.replyEnglish.trim()
+        ? req.body.replyEnglish.trim().slice(0, 500)
+        : 'Yes handsome! I am available tonight. What time would you like to meet?';
+
+    const inbound = await detectAndTranslateToEnglish(sampleText);
+    const targetLang = inbound.isEnglish ? 'es' : inbound.languageCode;
+    const targetName = getLanguageDisplayName(
+      targetLang,
+      inbound.isEnglish ? undefined : inbound.languageName
+    );
+    const outbound = await translateFromEnglishToLanguage(replyEnglish, targetLang, targetName);
+
+    let telegramDelivered = false;
+    if (telegramConfig.botToken && telegramConfig.adminChatId) {
+      const testHtml = [
+        `🌐 <b>Translation Bridge Test</b>`,
+        `🗣️ <b>Inbound (${escapeHtml(targetName)}):</b> ${escapeHtml(sampleText)}`,
+        `🇬🇧 <b>Translated to English:</b> ${escapeHtml(inbound.englishText)}`,
+        '',
+        `↩️ <b>Admin Reply (EN):</b> ${escapeHtml(replyEnglish)}`,
+        `💬 <b>Delivered in ${escapeHtml(targetName)}:</b> ${escapeHtml(outbound.text)}`,
+      ].join('\n');
+      const sent = await sendTelegramText(telegramConfig.adminChatId, testHtml);
+      telegramDelivered = Boolean(sent?.message_id);
+    }
+
+    res.json({
+      ok: true,
+      geminiTranslationReady: hasGeminiTranslationConfigured(),
+      inbound,
+      outbound,
+      telegramDelivered,
+      status: getTelegramPublicStatus(),
+    });
+  });
+
+  app.post('/api/translate/batch', async (req, res) => {
+    const { targetLang, targetLangName, strings } = req.body || {};
+    const code = normalizeLangCode(targetLang);
+    if (!code || code === 'en' || !strings || typeof strings !== 'object') {
+      res.json({ ok: true, targetLang: code || 'en', translations: strings || {} });
+      return;
+    }
+    const translations = await translateUiStringsBatch(
+      strings as Record<string, string>,
+      code,
+      typeof targetLangName === 'string' ? targetLangName : undefined
+    );
+    res.json({ ok: true, targetLang: code, translations });
   });
 
   app.post('/api/telegram/webhook', async (req, res) => {

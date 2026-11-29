@@ -36,6 +36,19 @@
         "isIdVerified": {
           "type": "boolean"
         },
+        "isPhotoVerified": {
+          "type": "boolean"
+        },
+        "isVip": {
+          "type": "boolean"
+        },
+        "isFeatured": {
+          "type": "boolean"
+        },
+        "memberSince": {
+          "type": "string",
+          "maxLength": 64
+        },
         "lastActive": {
           "type": "string",
           "maxLength": 64
@@ -148,6 +161,14 @@
           "type": "string",
           "maxLength": 120
         },
+        "visitorLanguage": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "visitorLanguageName": {
+          "type": "string",
+          "maxLength": 64
+        },
         "profileId": {
           "type": "string",
           "minLength": 1,
@@ -197,6 +218,30 @@
         "text": {
           "type": "string",
           "maxLength": 4000
+        },
+        "originalText": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "detectedLanguage": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "detectedLanguageName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "translatedTextEn": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "translatedLang": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "translatedLangName": {
+          "type": "string",
+          "maxLength": 64
         },
         "timestamp": {
           "type": "string",
@@ -306,6 +351,18 @@
           "maxLength": 200
         },
         "details": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "detectedLanguage": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "translatedReasonEn": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "translatedDetailsEn": {
           "type": "string",
           "maxLength": 2000
         },

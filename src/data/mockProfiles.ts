@@ -141,7 +141,7 @@ import imgScarlett5 from '../assets/images/scarlett_5.jpg';
 import imgScarlett6 from '../assets/images/scarlett_6.jpg';
 import imgScarlett7 from '../assets/images/scarlett_7.jpg';
 
-export const CATALOG_UPDATED_AT = 1795560000000;
+export const CATALOG_UPDATED_AT = 1795660000000;
 
 export const INITIAL_PROFILES: Profile[] = [
   {
@@ -151,6 +151,9 @@ export const INITIAL_PROFILES: Profile[] = [
     distance: '300m away',
     distanceMeters: 300,
     isOnline: true,
+    isPhotoVerified: true,
+    isVip: true,
+    memberSince: 'Mar 2023',
     lastActive: 'Active now',
     image: 'https://img.adultsearch.com/classifieds/3762852_ddxQoDfEEsp9m8MwLmOU.jpg',
     album: [
@@ -184,6 +187,9 @@ export const INITIAL_PROFILES: Profile[] = [
     distance: '450m away',
     distanceMeters: 450,
     isOnline: true,
+    isPhotoVerified: true,
+    isFeatured: true,
+    memberSince: 'Aug 2023',
     lastActive: 'Active now',
     image: 'https://img.adultsearch.com/classifieds/3893714_zYNfyDTLgh9IPdrVnEYD.jpg',
     album: [
@@ -382,6 +388,9 @@ export const INITIAL_PROFILES: Profile[] = [
     distance: '30m away',
     distanceMeters: 30,
     isOnline: true,
+    isPhotoVerified: true,
+    isVip: true,
+    memberSince: 'Feb 2023',
     lastActive: 'Active now',
     image: imgAleiMain,
     album: [imgAleiMain, imgAleiAlbum1, imgAleiAlbum2],
@@ -412,6 +421,9 @@ export const INITIAL_PROFILES: Profile[] = [
     distance: '45m away',
     distanceMeters: 45,
     isOnline: true,
+    isPhotoVerified: true,
+    isFeatured: true,
+    memberSince: 'Nov 2023',
     lastActive: 'Active now',
     image: imgJeanPaul,
     album: [imgJeanPaul, imgJeanPaulAlbum1, imgJeanPaulAlbum2, imgJeanPaulAlbum3],
@@ -502,6 +514,9 @@ export const INITIAL_PROFILES: Profile[] = [
     isOnline: true,
     availabilityStatus: 'available',
     isIdVerified: true,
+    isPhotoVerified: true,
+    isVip: true,
+    memberSince: 'May 2024',
     lastActive: 'Active now',
     image: '/assets/images/mateo_main.jpg',
     album: [
@@ -896,6 +911,10 @@ export const INITIAL_PROFILES: Profile[] = [
     distance: '180m away',
     distanceMeters: 180,
     isOnline: true,
+    isPhotoVerified: true,
+    isVip: true,
+    isFeatured: true,
+    memberSince: 'Jul 2023',
     lastActive: 'Active now',
     image: 'https://cdn06.hot.com/1/f/d/d/7a7b3af273c811c0e9f34fc002bcb9fb5b0ee6cb1007_1280.webp',
     album: [
@@ -1304,6 +1323,9 @@ export const INITIAL_PROFILES: Profile[] = [
     distance: '400m away',
     distanceMeters: 400,
     isOnline: true,
+    isPhotoVerified: true,
+    isFeatured: true,
+    memberSince: 'Jan 2024',
     lastActive: 'Active now',
     image: imgIsabella1,
     album: [

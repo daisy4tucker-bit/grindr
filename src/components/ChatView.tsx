@@ -40,7 +40,6 @@ interface ChatViewProps {
   onClose: () => void;
   onViewProfile?: () => void;
   onExpireMessage?: (messageId: string) => void;
-  onOpenBackendAccess?: () => void;
   onMarkConversationAsRead?: (profileId: string, byRole: 'visitor' | 'escort') => void;
 }
 

@@ -18,6 +18,10 @@ export interface Profile {
   availabilityStatus?: AvailabilityStatus;
   isHidden?: boolean;
   isIdVerified?: boolean;
+  isPhotoVerified?: boolean;
+  isVip?: boolean;
+  isFeatured?: boolean;
+  memberSince?: string;
   lastActive: string;
   image: string;
   album: string[];
@@ -94,6 +98,12 @@ export interface ChatMessage {
   senderId: 'me' | string;
   visitorId?: string;
   text?: string;
+  originalText?: string;
+  detectedLanguage?: string;
+  detectedLanguageName?: string;
+  translatedTextEn?: string;
+  translatedLang?: string;
+  translatedLangName?: string;
   tapType?: TapType;
   mediaType?: MessageMediaType;
   imageUrl?: string;
@@ -121,6 +131,8 @@ export interface Conversation {
   conversationId?: string;
   visitorId?: string;
   visitorLabel?: string;
+  visitorLanguage?: string;
+  visitorLanguageName?: string;
   profileId: string;
   lastMessage: ChatMessage;
   unreadCount: number;
@@ -148,6 +160,9 @@ export interface ProfileReport {
   profileName: string;
   reason: string;
   details?: string;
+  detectedLanguage?: string;
+  translatedReasonEn?: string;
+  translatedDetailsEn?: string;
   timestamp: string;
   status: 'pending' | 'reviewed' | 'resolved';
 }

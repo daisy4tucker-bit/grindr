@@ -102,6 +102,8 @@ export interface ChatSyncEvent {
   conversationId?: string;
   visitorId?: string;
   visitorLabel?: string;
+  visitorLanguage?: string;
+  visitorLanguageName?: string;
   profileId?: string;
   providerName?: string;
   providerImage?: string;
@@ -157,6 +159,7 @@ export interface TelegramBridgeStatus {
   storageBackend?: string;
   sharedStorageConfigured?: boolean;
   webhookUrl?: string;
+  geminiTranslationReady?: boolean;
 }
 
 export interface ServerChatState {
@@ -373,6 +376,69 @@ export async function sendTelegramBridgeTest(): Promise<{
   }
 }
 
+export interface TranslationBridgeTestResult {
+  ok: boolean;
+  geminiTranslationReady?: boolean;
+  telegramDelivered?: boolean;
+  inbound?: {
+    isEnglish: boolean;
+    languageCode: string;
+    languageName: string;
+    englishText: string;
+    translated: boolean;
+  };
+  outbound?: {
+    text: string;
+    translated: boolean;
+    languageCode: string;
+    languageName: string;
+  };
+  status?: TelegramBridgeStatus;
+  error?: string;
+}
+
+export async function testTelegramTranslationBridge(
+  sampleText?: string,
+  replyEnglish?: string
+): Promise<TranslationBridgeTestResult> {
+  try {
+    const res = await fetch('/api/admin/telegram/test-translation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sampleText, replyEnglish }),
+    });
+    const { data } = await safeParseJson<TranslationBridgeTestResult>(res);
+    if (!res.ok || !data) {
+      return {
+        ok: false,
+        error: data?.error || `Translation test failed (HTTP ${res.status}).`,
+      };
+    }
+    return data;
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function translateBatchViaServer(
+  strings: Record<string, string>,
+  targetLang: string,
+  targetLangName?: string
+): Promise<Record<string, string> | null> {
+  try {
+    const res = await fetch('/api/translate/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetLang, targetLangName, strings }),
+    });
+    if (!res.ok) return null;
+    const { data } = await safeParseJson<{ translations?: Record<string, string> }>(res);
+    return data?.translations || null;
+  } catch {
+    return null;
+  }
+}
+
 export function broadcastChatEvent(event: Omit<ChatSyncEvent, 'timestamp'>) {
   const payload: ChatSyncEvent = {
     ...event,
@@ -401,6 +467,8 @@ export function broadcastChatEvent(event: Omit<ChatSyncEvent, 'timestamp'>) {
       conversationId: event.conversationId,
       visitorId: event.visitorId,
       visitorLabel: event.visitorLabel,
+      visitorLanguage: event.visitorLanguage,
+      visitorLanguageName: event.visitorLanguageName,
       profileId: event.profileId,
       providerName: event.providerName,
       providerImage: event.providerImage,

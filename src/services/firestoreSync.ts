@@ -200,6 +200,13 @@ export async function saveProfileToFirestore(profile: Profile): Promise<void> {
       availabilityStatus: profile.availabilityStatus || (profile.isOnline ? 'available' : 'offline'),
       isHidden: Boolean(profile.isHidden),
       isIdVerified: profile.isIdVerified !== false,
+      isPhotoVerified:
+        typeof profile.isPhotoVerified === 'boolean'
+          ? profile.isPhotoVerified
+          : profile.isIdVerified !== false,
+      isVip: typeof profile.isVip === 'boolean' ? profile.isVip : undefined,
+      isFeatured: typeof profile.isFeatured === 'boolean' ? profile.isFeatured : undefined,
+      memberSince: profile.memberSince ? profile.memberSince.slice(0, 64) : undefined,
       lastActive: (profile.lastActive || 'Active now').slice(0, 64),
       image: profile.image || '',
       album: Array.isArray(profile.album) ? profile.album.slice(0, 20) : [],
@@ -355,6 +362,10 @@ export async function saveConversationToFirestore(conv: Conversation): Promise<v
       conversationId,
       visitorId,
       visitorLabel: (conv.visitorLabel || 'Visitor').slice(0, 120),
+      visitorLanguage: conv.visitorLanguage ? conv.visitorLanguage.slice(0, 16) : undefined,
+      visitorLanguageName: conv.visitorLanguageName
+        ? conv.visitorLanguageName.slice(0, 64)
+        : undefined,
       profileId,
       unreadCount: Math.max(0, Number(conv.unreadCount) || 0),
       adminUnreadCount: Math.max(0, Number(conv.adminUnreadCount) || 0),
@@ -373,6 +384,14 @@ export async function saveConversationToFirestore(conv: Conversation): Promise<v
         senderId: m.senderId || 'me',
         visitorId,
         text: m.text ? m.text.slice(0, 4000) : undefined,
+        originalText: m.originalText ? m.originalText.slice(0, 4000) : undefined,
+        detectedLanguage: m.detectedLanguage ? m.detectedLanguage.slice(0, 16) : undefined,
+        detectedLanguageName: m.detectedLanguageName
+          ? m.detectedLanguageName.slice(0, 64)
+          : undefined,
+        translatedTextEn: m.translatedTextEn ? m.translatedTextEn.slice(0, 4000) : undefined,
+        translatedLang: m.translatedLang ? m.translatedLang.slice(0, 16) : undefined,
+        translatedLangName: m.translatedLangName ? m.translatedLangName.slice(0, 64) : undefined,
         tapType: m.tapType,
         mediaType: m.mediaType,
         imageUrl: m.imageUrl,
@@ -431,6 +450,21 @@ export async function saveMessageToFirestore(
         ...message,
         id: mid,
         visitorId: vid,
+        text: message.text ? message.text.slice(0, 4000) : undefined,
+        originalText: message.originalText ? message.originalText.slice(0, 4000) : undefined,
+        detectedLanguage: message.detectedLanguage
+          ? message.detectedLanguage.slice(0, 16)
+          : undefined,
+        detectedLanguageName: message.detectedLanguageName
+          ? message.detectedLanguageName.slice(0, 64)
+          : undefined,
+        translatedTextEn: message.translatedTextEn
+          ? message.translatedTextEn.slice(0, 4000)
+          : undefined,
+        translatedLang: message.translatedLang ? message.translatedLang.slice(0, 16) : undefined,
+        translatedLangName: message.translatedLangName
+          ? message.translatedLangName.slice(0, 64)
+          : undefined,
         createdAt: typeof message.createdAt === 'number' ? message.createdAt : Date.now(),
         read: Boolean(message.read),
       })
@@ -523,6 +557,15 @@ export async function saveReportToFirestore(report: ProfileReport): Promise<void
         profileName: (report.profileName || 'Profile').slice(0, 120),
         reason: (report.reason || 'Report').slice(0, 200),
         details: report.details ? report.details.slice(0, 2000) : undefined,
+        detectedLanguage: report.detectedLanguage
+          ? report.detectedLanguage.slice(0, 16)
+          : undefined,
+        translatedReasonEn: report.translatedReasonEn
+          ? report.translatedReasonEn.slice(0, 200)
+          : undefined,
+        translatedDetailsEn: report.translatedDetailsEn
+          ? report.translatedDetailsEn.slice(0, 2000)
+          : undefined,
         timestamp: (report.timestamp || '').slice(0, 64),
         status: report.status || 'pending',
       })

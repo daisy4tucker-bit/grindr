@@ -22,19 +22,25 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  Lock,
   Sparkles,
-  Send,
   Instagram,
   Music,
   Syringe,
   Ribbon,
   UserX,
   Info,
+  Calendar,
 } from 'lucide-react';
 import { Profile, ProfileReview, ChatMessage, TapType } from '../types';
 import { computeRatingSummary } from '../data/profileReviews';
-import { IdVerifiedBadge } from './IdVerifiedBadge';
+import { IdVerifiedBadge, ProfileTierBadge } from './IdVerifiedBadge';
+import { useTranslation } from '../utils/i18n';
+import {
+  isProfilePhotoVerified,
+  isProfileVip,
+  isProfileFeatured,
+  resolveMemberSince,
+} from '../utils/profileUtils';
 
 interface ProfileModalProps {
   profile: Profile | null;
@@ -100,7 +106,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   defaultReviewerName = '',
   onClose,
   onStartChat,
-  onSendMessage,
   onSendTap,
   onToggleFavorite,
   onBlockProfile,
@@ -109,7 +114,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 }) => {
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [tapSentMessage, setTapSentMessage] = useState<string | null>(null);
-  const [quickMessage, setQuickMessage] = useState('');
   const [isScrolledPastPhoto, setIsScrolledPastPhoto] = useState(false);
 
   // Reviews State
@@ -130,6 +134,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
 
+  const { t, language, requestTranslations } = useTranslation();
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
   const reviewsSectionRef = useRef<HTMLElement | null>(null);
@@ -140,7 +145,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setConfirmBlock(false);
     setIsReporting(false);
     setIsSubmitted(false);
-    setQuickMessage('');
     setIsWritingReview(false);
     setReviewRating(5);
     setReviewAuthor(defaultReviewerName);
@@ -150,6 +154,28 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setReviewSuccess(false);
     setShowAllReviews(false);
   }, [profile?.id, defaultReviewerName]);
+
+  useEffect(() => {
+    if (!profile || language === 'en') return;
+    requestTranslations(
+      [
+        profile.headline,
+        profile.bio,
+        profile.rates,
+        'Send a Tap',
+        'Album',
+        'Replies in ~5m',
+        'Message',
+        'Tap photo for next',
+        'Main',
+        'Flame',
+        'Looking',
+        'Wave',
+        'Wet',
+        'Coffee',
+      ].filter((s): s is string => Boolean(s && s.trim()))
+    );
+  }, [profile, language, requestTranslations]);
 
   if (!profile) return null;
 
@@ -189,20 +215,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     };
     setTapSentMessage(tapLabels[type]);
     setTimeout(() => setTapSentMessage(null), 2400);
-  };
-
-  const handleQuickSend = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = quickMessage.trim();
-    if (!trimmed) {
-      onStartChat(profile);
-      return;
-    }
-    if (onSendMessage) {
-      onSendMessage(profile.id, trimmed, { senderId: 'me' });
-    }
-    setQuickMessage('');
-    onStartChat(profile);
   };
 
   const handleSubmitReport = (e: React.FormEvent) => {
@@ -543,15 +555,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
             {/* Scrollable Profile Feed */}
             <div
-              className="flex-1 overflow-y-auto bg-black"
+              className="flex-1 overflow-y-auto bg-[#111114]"
               onScroll={(e) => {
                 const top = e.currentTarget.scrollTop;
                 setIsScrolledPastPhoto(top > 240);
               }}
             >
-              {/* Full-bleed Portrait Carousel */}
+              {/* Full-bleed Portrait Carousel with Bottom Overlay (Name, Age, Badge, Online status + Distance) */}
               <div
-                className="relative w-full h-[54vh] min-h-[370px] max-h-[500px] bg-[#0a0a0c] overflow-hidden group select-none"
+                onClick={() => {
+                  if (mediaItems.length > 1 && currentMedia.type !== 'video') {
+                    setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0));
+                  }
+                }}
+                className={`relative w-full h-[46vh] min-h-[320px] max-h-[430px] bg-[#0a0a0c] overflow-hidden group select-none ${
+                  mediaItems.length > 1 && currentMedia.type !== 'video' ? 'cursor-pointer' : ''
+                }`}
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
               >
@@ -571,11 +590,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     src={currentMedia.url}
                     alt={profile.name}
                     referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover object-top"
                   />
                 )}
 
-                <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black via-black/40 to-transparent pointer-events-none" />
+                <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#111114] via-black/65 to-transparent pointer-events-none" />
 
                 {/* Tap Confirmation Toast */}
                 {tapSentMessage && (
@@ -584,166 +603,292 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   </div>
                 )}
 
-                {/* Left / Right Tap Zones for Carousel */}
+                {/* VIP / Featured Badges Overlay (Bottom-Right inside photo) */}
+                {(isProfileVip(profile) || isProfileFeatured(profile)) && (
+                  <div className="absolute bottom-3.5 right-3.5 z-20 flex items-center gap-1.5 pointer-events-none">
+                    {isProfileVip(profile) && <ProfileTierBadge type="vip" />}
+                    {isProfileFeatured(profile) && <ProfileTierBadge type="featured" />}
+                  </div>
+                )}
+
+                {/* Name + Age + Photo Verified + Online status + Distance overlaid at bottom-left of photo */}
+                <div className="absolute bottom-3 left-4 right-24 z-20 pointer-events-none">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-[24px] sm:text-[26px] font-black tracking-tight text-white leading-tight font-display drop-shadow">
+                      {profile.name}
+                    </h2>
+                    <span className="text-[23px] sm:text-[25px] font-bold text-white/95 leading-tight tabular-nums drop-shadow">
+                      {profile.age}
+                    </span>
+                    {isProfilePhotoVerified(profile) && <IdVerifiedBadge variant="inline" />}
+                  </div>
+
+                  <div className="flex items-center gap-2.5 text-[12.5px] mt-1 flex-wrap drop-shadow">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          profile.availabilityStatus === 'in_session'
+                            ? 'bg-amber-400'
+                            : isAvailable
+                            ? 'bg-[#00e676]'
+                            : 'bg-neutral-500'
+                        }`}
+                      />
+                      <span
+                        className={
+                          profile.availabilityStatus === 'in_session'
+                            ? 'text-amber-300 font-semibold'
+                            : isAvailable
+                            ? 'text-[#00e676] font-semibold'
+                            : 'text-neutral-200 font-medium'
+                        }
+                      >
+                        {profile.availabilityStatus === 'in_session'
+                          ? t('In Session')
+                          : isAvailable
+                          ? t('Online now')
+                          : profile.lastActive}
+                      </span>
+                    </span>
+
+                    <span className="inline-flex items-center gap-1 text-white/95 font-medium">
+                      <Navigation className="w-3 h-3 fill-[#ffce00] text-[#ffce00]" />
+                      <span>{profile.distance}</span>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Touch-friendly Prev / Next Arrow Buttons */}
                 {mediaItems.length > 1 && (
                   <>
                     <button
                       type="button"
-                      onClick={() =>
-                        setActivePhotoIdx((prev) => (prev > 0 ? prev - 1 : mediaItems.length - 1))
-                      }
-                      className="absolute inset-y-0 left-0 w-1/3 z-10 flex items-center justify-start pl-3 text-white/75 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActivePhotoIdx((prev) => (prev > 0 ? prev - 1 : mediaItems.length - 1));
+                      }}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white shadow-lg transition-all cursor-pointer"
                       aria-label="Previous photo"
                     >
-                      <span className="w-8 h-8 rounded-full bg-black/50 backdrop-blur-sm border border-white/20 flex items-center justify-center">
-                        <ChevronLeft className="w-5 h-5" />
-                      </span>
+                      <ChevronLeft className="w-5 h-5" />
                     </button>
 
                     <button
                       type="button"
-                      onClick={() =>
-                        setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0))
-                      }
-                      className="absolute inset-y-0 right-12 w-1/3 z-10 flex items-center justify-end pr-3 text-white/75 opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0));
+                      }}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white shadow-lg transition-all cursor-pointer"
                       aria-label="Next photo"
                     >
-                      <span className="w-8 h-8 rounded-full bg-black/50 backdrop-blur-sm border border-white/20 flex items-center justify-center">
-                        <ChevronRight className="w-5 h-5" />
-                      </span>
+                      <ChevronRight className="w-5 h-5" />
                     </button>
                   </>
                 )}
+              </div>
 
-                {/* Vertical Translucent Right-Edge Carousel Indicator Pill */}
-                <div className="absolute right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-2 px-1.5 py-2.5 rounded-full bg-black/45 backdrop-blur-md border border-white/10">
-                  <div className="flex flex-col items-center gap-1.5">
-                    {mediaItems.map((_, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActivePhotoIdx(idx);
-                        }}
-                        aria-label={`View photo ${idx + 1}`}
-                        className={`w-1.5 rounded-full transition-all cursor-pointer ${
-                          activePhotoIdx === idx
-                            ? 'h-4 bg-white shadow'
-                            : 'h-2 bg-white/40 hover:bg-white/75'
-                        }`}
-                      />
-                    ))}
-                  </div>
-
-                  {mediaItems.length > 1 && (
-                    <div className="pt-1.5 border-t border-white/15 flex flex-col items-center gap-2 text-white/75">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0))
-                        }
-                        title={`${mediaItems.length} photos in album`}
-                        className="hover:text-white cursor-pointer"
-                      >
-                        <Lock className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0))
-                        }
-                        title="Next photo"
-                        className="hover:text-[#ffce00] cursor-pointer"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+              {/* Compact Summary Strip below photo matching screenshot */}
+              <div className="px-4 pt-3 pb-3.5 space-y-2 bg-[#111114] border-b border-white/10">
+                {/* Line 1: Position · Height · Weight · Body Type */}
+                <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[13px] font-semibold text-white tabular-nums">
+                  {profile.position && <span>{profile.position}</span>}
+                  {profile.height && (
+                    <>
+                      <span className="text-neutral-500">·</span>
+                      <span>{profile.height}</span>
+                    </>
+                  )}
+                  {profile.weight && (
+                    <>
+                      <span className="text-neutral-500">·</span>
+                      <span>{profile.weight}</span>
+                    </>
+                  )}
+                  {profile.bodyType && (
+                    <>
+                      <span className="text-neutral-500">·</span>
+                      <span>{profile.bodyType}</span>
+                    </>
                   )}
                 </div>
+
+                {/* Line 2: Tap photo for next (1/N) */}
+                {mediaItems.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0))
+                    }
+                    className="text-[12px] font-bold text-[#ffce00] hover:text-amber-300 transition-colors cursor-pointer block tabular-nums"
+                  >
+                    {t('Tap photo for next')} ({activePhotoIdx + 1}/{mediaItems.length})
+                  </button>
+                )}
+
+                {/* Line 3: Rating · Reviews · Photo Verified · Member Since */}
+                <div className="flex items-center flex-wrap gap-x-2.5 gap-y-1 text-[12px] text-neutral-300 pt-0.5 tabular-nums">
+                  {ratingSummary.count > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          reviewsSectionRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start',
+                          })
+                        }
+                        className="inline-flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
+                      >
+                        <Star className="w-3.5 h-3.5 fill-[#ffce00] text-[#ffce00]" />
+                        <span className="font-bold text-white">
+                          {ratingSummary.average.toFixed(1)}
+                        </span>
+                        <span className="text-neutral-500">·</span>
+                        <span>
+                          {ratingSummary.count} {ratingSummary.count === 1 ? 'review' : 'reviews'}
+                        </span>
+                      </button>
+                      <span className="text-neutral-600">·</span>
+                    </>
+                  )}
+
+                  {isProfilePhotoVerified(profile) && (
+                    <>
+                      <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                        <Camera className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t('Photo Verified')}</span>
+                      </span>
+                      <span className="text-neutral-600">·</span>
+                    </>
+                  )}
+
+                  <span className="inline-flex items-center gap-1 text-neutral-300">
+                    <Calendar className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                    <span>
+                      {t('Member since')} {resolveMemberSince(profile)}
+                    </span>
+                  </span>
+                </div>
+
+                {/* Line 4: Replies in ~5m */}
+                <div className="flex items-center gap-1.5 text-[12px] text-neutral-300">
+                  <Clock className="w-3.5 h-3.5 text-[#ffce00] shrink-0" />
+                  <span>{t('Replies in ~5m')}</span>
+                </div>
               </div>
 
-              {/* Profile Header Block (Name + Age, Online status + distance, Position + Height/Weight/Body) */}
-              <div className="px-4 pt-3.5 pb-5 space-y-1.5 bg-black">
-                <div className="flex items-baseline gap-2 flex-wrap">
-                  <h2 className="text-[26px] font-bold tracking-tight text-white leading-tight font-display">
-                    {profile.name}
-                  </h2>
-                  <span className="text-[25px] font-normal text-white/95 leading-tight tabular-nums">
-                    {profile.age}
-                  </span>
-                  {profile.isIdVerified !== false && <IdVerifiedBadge variant="inline" />}
-                </div>
-
-                <div className="flex items-center gap-2.5 text-[13px] pt-0.5 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                        profile.availabilityStatus === 'in_session'
-                          ? 'bg-amber-400'
-                          : isAvailable
-                          ? 'bg-[#00e676]'
-                          : 'bg-neutral-500'
-                      }`}
-                    />
-                    <span
-                      className={
-                        profile.availabilityStatus === 'in_session'
-                          ? 'text-amber-400 font-medium'
-                          : isAvailable
-                          ? 'text-[#00e676] font-medium'
-                          : 'text-neutral-300'
-                      }
-                    >
-                      {profile.availabilityStatus === 'in_session'
-                        ? 'In Session'
-                        : isAvailable
-                        ? 'Online now'
-                        : profile.lastActive}
-                    </span>
-                  </span>
-
-                  <span className="inline-flex items-center gap-1 text-white/90">
-                    <Navigation className="w-3 h-3 fill-white text-white" />
-                    <span>{profile.distance}</span>
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-3 text-[13px] text-white/90 pt-0.5 flex-wrap tabular-nums">
-                  <span className="inline-flex items-center gap-1.5">
-                    <PositionIcon className="w-3.5 h-3.5 text-neutral-300" />
-                    <span>{profile.position}</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <Ruler className="w-3.5 h-3.5 text-neutral-400" />
+              {/* ALBUM Thumbnail Strip */}
+              {mediaItems.length > 0 && (
+                <div className="px-4 py-3.5 bg-[#111114] border-b border-white/10 flex items-center gap-3 overflow-x-auto no-scrollbar">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-neutral-300 shrink-0">
+                    <Camera className="w-3.5 h-3.5 text-[#ffce00]" />
                     <span>
-                      {profile.height} | {profile.weight} | {profile.bodyType}
+                      {t('Album').toUpperCase()} ({mediaItems.length})
                     </span>
-                  </span>
-                </div>
+                  </div>
 
-                {ratingSummary.count > 0 && (
-                  <div className="pt-1">
+                  <div className="flex items-center gap-2 shrink-0">
+                    {mediaItems.map((item, idx) => {
+                      const isActive = activePhotoIdx === idx;
+                      const thumbLabel =
+                        item.type === 'video'
+                          ? 'Video'
+                          : idx === 0
+                          ? t('Main')
+                          : idx === 1
+                          ? '2nd'
+                          : idx === 2
+                          ? '3rd'
+                          : `${idx + 1}th`;
+                      return (
+                        <button
+                          key={`${item.url}-${idx}`}
+                          type="button"
+                          onClick={() => setActivePhotoIdx(idx)}
+                          className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden shrink-0 transition-all cursor-pointer ${
+                            isActive
+                              ? 'border-2 border-[#ffce00] shadow-[0_0_12px_rgba(255,206,0,0.3)]'
+                              : 'border border-white/15 opacity-75 hover:opacity-100'
+                          }`}
+                          aria-label={`Select media ${idx + 1}`}
+                        >
+                          <img
+                            src={item.type === 'video' ? item.thumbnail || profile.image : item.url}
+                            alt={`${profile.name} ${thumbLabel}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover object-top"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent py-0.5 text-center">
+                            <span className="text-[10px] font-bold text-white leading-none">
+                              {thumbLabel}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* SEND A TAP 5-Column Grid */}
+              <div className="px-4 py-4 bg-[#111114] border-b border-white/10">
+                <h3 className="text-[11px] font-bold tracking-wider text-neutral-400 uppercase mb-2.5">
+                  {t('Send a Tap').toUpperCase()}
+                </h3>
+                <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
+                  {(
+                    [
+                      { type: 'flame' as TapType, icon: '🔥', label: 'Flame' },
+                      { type: 'devil' as TapType, icon: '😈', label: 'Looking' },
+                      { type: 'wave' as TapType, icon: '👋', label: 'Wave' },
+                      { type: 'water' as TapType, icon: '💦', label: 'Wet' },
+                      { type: 'coffee' as TapType, icon: '☕', label: 'Coffee' },
+                    ] as const
+                  ).map((tapItem) => (
                     <button
+                      key={tapItem.type}
                       type="button"
-                      onClick={() =>
-                        reviewsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                      }
-                      className="inline-flex items-center gap-1.5 text-[13px] text-neutral-300 hover:text-white transition-colors cursor-pointer tabular-nums"
+                      onClick={() => handleTap(tapItem.type)}
+                      className="min-h-[58px] py-2 px-1 rounded-xl bg-[#1b1b1f] hover:bg-[#25252b] border border-white/10 hover:border-[#ffce00]/40 flex flex-col items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer"
                     >
-                      <Star className="w-3.5 h-3.5 fill-[#ffce00] text-[#ffce00]" />
-                      <span className="font-bold text-white">{ratingSummary.average.toFixed(1)}</span>
-                      <span className="text-neutral-500">·</span>
-                      <span>
-                        {ratingSummary.count} {ratingSummary.count === 1 ? 'review' : 'reviews'}
+                      <span className="text-lg leading-none" aria-hidden="true">
+                        {tapItem.icon}
+                      </span>
+                      <span className="text-[11px] font-semibold text-white/95 truncate max-w-full">
+                        {t(tapItem.label)}
                       </span>
                     </button>
-                  </div>
-                )}
+                  ))}
+                </div>
               </div>
 
-              {/* Stacked Profile Sections matching screenshot arrangement */}
-              <div className="px-4 pb-8 space-y-7 bg-black">
+              {/* Stacked Profile Sections */}
+              <div className="px-4 pt-4 pb-8 space-y-6 bg-[#111114]">
+                {/* HEADLINE & BIO */}
+                {(profile.headline || profile.bio || profile.rates) && (
+                  <section className="space-y-2">
+                    {profile.headline && (
+                      <h3 className="text-[17px] font-bold text-white leading-snug">
+                        {t(profile.headline)}
+                      </h3>
+                    )}
+                    {profile.bio && (
+                      <p className="text-[14px] leading-relaxed text-neutral-300 whitespace-pre-line">
+                        {t(profile.bio)}
+                      </p>
+                    )}
+                    {profile.rates && (
+                      <div className="pt-1.5">
+                        <div className="bg-[#1a1a1d] border border-white/10 rounded-xl px-3.5 py-2.5 text-[13px] text-[#ffce00] font-semibold">
+                          {t('Rates')}:{' '}
+                          <span className="text-white font-medium">{t(profile.rates)}</span>
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                )}
+
                 {/* MY TAGS */}
                 {mergedTags.length > 0 && (
                   <section>
@@ -759,28 +904,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           {tag}
                         </span>
                       ))}
-                    </div>
-                  </section>
-                )}
-
-                {/* ABOUT ME */}
-                {(profile.headline || profile.bio || profile.rates) && (
-                  <section>
-                    <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase mb-2.5">
-                      ABOUT ME
-                    </h3>
-                    <div className="bg-[#1c1c1e] rounded-2xl p-4 text-[14px] leading-relaxed text-white/95 space-y-2">
-                      {profile.headline && (
-                        <p className="font-semibold text-white">{profile.headline}</p>
-                      )}
-                      {profile.bio && (
-                        <p className="text-neutral-200 whitespace-pre-line">{profile.bio}</p>
-                      )}
-                      {profile.rates && (
-                        <p className="text-[13px] text-[#ffce00] font-semibold pt-1">
-                          Rates: <span className="text-white font-medium">{profile.rates}</span>
-                        </p>
-                      )}
                     </div>
                   </section>
                 )}
@@ -1245,50 +1368,43 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </div>
             </div>
 
-            {/* Sticky Bottom Bar matching screenshots: Say something... + Flame outline + Chat outline */}
-            <form
-              onSubmit={handleQuickSend}
-              className="shrink-0 bg-black/95 backdrop-blur-md border-t border-white/10 px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-3"
-            >
-              <div className="flex-1 h-11 bg-[#1e1e21] rounded-full px-4 flex items-center gap-2 border border-white/5 focus-within:border-[#ffce00]/50">
-                <input
-                  type="text"
-                  value={quickMessage}
-                  onChange={(e) => setQuickMessage(e.target.value)}
-                  placeholder="Say something..."
-                  className="w-full bg-transparent text-[14px] text-white placeholder-[#ffce00]/90 focus:outline-none"
-                />
-                {quickMessage.trim().length > 0 && (
-                  <button
-                    type="submit"
-                    className="text-[#ffce00] hover:text-white p-1 shrink-0 cursor-pointer"
-                    aria-label="Send message"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-
+            {/* Sticky Bottom Bar matching reference: Flame square + Star square + Message {name} yellow CTA */}
+            <div className="shrink-0 bg-[#111114]/95 backdrop-blur-md border-t border-white/10 px-4 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => handleTap('flame')}
-                className="w-10 h-10 flex items-center justify-center text-[#ffce00] hover:scale-110 active:scale-95 transition-transform cursor-pointer shrink-0"
+                className="w-11 h-11 rounded-xl bg-[#1e1e22] hover:bg-[#27272c] border border-white/10 flex items-center justify-center text-orange-400 hover:scale-105 active:scale-95 transition-all cursor-pointer shrink-0"
                 title="Send Flame Tap"
                 aria-label="Send Flame Tap"
               >
-                <Flame className="w-6 h-6 stroke-[1.8]" />
+                <Flame className="w-5 h-5 fill-orange-500 text-orange-500" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onToggleFavorite(profile.id)}
+                className={`w-11 h-11 rounded-xl bg-[#1e1e22] hover:bg-[#27272c] border border-white/10 flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer shrink-0 ${
+                  profile.isFavorite ? 'text-[#ffce00]' : 'text-neutral-300 hover:text-[#ffce00]'
+                }`}
+                title={profile.isFavorite ? 'Favorited' : 'Add to Favorites'}
+                aria-label="Toggle Favorite"
+              >
+                <Star
+                  className={`w-5 h-5 ${profile.isFavorite ? 'fill-[#ffce00] text-[#ffce00]' : ''}`}
+                />
               </button>
 
               <button
                 type="button"
                 onClick={() => onStartChat(profile)}
-                className="w-10 h-10 flex items-center justify-center text-[#ffce00] hover:scale-110 active:scale-95 transition-transform cursor-pointer shrink-0"
-                title={`Chat with ${profile.name}`}
-                aria-label={`Chat with ${profile.name}`}
+                className="flex-1 h-11 rounded-xl bg-[#ffce00] hover:bg-[#f0c000] text-black font-bold text-[14px] flex items-center justify-center gap-2 shadow-lg shadow-[#ffce00]/15 active:scale-[0.99] transition-all cursor-pointer min-w-0 px-4"
               >
-                <MessageSquare className="w-6 h-6 stroke-[1.8]" />
+                <MessageSquare className="w-4 h-4 fill-black text-black shrink-0" />
+                <span className="truncate">
+                  {t('Message')} {profile.name}
+                </span>
               </button>
-            </form>
+            </div>
           </>
         )}
       </div>

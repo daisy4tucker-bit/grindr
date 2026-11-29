@@ -46,6 +46,7 @@ import {
   ArrowLeft,
   Plus,
   Zap,
+  Globe,
 } from 'lucide-react';
 import {
   Profile,
@@ -67,8 +68,10 @@ import {
   saveTelegramBridgeConfig,
   detectTelegramBridgeChats,
   sendTelegramBridgeTest,
+  testTelegramTranslationBridge,
   TelegramBridgeStatus,
   TelegramQuickPreset,
+  TranslationBridgeTestResult,
 } from '../utils/chatSync';
 import { getConversationRecencyScore, sortMessagesByTime } from '../utils/timeUtils';
 import {
@@ -275,6 +278,9 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const [tgBusy, setTgBusy] = useState(false);
   const [tgFeedback, setTgFeedback] = useState<string | null>(null);
   const [tgError, setTgError] = useState<string | null>(null);
+  const [tgTestTranslationBusy, setTgTestTranslationBusy] = useState(false);
+  const [tgTestTranslationResult, setTgTestTranslationResult] =
+    useState<TranslationBridgeTestResult | null>(null);
 
   // -------------------------------------------------------------
   // 2. PROVIDER AVAILABILITY & DISPATCH STATE
@@ -395,6 +401,8 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
     conversationId: selectedThreadKey,
     visitorId: selectedVisitorId,
     visitorLabel: selectedVisitorLabel,
+    visitorLanguage: activeConvObj?.visitorLanguage,
+    visitorLanguageName: activeConvObj?.visitorLanguageName,
     profileId: selectedProfile?.id || selectedProfileId,
     unreadCount: activeConvObj?.unreadCount || 0,
     adminUnreadCount: activeConvObj?.adminUnreadCount || 0,
@@ -926,6 +934,30 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
       }
     } finally {
       setTgBusy(false);
+    }
+  };
+
+  const handleTestTranslationBridge = async () => {
+    setTgError(null);
+    setTgTestTranslationBusy(true);
+    setTgTestTranslationResult(null);
+    try {
+      const res = await testTelegramTranslationBridge();
+      setTgTestTranslationResult(res);
+      if (res.status) {
+        applyTelegramStatus(res.status);
+      }
+      if (!res.ok) {
+        setTgError(res.error || 'Non-English translation test failed.');
+      } else {
+        setTgFeedback(
+          res.telegramDelivered
+            ? 'Non-English translation test passed and sample alert delivered to Telegram.'
+            : 'Non-English translation test completed cleanly.'
+        );
+      }
+    } finally {
+      setTgTestTranslationBusy(false);
     }
   };
 
@@ -1712,6 +1744,11 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                                   {item.visitorLabel}
                                 </span>
                               )}
+                              {conv?.visitorLanguage && conv.visitorLanguage !== 'en' && (
+                                <span className="px-1.5 py-0.2 rounded bg-sky-500/20 border border-sky-500/40 text-sky-300 text-[9px] font-black uppercase shrink-0">
+                                  {conv.visitorLanguage}
+                                </span>
+                              )}
                               <h4 className="text-xs font-bold text-white truncate">
                                 {item.hasConversation ? `→ ${p.name}` : p.name}
                               </h4>
@@ -1819,13 +1856,24 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 sm:gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                       <h3 className="font-black text-xs sm:text-sm text-white truncate">
                         {selectedVisitorLabel} → {selectedProfile.name}
                       </h3>
                       <span className="hidden sm:inline-block px-2 py-0.5 bg-amber-500/20 text-amber-300 text-[10px] font-black rounded-md border border-amber-500/40 shrink-0">
                         PRIVATE THREAD
                       </span>
+                      {currentConversation.visitorLanguage &&
+                        currentConversation.visitorLanguage !== 'en' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-sky-500/20 text-sky-200 text-[10px] font-black rounded-md border border-sky-500/40 shrink-0">
+                            <Globe className="w-3 h-3 text-sky-300" />
+                            <span>
+                              {currentConversation.visitorLanguageName ||
+                                currentConversation.visitorLanguage.toUpperCase()}{' '}
+                              ↔ EN
+                            </span>
+                          </span>
+                        )}
                     </div>
                     <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-neutral-400 mt-0.5 truncate">
                       <span className="shrink-0">{selectedProfile.distance}</span>
@@ -1883,12 +1931,24 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
               </div>
 
               {/* Stealth Reply Banner */}
-              <div className="px-4 py-2 bg-gradient-to-r from-emerald-950/40 via-emerald-900/20 to-transparent border-b border-emerald-500/20 flex items-center justify-between text-xs text-emerald-300 shrink-0">
+              <div className="px-4 py-2 bg-gradient-to-r from-emerald-950/40 via-emerald-900/20 to-transparent border-b border-emerald-500/20 flex items-center justify-between gap-2 flex-wrap text-xs text-emerald-300 shrink-0">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>
                     <strong>Stealth Reply Active:</strong> Replies sent here go strictly to{' '}
                     <strong>{selectedVisitorLabel}</strong> as <strong>{selectedProfile.name}</strong>.
+                    {currentConversation.visitorLanguage &&
+                      currentConversation.visitorLanguage !== 'en' && (
+                        <>
+                          {' '}
+                          <span className="text-sky-300 font-semibold">
+                            English replies auto-translate to{' '}
+                            {currentConversation.visitorLanguageName ||
+                              currentConversation.visitorLanguage.toUpperCase()}
+                            .
+                          </span>
+                        </>
+                      )}
                   </span>
                 </div>
               </div>
@@ -1943,6 +2003,63 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                     const senderTag = isVisitor
                       ? selectedVisitorLabel
                       : `${selectedProfile.name} (Provider Proxy)`;
+                    const hasInboundTranslation =
+                      isVisitor &&
+                      Boolean(msg.translatedTextEn) &&
+                      Boolean(msg.detectedLanguage) &&
+                      msg.detectedLanguage !== 'en';
+                    const hasOutboundTranslation =
+                      !isVisitor &&
+                      Boolean(msg.translatedLang) &&
+                      msg.translatedLang !== 'en' &&
+                      Boolean(msg.translatedTextEn);
+
+                    const renderMessageTextBlock = (isLightOnAmber: boolean) => {
+                      if (hasInboundTranslation) {
+                        return (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-sky-300">
+                              <Globe className="w-3 h-3 shrink-0" />
+                              <span>
+                                English (from{' '}
+                                {msg.detectedLanguageName || msg.detectedLanguage?.toUpperCase()})
+                              </span>
+                            </div>
+                            <div className="text-white font-semibold">
+                              <FormattedMessageText text={msg.translatedTextEn!} />
+                            </div>
+                            {msg.text && (
+                              <div className="pt-1 border-t border-white/10 text-[11px] text-neutral-400">
+                                <span className="font-bold text-neutral-300">Original: </span>
+                                <span>{msg.originalText || msg.text}</span>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      }
+                      if (hasOutboundTranslation) {
+                        return (
+                          <div className="space-y-1.5">
+                            <div>
+                              <FormattedMessageText text={msg.translatedTextEn!} />
+                            </div>
+                            <div
+                              className={`pt-1 border-t text-[11px] font-medium ${
+                                isLightOnAmber
+                                  ? 'border-black/15 text-black/80'
+                                  : 'border-white/10 text-sky-300'
+                              }`}
+                            >
+                              <span className="font-black">
+                                Delivered ({msg.translatedLangName || msg.translatedLang?.toUpperCase()}):{' '}
+                              </span>
+                              <span>{msg.text}</span>
+                            </div>
+                          </div>
+                        );
+                      }
+                      return <FormattedMessageText text={msg.text} />;
+                    };
 
                     return (
                       <div
@@ -1993,7 +2110,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                             <img src={msg.imageUrl} alt="Shared" className="w-full max-h-48 object-cover" />
                             {msg.text && (
                               <div className="p-2 text-xs text-white">
-                                <FormattedMessageText text={msg.text} />
+                                {renderMessageTextBlock(false)}
                               </div>
                             )}
                           </div>
@@ -2002,7 +2119,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                             <video src={msg.videoUrl} className="w-full h-36 object-cover rounded-lg" controls />
                             {msg.text && (
                               <div className="p-1 text-xs text-white">
-                                <FormattedMessageText text={msg.text} />
+                                {renderMessageTextBlock(false)}
                               </div>
                             )}
                           </div>
@@ -2014,7 +2131,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                                 : 'bg-gradient-to-r from-amber-500 to-amber-600 text-black font-semibold rounded-tr-xs'
                             }`}
                           >
-                            <FormattedMessageText text={msg.text} />
+                            {renderMessageTextBlock(!isVisitor)}
                           </div>
                         )}
 
@@ -3000,12 +3117,28 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                         </span>
                       </div>
 
-                      <div className="text-xs bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-red-300 font-semibold">
-                        Reason: {rep.reason}
+                      <div className="text-xs bg-red-500/10 border border-red-500/20 rounded-xl p-3 text-red-300 font-semibold space-y-1">
+                        <div>
+                          Reason: {rep.translatedReasonEn || rep.reason}
+                        </div>
+                        {rep.translatedReasonEn && rep.translatedReasonEn !== rep.reason && (
+                          <div className="text-[11px] text-neutral-400 font-normal">
+                            Original ({rep.detectedLanguage?.toUpperCase() || 'Non-EN'}): {rep.reason}
+                          </div>
+                        )}
                       </div>
 
-                      {rep.details && (
-                        <p className="text-xs text-neutral-300 italic px-1">&quot;{rep.details}&quot;</p>
+                      {(rep.translatedDetailsEn || rep.details) && (
+                        <div className="text-xs text-neutral-300 px-1 space-y-1">
+                          <p className="italic">&quot;{rep.translatedDetailsEn || rep.details}&quot;</p>
+                          {rep.translatedDetailsEn &&
+                            rep.details &&
+                            rep.translatedDetailsEn !== rep.details && (
+                              <p className="text-[11px] text-neutral-400">
+                                Original: &quot;{rep.details}&quot;
+                              </p>
+                            )}
+                        </div>
                       )}
 
                       <div className="flex items-center justify-between text-xs text-neutral-500 pt-2 border-t border-white/5">
@@ -3047,21 +3180,34 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                       </p>
                     </div>
                   </div>
-                  <span
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
-                      tgStatus?.connected
-                        ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
+                        tgStatus?.geminiTranslationReady
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                          : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                      }`}
+                    >
+                      {tgStatus?.geminiTranslationReady
+                        ? 'Gemini Translation Ready'
+                        : 'Set GEMINI_API_KEY in Secrets'}
+                    </span>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
+                        tgStatus?.connected
+                          ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                          : tgStatus?.hasBotToken
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                          : 'bg-white/10 text-neutral-300 border border-white/15'
+                      }`}
+                    >
+                      {tgStatus?.connected
+                        ? `Live (@${tgStatus.botUsername || 'bot'})`
                         : tgStatus?.hasBotToken
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                        : 'bg-white/10 text-neutral-300 border border-white/15'
-                    }`}
-                  >
-                    {tgStatus?.connected
-                      ? `Live (@${tgStatus.botUsername || 'bot'})`
-                      : tgStatus?.hasBotToken
-                      ? 'Needs Chat ID / Enable'
-                      : 'Not Configured'}
-                  </span>
+                        ? 'Needs Chat ID / Enable'
+                        : 'Not Configured'}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="p-3 sm:p-3.5 rounded-2xl bg-black/40 border border-white/5 text-xs text-neutral-300 space-y-1.5 leading-relaxed">
@@ -3417,6 +3563,20 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                       </button>
                     )}
 
+                    <button
+                      type="button"
+                      disabled={tgBusy || tgTestTranslationBusy}
+                      onClick={handleTestTranslationBridge}
+                      className="px-3.5 py-2.5 bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 text-emerald-200 font-bold text-xs rounded-xl border border-emerald-500/35 cursor-pointer flex items-center gap-1.5"
+                    >
+                      <Globe className="w-3.5 h-3.5" />
+                      <span>
+                        {tgTestTranslationBusy
+                          ? 'Testing Translation...'
+                          : 'Test Non-English Translation'}
+                      </span>
+                    </button>
+
                     {tgStatus?.hasBotToken && !tgStatus.envConfigured && (
                       <button
                         type="button"
@@ -3428,6 +3588,48 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                       </button>
                     )}
                   </div>
+
+                  {tgTestTranslationResult && (
+                    <div
+                      className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                        tgTestTranslationResult.ok
+                          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-100'
+                          : 'bg-red-500/10 border-red-500/30 text-red-200'
+                      }`}
+                    >
+                      <div className="font-bold flex items-center justify-between gap-2 flex-wrap">
+                        <span>
+                          {tgTestTranslationResult.ok
+                            ? `Bidirectional Translation Check (${
+                                tgTestTranslationResult.inbound?.languageName || 'Detected'
+                              })`
+                            : 'Translation Test Failed'}
+                        </span>
+                        {tgTestTranslationResult.telegramDelivered && (
+                          <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 text-[10px] font-black uppercase">
+                            Delivered to Telegram
+                          </span>
+                        )}
+                      </div>
+                      {tgTestTranslationResult.inbound && (
+                        <p className="text-neutral-200">
+                          <span className="font-bold text-emerald-300">Visitor → English: </span>
+                          {tgTestTranslationResult.inbound.englishText}
+                        </p>
+                      )}
+                      {tgTestTranslationResult.outbound && (
+                        <p className="text-neutral-200">
+                          <span className="font-bold text-sky-300">
+                            Admin EN → {tgTestTranslationResult.outbound.languageName}:{' '}
+                          </span>
+                          {tgTestTranslationResult.outbound.text}
+                        </p>
+                      )}
+                      {tgTestTranslationResult.error && (
+                        <p className="text-red-300">{tgTestTranslationResult.error}</p>
+                      )}
+                    </div>
+                  )}
                 </form>
               </div>
 
@@ -3616,15 +3818,13 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
 
                 <div className="p-3 bg-black/50 border border-white/10 rounded-xl flex items-center justify-between gap-2">
                   <span className="font-mono text-xs text-amber-300 truncate select-all">
-                    {typeof window !== 'undefined'
-                      ? `${window.location.origin}/?admin=true`
-                      : '/?admin=true'}
+                    https://grindr.site/admin
                   </span>
                   <button
                     onClick={() => {
-                      if (navigator?.clipboard && typeof window !== 'undefined') {
+                      if (navigator?.clipboard) {
                         void navigator.clipboard
-                          .writeText(`${window.location.origin}/?admin=true`)
+                          .writeText('https://grindr.site/admin')
                           .then(() => {
                             setCopiedAdminLink(true);
                             setTimeout(() => setCopiedAdminLink(false), 2500);

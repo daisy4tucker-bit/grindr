@@ -1,7 +1,13 @@
 import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, Sparkles, Star } from 'lucide-react';
 import { Profile } from '../types';
-import { IdVerifiedBadge } from './IdVerifiedBadge';
+import { IdVerifiedBadge, ProfileTierBadge } from './IdVerifiedBadge';
+import { useTranslation } from '../utils/i18n';
+import {
+  isProfilePhotoVerified,
+  isProfileVip,
+  isProfileFeatured,
+} from '../utils/profileUtils';
 
 type CarouselCategory = 'all' | 'female' | 'gay' | 'trans' | 'massage';
 
@@ -14,6 +20,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
   profiles,
   onSelectProfile,
 }) => {
+  const { t } = useTranslation();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(true);
@@ -176,11 +183,11 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
   const totalDots = Math.min(8, Math.max(1, Math.ceil(filteredProfiles.length / 3)));
 
   const categories: Array<{ id: CarouselCategory; label: string; count: number }> = [
-    { id: 'all', label: 'All', count: categoryCounts.all },
-    { id: 'female', label: 'Female', count: categoryCounts.female },
-    { id: 'gay', label: 'Gay', count: categoryCounts.gay },
-    { id: 'massage', label: 'Massage', count: categoryCounts.massage },
-    { id: 'trans', label: 'Trans', count: categoryCounts.trans },
+    { id: 'all', label: t('All'), count: categoryCounts.all },
+    { id: 'female', label: t('Female'), count: categoryCounts.female },
+    { id: 'gay', label: t('Gay'), count: categoryCounts.gay },
+    { id: 'massage', label: t('Massage'), count: categoryCounts.massage },
+    { id: 'trans', label: t('Trans'), count: categoryCounts.trans },
   ];
 
   return (
@@ -205,10 +212,10 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-[#00e676] animate-pulse shrink-0" />
           <h3 className="text-sm font-bold tracking-tight text-white">
-            Live Profiles
+            {t('Live Profiles')}
           </h3>
           <span className="text-xs text-neutral-400 tabular-nums">
-            · {filteredProfiles.length} active
+            · {filteredProfiles.length} {t('active')}
           </span>
         </div>
 
@@ -235,7 +242,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
           })}
           <div className="hidden lg:flex items-center gap-1 text-[11px] font-medium text-neutral-400 pl-1 whitespace-nowrap shrink-0">
             <Sparkles className="w-3 h-3 text-[#ffce00]" />
-            <span>Click to view</span>
+            <span>{t('Click to view')}</span>
           </div>
         </div>
       </div>
@@ -328,13 +335,21 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
 
                 <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
 
+                {/* Top VIP / Featured / Photo Verified Badges */}
+                <div className="absolute top-2 left-2 right-2 z-10 flex items-start justify-between gap-1 pointer-events-none">
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {isProfileVip(profile) && <ProfileTierBadge type="vip" compact />}
+                    {isProfileFeatured(profile) && <ProfileTierBadge type="featured" compact />}
+                  </div>
+                </div>
+
                 <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 pointer-events-none">
                   <div className="flex items-center gap-1.5 max-w-full">
                     <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
                     <span className="text-white font-bold text-xs sm:text-sm tracking-tight truncate drop-shadow-sm">
                       {profile.name}
                     </span>
-                    {profile.isIdVerified !== false && (
+                    {isProfilePhotoVerified(profile) && (
                       <IdVerifiedBadge variant="icon" />
                     )}
                   </div>

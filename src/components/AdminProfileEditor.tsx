@@ -16,8 +16,16 @@ import {
   Search,
   Sparkles,
   Save,
+  Dices,
 } from 'lucide-react';
 import { Profile, AvailabilityStatus } from '../types';
+import {
+  isProfilePhotoVerified,
+  isProfileVip,
+  isProfileFeatured,
+  randomizeMemberSince,
+  resolveMemberSince,
+} from '../utils/profileUtils';
 import { IdVerifiedBadge } from './IdVerifiedBadge';
 
 interface AdminProfileEditorProps {
@@ -552,15 +560,78 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
               />
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-bold text-neutral-400 block mb-1">
+                  Member Since (2023+)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={editingProfile.memberSince ?? resolveMemberSince(editingProfile)}
+                    onChange={(e) =>
+                      setEditingProfile({ ...editingProfile, memberSince: e.target.value })
+                    }
+                    placeholder="e.g. Mar 2024"
+                    className="flex-1 bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#ffce00]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingProfile({
+                        ...editingProfile,
+                        memberSince: randomizeMemberSince(),
+                      })
+                    }
+                    className="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-[11px] font-bold text-[#ffce00] flex items-center gap-1 cursor-pointer shrink-0"
+                    title="Assign random month/year starting from 2023"
+                  >
+                    <Dices className="w-3.5 h-3.5" />
+                    <span>Randomize</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <label className="inline-flex items-center gap-2 text-xs font-bold text-emerald-300 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={editingProfile.isIdVerified !== false}
-                  onChange={(e) => setEditingProfile({ ...editingProfile, isIdVerified: e.target.checked })}
+                  checked={isProfilePhotoVerified(editingProfile)}
+                  onChange={(e) =>
+                    setEditingProfile({
+                      ...editingProfile,
+                      isPhotoVerified: e.target.checked,
+                      isIdVerified: e.target.checked,
+                    })
+                  }
                   className="accent-emerald-400 w-4 h-4 rounded"
                 />
-                <span>Display &ldquo;ID Verified&rdquo; Badge on this profile</span>
+                <span>Display &ldquo;Photo Verified&rdquo; Badge</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-[#ffce00] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isProfileVip(editingProfile)}
+                  onChange={(e) =>
+                    setEditingProfile({ ...editingProfile, isVip: e.target.checked })
+                  }
+                  className="accent-[#ffce00] w-4 h-4 rounded"
+                />
+                <span>Display &ldquo;VIP&rdquo; Badge</span>
+              </label>
+
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-purple-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isProfileFeatured(editingProfile)}
+                  onChange={(e) =>
+                    setEditingProfile({ ...editingProfile, isFeatured: e.target.checked })
+                  }
+                  className="accent-purple-400 w-4 h-4 rounded"
+                />
+                <span>Display &ldquo;Featured&rdquo; Badge</span>
               </label>
 
               <label className="inline-flex items-center gap-2 text-xs font-bold text-neutral-300 cursor-pointer">
@@ -570,7 +641,7 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
                   onChange={(e) => setEditingProfile({ ...editingProfile, isHidden: e.target.checked })}
                   className="accent-[#ffce00] w-4 h-4 rounded"
                 />
-                <span>Hide / Archive this profile from public visitor views</span>
+                <span>Hide / Archive from public views</span>
               </label>
             </div>
           </div>

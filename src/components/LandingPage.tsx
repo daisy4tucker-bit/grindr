@@ -22,7 +22,6 @@ interface LandingPageProps {
   onOpenGetApp: () => void;
   onOpenUnlimited: () => void;
   onOpenInfo: (type: InfoModalType) => void;
-  onOpenBackendAccess?: () => void;
 }
 
 export const LandingPage: React.FC<LandingPageProps> = ({
@@ -32,7 +31,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenGetApp,
   onOpenUnlimited,
   onOpenInfo,
-  onOpenBackendAccess,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -629,13 +627,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
         {/* Quiet Footer */}
         <footer className="px-4 sm:px-8 lg:px-10 py-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-500">
-          <p
-            onClick={(e) => {
-              if (e.detail >= 3 && onOpenBackendAccess) {
-                onOpenBackendAccess();
-              }
-            }}
-          >
+          <p>
             © 2026 Grindr LLC. Grindr is a registered trademark of Grindr LLC.
           </p>
           <a
