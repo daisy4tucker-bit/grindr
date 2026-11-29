@@ -341,12 +341,15 @@ function loadTelegramConfig(): TelegramConfig {
     if (fs.existsSync(TELEGRAM_CONFIG_PATH)) {
       const raw = fs.readFileSync(TELEGRAM_CONFIG_PATH, 'utf-8');
       const parsed = JSON.parse(raw) as Partial<TelegramConfig>;
-      const botToken = (parsed.botToken || envToken || '').trim();
-      const adminChatId = (parsed.adminChatId || envChatId || '').trim();
+      const botToken = (envToken || parsed.botToken || '').trim();
+      const adminChatId = (envChatId || parsed.adminChatId || '').trim();
       return {
         botToken,
         adminChatId,
-        enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : Boolean(botToken && adminChatId && envEnabled),
+        enabled:
+          typeof parsed.enabled === 'boolean'
+            ? parsed.enabled
+            : Boolean(botToken && adminChatId && envEnabled),
         forwardMessages: parsed.forwardMessages !== false,
         forwardSignIns: parsed.forwardSignIns !== false,
         forwardReports: parsed.forwardReports !== false,
@@ -476,6 +479,7 @@ function getTelegramPublicStatus() {
     lastError: telegramLastError,
     lastPollAt: telegramLastPollAt,
     envConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
+    envAdminChatConfigured: Boolean(process.env.TELEGRAM_ADMIN_CHAT_ID),
     detectedChats: Array.from(detectedTelegramChats.values()).sort((a, b) => b.lastSeenAt - a.lastSeenAt),
     quickPresets: getActiveQuickPresets(),
     autoWelcomeEnabled: Boolean(telegramConfig.autoWelcomeEnabled),
@@ -788,23 +792,40 @@ async function sendTelegramText(
 ): Promise<{ message_id?: number } | null> {
   const token = telegramConfig.botToken;
   if (!token || !chatId) return null;
+  const safeText = text.length > 4000 ? `${text.slice(0, 3996)}…` : text;
   try {
-    const res = await callTelegramApi<{ message_id: number }>(token, 'sendMessage', {
+    let res = await callTelegramApi<{ message_id: number }>(token, 'sendMessage', {
       chat_id: chatId,
-      text,
+      text: safeText,
       parse_mode: options?.parseMode || 'HTML',
       reply_to_message_id: options?.replyToMessageId,
       disable_web_page_preview: true,
       ...(options?.replyMarkup ? { reply_markup: options.replyMarkup } : {}),
     });
+    if (!res.ok && /can't parse entities|parse_mode|entity/i.test(res.description || '')) {
+      const plainText = safeText
+        .replace(/<[^>]+>/g, '')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&');
+      res = await callTelegramApi<{ message_id: number }>(token, 'sendMessage', {
+        chat_id: chatId,
+        text: plainText.slice(0, 4000),
+        reply_to_message_id: options?.replyToMessageId,
+        disable_web_page_preview: true,
+        ...(options?.replyMarkup ? { reply_markup: options.replyMarkup } : {}),
+      });
+    }
     if (!res.ok) {
       telegramLastError = res.description || 'Failed to send Telegram message';
+      console.warn('[telegram] sendMessage error:', telegramLastError);
       return null;
     }
     telegramLastError = null;
     return res.result || null;
   } catch (err) {
     telegramLastError = err instanceof Error ? err.message : 'Telegram network error';
+    console.warn('[telegram] sendMessage exception:', telegramLastError);
     return null;
   }
 }
@@ -1444,15 +1465,26 @@ async function forwardVisitorMessageToTelegram(
 
   // Send text-only / tap / audio / location alerts immediately without photo upload latency
   if (sentMessageIds.length === 0) {
-    const fullText = formatEnvelope(buildBodyLine(3500).bodyLine);
-    const textRes = await sendTelegramText(telegramConfig.adminChatId, fullText, { replyMarkup });
+    const bodyResult = buildBodyLine(isNonEnglish ? 1400 : 3200);
+    wasTruncated = wasTruncated || bodyResult.wasTruncated;
+    let fullText = formatEnvelope(bodyResult.bodyLine);
+    if (fullText.length > 3950) {
+      const compactResult = buildBodyLine(900);
+      wasTruncated = true;
+      fullText = formatEnvelope(compactResult.bodyLine);
+    }
+    const textRes =
+      (await sendTelegramText(telegramConfig.adminChatId, fullText, { replyMarkup })) ||
+      (await sendTelegramText(telegramConfig.adminChatId, fullText));
     if (textRes?.message_id) {
       sentMessageIds = [textRes.message_id];
     }
-  } else if (wasTruncated && msg.text) {
+  }
+
+  if (sentMessageIds.length > 0 && wasTruncated && msg.text) {
     const overflowRes = await sendTelegramText(
       telegramConfig.adminChatId,
-      `📄 <b>Full message from ${safeVisitor}:</b>\n${escapeHtml(msg.text)}`,
+      `📄 <b>Full message from ${safeVisitor}:</b>\n${escapeHtml(msg.text.slice(0, 3500))}`,
       { replyToMessageId: sentMessageIds[0] }
     );
     if (overflowRes?.message_id) {
@@ -2696,19 +2728,36 @@ async function startTelegramPollingLoop() {
   }
 
   try {
-    const hookInfo = await callTelegramApi<{ url?: string }>(token, 'getWebhookInfo');
+    const hookInfo = await callTelegramApi<{
+      url?: string;
+      last_error_message?: string;
+      pending_update_count?: number;
+    }>(token, 'getWebhookInfo');
     const existingWebhookUrl = hookInfo.result?.url || '';
-    if (existingWebhookUrl && process.env.TELEGRAM_FORCE_POLLING !== 'true') {
-      // Respect live production HTTPS webhook (e.g. Vercel / custom domain) instead of deleting it
+    const hasWebhookError = Boolean(hookInfo.result?.last_error_message);
+    const hasPendingQueue = (hookInfo.result?.pending_update_count || 0) > 0;
+    const isPreviewWebhook = /\.vercel\.app\b/i.test(existingWebhookUrl);
+    const shouldRespectExternal =
+      Boolean(existingWebhookUrl) &&
+      process.env.TELEGRAM_RESPECT_EXTERNAL_WEBHOOK === 'true' &&
+      !hasWebhookError &&
+      !hasPendingQueue &&
+      !isPreviewWebhook;
+
+    if (shouldRespectExternal && process.env.TELEGRAM_FORCE_POLLING !== 'true') {
       telegramPollActive = false;
       telegramLastError = null;
       return;
     }
-    if (!existingWebhookUrl || process.env.TELEGRAM_FORCE_POLLING === 'true') {
+
+    if (existingWebhookUrl) {
+      console.log(
+        `[telegram] Clearing webhook (${existingWebhookUrl}) to enable live long polling (error=${hookInfo.result?.last_error_message || 'none'}, pending=${hookInfo.result?.pending_update_count || 0})`
+      );
       await callTelegramApi(token, 'deleteWebhook', { drop_pending_updates: false });
     }
-  } catch {
-    // Non-fatal
+  } catch (err) {
+    console.warn('[telegram] getWebhookInfo/deleteWebhook check warning:', err);
   }
 
   void registerTelegramBotCommands(token);
@@ -2737,8 +2786,9 @@ async function startTelegramPollingLoop() {
       } else {
         const desc = res.description || 'Telegram getUpdates failed';
         if (/webhook is active/i.test(desc)) {
-          telegramLastError = null;
-          break;
+          await callTelegramApi(token, 'deleteWebhook', { drop_pending_updates: false }).catch(() => {});
+          await new Promise((r) => setTimeout(r, 500));
+          continue;
         }
         telegramLastError = desc;
         const backoffMs = /conflict/i.test(desc) ? 500 : 4000;
@@ -3005,7 +3055,11 @@ async function startServer() {
             providerName: typeof providerName === 'string' ? providerName : undefined,
             providerImage: typeof providerImage === 'string' ? providerImage : undefined,
           }
-        );
+        ).catch((err) => {
+          telegramLastError =
+            err instanceof Error ? err.message : 'Failed to forward visitor message to Telegram';
+          console.warn('[telegram] forwardVisitorMessageToTelegram error:', telegramLastError);
+        });
 
         // Optional Zero-Typing Auto-Welcome on the visitor's very first message in this thread
         const hasAnyEscortReply = existing.messages.some((m) => m.senderId !== 'me');

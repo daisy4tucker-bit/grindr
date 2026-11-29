@@ -1053,19 +1053,38 @@ async function sendTelegramText(
   options?: { replyToMessageId?: number; replyMarkup?: Record<string, unknown> }
 ) {
   if (!telegramConfig.botToken || !chatId) return null;
+  const safeText = html.length > 4000 ? `${html.slice(0, 3996)}…` : html;
   try {
-    const res = await callTelegramApi<{ message_id: number }>(
+    let res = await callTelegramApi<{ message_id: number }>(
       telegramConfig.botToken,
       'sendMessage',
       {
         chat_id: chatId,
-        text: html,
+        text: safeText,
         parse_mode: 'HTML',
         disable_web_page_preview: true,
         ...(options?.replyToMessageId ? { reply_to_message_id: options.replyToMessageId } : {}),
         ...(options?.replyMarkup ? { reply_markup: options.replyMarkup } : {}),
       }
     );
+    if (!res.ok && /can't parse entities|parse_mode|entity/i.test(res.description || '')) {
+      const plainText = safeText
+        .replace(/<[^>]+>/g, '')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&');
+      res = await callTelegramApi<{ message_id: number }>(
+        telegramConfig.botToken,
+        'sendMessage',
+        {
+          chat_id: chatId,
+          text: plainText.slice(0, 4000),
+          disable_web_page_preview: true,
+          ...(options?.replyToMessageId ? { reply_to_message_id: options.replyToMessageId } : {}),
+          ...(options?.replyMarkup ? { reply_markup: options.replyMarkup } : {}),
+        }
+      );
+    }
     if (!res.ok) {
       telegramLastError = res.description || 'Telegram sendMessage failed';
       return null;
@@ -2962,15 +2981,26 @@ async function forwardVisitorMessageToTelegram(
   }
 
   if (sentMessageIds.length === 0) {
-    const fullText = formatEnvelope(buildBodyLine(3500).bodyLine);
-    const textRes = await sendTelegramText(telegramConfig.adminChatId, fullText, { replyMarkup });
+    const bodyResult = buildBodyLine(1400);
+    wasTruncated = wasTruncated || bodyResult.wasTruncated;
+    let fullText = formatEnvelope(bodyResult.bodyLine);
+    if (fullText.length > 3950) {
+      const compactResult = buildBodyLine(900);
+      wasTruncated = true;
+      fullText = formatEnvelope(compactResult.bodyLine);
+    }
+    const textRes =
+      (await sendTelegramText(telegramConfig.adminChatId, fullText, { replyMarkup })) ||
+      (await sendTelegramText(telegramConfig.adminChatId, fullText));
     if (textRes?.message_id) {
       sentMessageIds = [textRes.message_id];
     }
-  } else if (wasTruncated && msg.text) {
+  }
+
+  if (sentMessageIds.length > 0 && wasTruncated && msg.text) {
     const overflowRes = await sendTelegramText(
       telegramConfig.adminChatId,
-      `📄 <b>Full message from ${safeVisitor}:</b>\n${escapeHtml(msg.text)}`,
+      `📄 <b>Full message from ${safeVisitor}:</b>\n${escapeHtml(msg.text.slice(0, 3500))}`,
       { replyToMessageId: sentMessageIds[0] }
     );
     if (overflowRes?.message_id) {
