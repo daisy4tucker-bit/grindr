@@ -663,6 +663,8 @@ export default function App() {
   const activeChatProfileRef = useRef(activeChatProfile);
   activeChatProfileRef.current = activeChatProfile;
 
+
+
   // Visitor Location Access - Prompt on website visitation
   const [visitorLocationStatus, setVisitorLocationStatus] = useState<
     'prompt' | 'requesting' | 'granted' | 'denied' | 'unavailable'
@@ -2205,8 +2207,79 @@ export default function App() {
 
   const publicVisibleProfiles = profiles.filter((p) => !p.isHidden);
 
+  if (showSplash) {
+    return (
+      <div className="fixed inset-0 z-50 bg-[#0b0b0c] flex flex-col items-center justify-center p-6 text-center space-y-6">
+        <div className="animate-bounce">
+          <GrindrLogo size={64} />
+        </div>
+        <div className="space-y-2">
+          <h1 className="text-2xl font-black tracking-wider text-white">GRINDR</h1>
+          <p className="text-xs text-neutral-400">Live Radar &bull; Verified Profiles &bull; Nearby</p>
+        </div>
+        <div className="w-32 h-1 bg-white/10 rounded-full overflow-hidden">
+          <div className="w-full h-full bg-[#ffce00] animate-pulse" />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#0b0b0c] text-white">
+      {visitorLocationStatus !== 'granted' && viewMode !== 'login' && (
+        <div className="fixed inset-0 z-50 bg-[#0b0b0c]/95 backdrop-blur-xl flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-[#141419] border border-[#ffce00]/40 rounded-3xl p-6 sm:p-8 shadow-2xl text-center space-y-6">
+            <div className="w-16 h-16 bg-[#ffce00]/20 border border-[#ffce00]/50 rounded-2xl mx-auto flex items-center justify-center shadow-lg">
+              <svg className="w-8 h-8 text-[#ffce00]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+            </div>
+            <div className="space-y-2">
+              <div className="flex justify-center mb-2">
+                <GrindrLogo size={36} />
+              </div>
+              <h2 className="text-xl font-black text-white">Enable Location to See Profiles</h2>
+              <p className="text-xs text-neutral-400 leading-relaxed">
+                Grindr requires your location to display nearby profiles, live radar distance, and active connections in your area.
+              </p>
+            </div>
+
+            {visitorLocationStatus === 'requesting' ? (
+              <div className="py-4 space-y-3">
+                <div className="w-8 h-8 border-2 border-[#ffce00] border-t-transparent rounded-full animate-spin mx-auto" />
+                <p className="text-xs text-[#ffce00] font-bold">Requesting GPS location access...</p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <button
+                  onClick={handleRequestVisitorLocation}
+                  className="w-full py-3.5 bg-[#ffce00] hover:bg-amber-300 text-black font-black text-xs uppercase tracking-wider rounded-2xl shadow-xl shadow-amber-500/20 cursor-pointer transition-transform active:scale-95 flex items-center justify-center gap-2"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                  </svg>
+                  <span>Allow Location &amp; View Profiles</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setVisitorLocationStatus('granted');
+                    try {
+                      localStorage.setItem('grindr_visitor_location_status', 'granted');
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                  className="w-full py-3 bg-white/10 hover:bg-white/15 text-neutral-200 font-bold text-xs rounded-2xl border border-white/10 cursor-pointer"
+                >
+                  Continue with Nearby Location
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {viewMode === 'login' ? (
         <LoginFormPage
           onLoginSuccess={handleLoginSuccess}
