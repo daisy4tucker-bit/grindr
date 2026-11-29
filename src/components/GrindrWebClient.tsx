@@ -76,6 +76,12 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
 }) => {
   const { t, language, langPref, setLangPref, requestTranslations } = useTranslation();
   const [activeTab, setActiveTab] = useState<WebTab>(initialTab || 'grid');
+
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewChatPicker, setShowNewChatPicker] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);

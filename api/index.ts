@@ -235,6 +235,7 @@ interface StoredState {
   autoWelcomeEnabled?: boolean;
   autoWelcomeMessage?: string;
   telegramPresetsUpdatedAt?: number;
+  telegramConfig?: TelegramConfig;
 }
 
 function ensureDir() {
@@ -771,26 +772,34 @@ function loadTelegramConfig(): TelegramConfig {
     // ignore
   }
 
+  const stateCfg = state.telegramConfig;
+  const botToken = envToken || (fileCfg.botToken || '').trim() || (stateCfg?.botToken || '').trim();
+  const adminChatId = envChatId || (fileCfg.adminChatId || '').trim() || (stateCfg?.adminChatId || '').trim();
+  const enabled =
+    envEnabled ||
+    (typeof fileCfg.enabled === 'boolean' ? fileCfg.enabled : false) ||
+    (typeof stateCfg?.enabled === 'boolean' ? stateCfg.enabled : false) ||
+    Boolean(botToken && adminChatId);
+
   return {
-    botToken: envToken || (fileCfg.botToken || '').trim(),
-    adminChatId: envChatId || (fileCfg.adminChatId || '').trim(),
-    enabled:
-      typeof fileCfg.enabled === 'boolean' && !envToken
-        ? fileCfg.enabled
-        : envEnabled || Boolean(fileCfg.botToken),
-    forwardMessages: typeof fileCfg.forwardMessages === 'boolean' ? fileCfg.forwardMessages : true,
-    forwardSignIns: typeof fileCfg.forwardSignIns === 'boolean' ? fileCfg.forwardSignIns : true,
-    forwardReports: typeof fileCfg.forwardReports === 'boolean' ? fileCfg.forwardReports : true,
-    botUsername: fileCfg.botUsername || '',
-    quickPresets: normalizeQuickPresets(fileCfg.quickPresets),
+    botToken,
+    adminChatId,
+    enabled,
+    forwardMessages: typeof fileCfg.forwardMessages === 'boolean' ? fileCfg.forwardMessages : stateCfg?.forwardMessages !== false,
+    forwardSignIns: typeof fileCfg.forwardSignIns === 'boolean' ? fileCfg.forwardSignIns : stateCfg?.forwardSignIns !== false,
+    forwardReports: typeof fileCfg.forwardReports === 'boolean' ? fileCfg.forwardReports : stateCfg?.forwardReports !== false,
+    botUsername: fileCfg.botUsername || stateCfg?.botUsername || '',
+    quickPresets: normalizeQuickPresets(fileCfg.quickPresets || stateCfg?.quickPresets),
     autoWelcomeEnabled:
       typeof fileCfg.autoWelcomeEnabled === 'boolean'
         ? fileCfg.autoWelcomeEnabled
+        : typeof stateCfg?.autoWelcomeEnabled === 'boolean'
+        ? stateCfg.autoWelcomeEnabled
         : DEFAULT_AUTO_WELCOME_ENABLED,
     autoWelcomeMessage:
-      typeof fileCfg.autoWelcomeMessage === 'string' && fileCfg.autoWelcomeMessage.trim()
-        ? fileCfg.autoWelcomeMessage
-        : DEFAULT_AUTO_WELCOME_MESSAGE,
+      (fileCfg.autoWelcomeMessage || '').trim() ||
+      (stateCfg?.autoWelcomeMessage || '').trim() ||
+      DEFAULT_AUTO_WELCOME_MESSAGE,
   };
 }
 
@@ -3886,17 +3895,18 @@ app.post('/api/admin/telegram/config', async (req, res) => {
   }
 
   saveTelegramConfig();
+  state.telegramConfig = telegramConfig;
+  saveState();
   await Promise.all([
     ensureVercelTelegramWebhook(req, true),
-    presetChanged ? persistSharedState() : Promise.resolve(),
+    persistSharedState(),
     telegramConfig.botToken ? registerTelegramBotCommands(telegramConfig.botToken) : Promise.resolve(),
-    Array.isArray(quickPresets) &&
     telegramConfig.enabled &&
     telegramConfig.botToken &&
     telegramConfig.adminChatId
       ? sendTelegramText(
           telegramConfig.adminChatId,
-          `⌨️ <b>Quick-Reply Buttons Updated</b> (${getActiveQuickPresets().length} presets synced)`,
+          `⌨️ <b>Telegram Bridge Connected & Synced</b> (@${escapeHtml(telegramConfig.botUsername || 'bot')})`,
           { replyMarkup: buildPersistentMenuKeyboard() }
         )
       : Promise.resolve(null),
