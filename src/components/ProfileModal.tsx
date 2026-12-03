@@ -23,6 +23,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Sparkles,
+  Lock,
   Instagram,
   Music,
   Syringe,
@@ -61,6 +62,8 @@ interface ProfileModalProps {
     profileId: string,
     review: { authorName: string; rating: number; comment: string; tag?: string }
   ) => void;
+  onOpenUnlimited?: () => void;
+  hasPremiumAccess?: boolean;
 }
 
 const REPORT_REASONS = [
@@ -111,6 +114,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onBlockProfile,
   onReportProfile,
   onAddReview,
+  onOpenUnlimited,
+  hasPremiumAccess = false,
 }) => {
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [tapSentMessage, setTapSentMessage] = useState<string | null>(null);
@@ -241,16 +246,28 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     touchStartY.current = e.touches[0].clientY;
   };
 
+  const goToMediaIndex = (nextIdx: number) => {
+    if (nextIdx >= 2 && !hasPremiumAccess && onOpenUnlimited) {
+      onOpenUnlimited();
+    } else {
+      setActivePhotoIdx(nextIdx);
+    }
+  };
+
   const handleTouchEnd = (e: React.TouchEvent) => {
     if (touchStartX.current === null || touchStartY.current === null || mediaItems.length <= 1) return;
     const dx = e.changedTouches[0].clientX - touchStartX.current;
     const dy = e.changedTouches[0].clientY - touchStartY.current;
     if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) {
-      if (dx < 0) {
-        setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0));
-      } else {
-        setActivePhotoIdx((prev) => (prev > 0 ? prev - 1 : mediaItems.length - 1));
-      }
+      const nextIdx =
+        dx < 0
+          ? activePhotoIdx < mediaItems.length - 1
+            ? activePhotoIdx + 1
+            : 0
+          : activePhotoIdx > 0
+          ? activePhotoIdx - 1
+          : mediaItems.length - 1;
+      goToMediaIndex(nextIdx);
     }
     touchStartX.current = null;
     touchStartY.current = null;
@@ -565,7 +582,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               <div
                 onClick={() => {
                   if (mediaItems.length > 1 && currentMedia.type !== 'video') {
-                    setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0));
+                    const nextIdx = activePhotoIdx < mediaItems.length - 1 ? activePhotoIdx + 1 : 0;
+                    goToMediaIndex(nextIdx);
                   }
                 }}
                 className={`relative w-full h-[46vh] min-h-[320px] max-h-[430px] bg-[#0a0a0c] overflow-hidden group select-none ${
@@ -665,7 +683,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setActivePhotoIdx((prev) => (prev > 0 ? prev - 1 : mediaItems.length - 1));
+                        const prevIdx = activePhotoIdx > 0 ? activePhotoIdx - 1 : mediaItems.length - 1;
+                        goToMediaIndex(prevIdx);
                       }}
                       className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white shadow-lg transition-all cursor-pointer"
                       aria-label="Previous photo"
@@ -677,7 +696,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0));
+                        const nextIdx = activePhotoIdx < mediaItems.length - 1 ? activePhotoIdx + 1 : 0;
+                        goToMediaIndex(nextIdx);
                       }}
                       className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white shadow-lg transition-all cursor-pointer"
                       aria-label="Next photo"
@@ -791,6 +811,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <div className="flex items-center gap-2 shrink-0">
                     {mediaItems.map((item, idx) => {
                       const isActive = activePhotoIdx === idx;
+                      const isPrivate = idx >= 2 && !hasPremiumAccess; // Photos 3rd, 4th, etc. require Unlimited / XTRA unless unlocked
                       const thumbLabel =
                         item.type === 'video'
                           ? 'Video'
@@ -805,7 +826,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         <button
                           key={`${item.url}-${idx}`}
                           type="button"
-                          onClick={() => setActivePhotoIdx(idx)}
+                          onClick={() => {
+                            if (isPrivate && onOpenUnlimited) {
+                              onOpenUnlimited();
+                            } else {
+                              setActivePhotoIdx(idx);
+                            }
+                          }}
                           className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden shrink-0 transition-all cursor-pointer ${
                             isActive
                               ? 'border-2 border-[#ffce00] shadow-[0_0_12px_rgba(255,206,0,0.3)]'
@@ -817,13 +844,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                             src={item.type === 'video' ? item.thumbnail || profile.image : item.url}
                             alt={`${profile.name} ${thumbLabel}`}
                             referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover object-top"
+                            className={`w-full h-full object-cover object-top ${isPrivate ? 'filter blur-[2px] brightness-90' : ''}`}
                           />
-                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent py-0.5 text-center">
-                            <span className="text-[10px] font-bold text-white leading-none">
-                              {thumbLabel}
-                            </span>
-                          </div>
+                          {isPrivate ? (
+                            <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center">
+                              <Lock className="w-4 h-4 text-[#ffce00] drop-shadow" />
+                            </div>
+                          ) : (
+                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent py-0.5 text-center">
+                              <span className="text-[10px] font-bold text-white leading-none">
+                                {thumbLabel}
+                              </span>
+                            </div>
+                          )}
                         </button>
                       );
                     })}

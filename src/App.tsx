@@ -10,7 +10,8 @@ import { LoginFormPage } from './components/LoginFormPage';
 import { GrindrLogo } from './components/GrindrLogo';
 import { ProfileModal } from './components/ProfileModal';
 import { GetAppModal } from './components/GetAppModal';
-import { UnlimitedModal } from './components/UnlimitedModal';
+import { UnlimitedModal, CustomerServicePlanSelection } from './components/UnlimitedModal';
+import { CustomerServiceChatPopup } from './components/CustomerServiceChatPopup';
 import { InfoModal, InfoModalType } from './components/InfoModal';
 import { FilterModal } from './components/FilterModal';
 import { MyProfileModal, MyProfileData } from './components/MyProfileModal';
@@ -28,6 +29,10 @@ import {
   LeadBookingStage,
 } from './types';
 import { INITIAL_PROFILES, CATALOG_UPDATED_AT } from './data/mockProfiles';
+import {
+  CUSTOMER_SERVICE_PROFILE,
+  CUSTOMER_SERVICE_PROFILE_ID,
+} from './data/customerService';
 import {
   enrichProfileWithReviews,
   mergeProfileReviews,
@@ -578,6 +583,8 @@ export default function App() {
   );
   const [isGetAppOpen, setIsGetAppOpen] = useState(false);
   const [isUnlimitedOpen, setIsUnlimitedOpen] = useState(false);
+  const [isCustomerServiceOpen, setIsCustomerServiceOpen] = useState(false);
+  const [customerServiceBanner, setCustomerServiceBanner] = useState<string | null>(null);
   const [infoModalType, setInfoModalType] = useState<InfoModalType | null>(null);
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [isMyProfileModalOpen, setIsMyProfileModalOpen] = useState(false);
@@ -662,6 +669,8 @@ export default function App() {
   const [isTyping, setIsTyping] = useState<Record<string, boolean>>({});
   const activeChatProfileRef = useRef(activeChatProfile);
   activeChatProfileRef.current = activeChatProfile;
+  const isCustomerServiceOpenRef = useRef(isCustomerServiceOpen);
+  isCustomerServiceOpenRef.current = isCustomerServiceOpen;
 
 
 
@@ -875,8 +884,11 @@ export default function App() {
       }
 
       if (serverState?.conversations && Object.keys(serverState.conversations).length > 0) {
+        const currentActiveId =
+          activeChatProfileRef.current?.id ||
+          (isCustomerServiceOpenRef.current ? CUSTOMER_SERVICE_PROFILE_ID : undefined);
         setVisitorConversations((prev) =>
-          mergeConversationRecords(prev, serverState.conversations, activeChatProfileRef.current?.id)
+          mergeConversationRecords(prev, serverState.conversations, currentActiveId)
         );
       }
     }
@@ -915,7 +927,8 @@ export default function App() {
     if (viewMode === 'login') return;
     let cancelled = false;
     let inFlight = false;
-    const pollMs = activeChatProfile ? 850 : viewMode === 'web' ? 1800 : 2500;
+    const pollMs =
+      activeChatProfile || isCustomerServiceOpen ? 850 : viewMode === 'web' ? 1800 : 2500;
 
     const pullVisitorSync = async () => {
       if (cancelled || inFlight || (typeof document !== 'undefined' && document.hidden)) return;
@@ -925,11 +938,14 @@ export default function App() {
         if (cancelled || !serverState) return;
 
         if (viewMode === 'web' && serverState.conversations && Object.keys(serverState.conversations).length > 0) {
+          const currentActiveId =
+            activeChatProfileRef.current?.id ||
+            (isCustomerServiceOpenRef.current ? CUSTOMER_SERVICE_PROFILE_ID : undefined);
           setVisitorConversations((prev) =>
             mergeConversationRecords(
               prev,
               serverState.conversations,
-              activeChatProfileRef.current?.id
+              currentActiveId
             )
           );
         }
@@ -998,7 +1014,7 @@ export default function App() {
       }
     };
 
-    if (activeChatProfile) {
+    if (activeChatProfile || isCustomerServiceOpen) {
       void pullVisitorSync();
     }
 
@@ -1015,7 +1031,7 @@ export default function App() {
       window.removeEventListener('focus', onVisibility);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [viewMode, visitorSession.visitorId, activeChatProfile?.id]);
+  }, [viewMode, visitorSession.visitorId, activeChatProfile?.id, isCustomerServiceOpen]);
 
   // When Admin Console opens, hydrate ALL visitor threads, sign-in records & reports from server (and keep fresh)
   useEffect(() => {
@@ -1295,7 +1311,8 @@ export default function App() {
                 visitorLanguageName: event.visitorLanguageName || currentConv.visitorLanguageName,
                 lastMessage: latestMsg,
                 unreadCount: isEscortMsg
-                  ? activeChatProfileRef.current?.id === pid
+                  ? activeChatProfileRef.current?.id === pid ||
+                    (isCustomerServiceOpenRef.current && pid === CUSTOMER_SERVICE_PROFILE_ID)
                     ? 0
                     : currentConv.unreadCount + 1
                   : currentConv.unreadCount,
@@ -1686,7 +1703,10 @@ export default function App() {
       };
     });
 
-    const targetProfile = profiles.find((p) => p.id === profileId);
+    const targetProfile =
+      profileId === CUSTOMER_SERVICE_PROFILE_ID
+        ? CUSTOMER_SERVICE_PROFILE
+        : profiles.find((p) => p.id === profileId);
 
     broadcastChatEvent({
       type: 'NEW_MESSAGE',
@@ -1839,7 +1859,10 @@ export default function App() {
           [profileId]: {
             ...currentConv,
             unreadCount:
-              activeChatProfile?.id === profileId ? 0 : currentConv.unreadCount + 1,
+              activeChatProfile?.id === profileId ||
+              (isCustomerServiceOpen && profileId === CUSTOMER_SERVICE_PROFILE_ID)
+                ? 0
+                : currentConv.unreadCount + 1,
             lastMessage: updatedMsgs[updatedMsgs.length - 1] || taggedMsg,
             messages: updatedMsgs,
           },
@@ -2320,6 +2343,13 @@ export default function App() {
           onMarkConversationAsRead={(id, byRole) =>
             handleMarkConversationAsRead(id, byRole || 'visitor')
           }
+          onOpenCustomerService={() => {
+            setIsCustomerServiceOpen(true);
+            handleMarkConversationAsRead(CUSTOMER_SERVICE_PROFILE_ID, 'visitor');
+          }}
+          customerServiceUnreadCount={
+            visitorConversations[CUSTOMER_SERVICE_PROFILE_ID]?.unreadCount || 0
+          }
         />
       )}
 
@@ -2335,6 +2365,10 @@ export default function App() {
           onBlockProfile={handleBlockProfile}
           onReportProfile={handleReportProfile}
           onAddReview={handleAddReview}
+          onOpenUnlimited={() => {
+            setActiveProfileModal(null);
+            setIsUnlimitedOpen(true);
+          }}
         />
       )}
 
@@ -2384,7 +2418,48 @@ export default function App() {
         />
       )}
 
-      {isUnlimitedOpen && <UnlimitedModal onClose={() => setIsUnlimitedOpen(false)} />}
+      {isUnlimitedOpen && (
+        <UnlimitedModal
+          onClose={() => setIsUnlimitedOpen(false)}
+          onDirectToCustomerService={(selection: CustomerServicePlanSelection) => {
+            setIsUnlimitedOpen(false);
+            setActiveProfileModal(null);
+            setCustomerServiceBanner(
+              `${selection.tierLabel} · ${selection.planLabel} (${selection.monthlyPrice})`
+            );
+            setIsCustomerServiceOpen(true);
+            handleMarkConversationAsRead(CUSTOMER_SERVICE_PROFILE_ID, 'visitor');
+            handleSendMessage(
+              CUSTOMER_SERVICE_PROFILE_ID,
+              `Hi Customer Service, I selected ${selection.tierLabel} — ${selection.planLabel} (${selection.monthlyPrice}, ${selection.totalAmount}). How do I complete activation?`,
+              { senderId: 'me' }
+            );
+          }}
+        />
+      )}
+
+      {viewMode === 'web' && !isAdminConsoleOpen && (
+        <CustomerServiceChatPopup
+          isOpen={isCustomerServiceOpen}
+          onOpen={() => {
+            setIsCustomerServiceOpen(true);
+            handleMarkConversationAsRead(CUSTOMER_SERVICE_PROFILE_ID, 'visitor');
+          }}
+          onClose={() => setIsCustomerServiceOpen(false)}
+          conversation={visitorConversations[CUSTOMER_SERVICE_PROFILE_ID]}
+          isTyping={Boolean(isTyping[CUSTOMER_SERVICE_PROFILE_ID])}
+          planBanner={customerServiceBanner}
+          onClearPlanBanner={() => setCustomerServiceBanner(null)}
+          onSendMessage={handleSendMessage}
+          onSendTap={handleSendTap}
+          onSendExpiringPhoto={handleSendExpiringPhoto}
+          onSendLocation={handleSendLocation}
+          onExpireMessage={handleExpireMessage}
+          onMarkConversationAsRead={(id, byRole) =>
+            handleMarkConversationAsRead(id, byRole || 'visitor')
+          }
+        />
+      )}
 
       {infoModalType && (
         <InfoModal type={infoModalType} onClose={() => setInfoModalType(null)} />

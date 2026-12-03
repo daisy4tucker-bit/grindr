@@ -17,6 +17,7 @@ const TELEGRAM_CONFIG_PATH = path.join(DATA_DIR, 'telegram-config.json');
 const SHARED_REDIS_KEY = 'grinnnnn:shared:v1';
 const DEFAULT_FIREBASE_PROJECT_ID = 'project-637b0a67-8b7c-4310-900';
 const DEFAULT_FIREBASE_DB_ID = 'ai-studio-3ce05180-b546-4939-a018-357051c96036';
+const DEFAULT_FIREBASE_API_KEY = 'AIzaSyC2JtKgSIatModQ13rXNxtLqxxLTqCCIhw';
 
 interface TelegramQuickPreset {
   id: string;
@@ -26,7 +27,7 @@ interface TelegramQuickPreset {
   isExpiring?: boolean;
 }
 
-const DEFAULT_AUTO_WELCOME_ENABLED = false;
+const DEFAULT_AUTO_WELCOME_ENABLED = true;
 
 const DEFAULT_AUTO_WELCOME_MESSAGE =
   'Hey! Thanks for reaching out to {name} 😊 how may i serve you ?\nWhat time were you looking to meet?';
@@ -228,6 +229,7 @@ interface StoredState {
   profileReviews?: Record<string, StoredReview[]>;
   telegramMessageMap?: Record<string, TelegramThreadMapping>;
   pinnedTelegramThread?: TelegramThreadMapping | null;
+  lastForwardedTelegramThread?: TelegramThreadMapping | null;
   lastListedTelegramThreads?: TelegramThreadMapping[];
   pendingTelegramMedia?: { payload: TelegramReplyPayload; createdAt: number } | null;
   detectedTelegramChats?: DetectedTelegramChat[];
@@ -236,6 +238,7 @@ interface StoredState {
   autoWelcomeMessage?: string;
   telegramPresetsUpdatedAt?: number;
   telegramConfig?: TelegramConfig;
+  telegramConfigUpdatedAt?: number;
 }
 
 function ensureDir() {
@@ -273,6 +276,7 @@ function loadState(): StoredState {
             ? parsed.telegramMessageMap
             : {},
         pinnedTelegramThread: parsed.pinnedTelegramThread || null,
+        lastForwardedTelegramThread: parsed.lastForwardedTelegramThread || null,
         lastListedTelegramThreads: Array.isArray(parsed.lastListedTelegramThreads)
           ? parsed.lastListedTelegramThreads
           : [],
@@ -290,6 +294,14 @@ function loadState(): StoredState {
         telegramPresetsUpdatedAt:
           typeof parsed.telegramPresetsUpdatedAt === 'number'
             ? parsed.telegramPresetsUpdatedAt
+            : undefined,
+        telegramConfig:
+          parsed.telegramConfig && typeof parsed.telegramConfig === 'object'
+            ? (parsed.telegramConfig as TelegramConfig)
+            : undefined,
+        telegramConfigUpdatedAt:
+          typeof parsed.telegramConfigUpdatedAt === 'number'
+            ? parsed.telegramConfigUpdatedAt
             : undefined,
       };
     }
@@ -326,7 +338,12 @@ function saveState() {
   }
 }
 
-type StorageBackendType = 'vercel-kv' | 'upstash-redis' | 'firestore-admin' | 'ephemeral-tmp';
+type StorageBackendType =
+  | 'vercel-kv'
+  | 'upstash-redis'
+  | 'firestore-admin'
+  | 'firestore-rest'
+  | 'ephemeral-tmp';
 
 interface ServiceAccountCreds {
   client_email: string;
@@ -371,6 +388,8 @@ function getFirebaseServiceAccount(): ServiceAccountCreds | null {
 function getStorageBackend(): StorageBackendType {
   if (getRedisRestConfig()) return getRedisRestConfig()!.backend;
   if (getFirebaseServiceAccount()) return 'firestore-admin';
+  const apiKey = (process.env.FIREBASE_API_KEY || '').trim() || DEFAULT_FIREBASE_API_KEY;
+  if (apiKey) return 'firestore-rest';
   return 'ephemeral-tmp';
 }
 
@@ -598,6 +617,13 @@ function mergeStoredStates(base: StoredState, incoming: Partial<StoredState> | n
       incoming.pinnedTelegramThread !== undefined
         ? incoming.pinnedTelegramThread
         : base.pinnedTelegramThread,
+    lastForwardedTelegramThread:
+      incoming.lastForwardedTelegramThread &&
+      (!base.lastForwardedTelegramThread ||
+        (incoming.lastForwardedTelegramThread.createdAt || 0) >=
+          (base.lastForwardedTelegramThread.createdAt || 0))
+        ? incoming.lastForwardedTelegramThread
+        : base.lastForwardedTelegramThread,
     lastListedTelegramThreads:
       Array.isArray(incoming.lastListedTelegramThreads) &&
       incoming.lastListedTelegramThreads.length > 0
@@ -620,6 +646,32 @@ function mergeStoredStates(base: StoredState, incoming: Partial<StoredState> | n
         autoWelcomeEnabled: src.autoWelcomeEnabled ?? base.autoWelcomeEnabled ?? incoming.autoWelcomeEnabled,
         autoWelcomeMessage: src.autoWelcomeMessage ?? base.autoWelcomeMessage ?? incoming.autoWelcomeMessage,
         telegramPresetsUpdatedAt: Math.max(baseTs, incTs) || undefined,
+      };
+    })(),
+    ...(() => {
+      const baseCfgTs = Number(base.telegramConfigUpdatedAt || 0);
+      const incCfgTs = Number(incoming.telegramConfigUpdatedAt || 0);
+      const primaryCfg =
+        incCfgTs >= baseCfgTs && incoming.telegramConfig
+          ? incoming.telegramConfig
+          : base.telegramConfig || incoming.telegramConfig;
+      const secondaryCfg =
+        primaryCfg === incoming.telegramConfig ? base.telegramConfig : incoming.telegramConfig;
+      if (!primaryCfg && !secondaryCfg) {
+        return {};
+      }
+      const mergedToken =
+        (primaryCfg?.botToken || '').trim() || (secondaryCfg?.botToken || '').trim() || '';
+      const mergedChatId =
+        (primaryCfg?.adminChatId || '').trim() || (secondaryCfg?.adminChatId || '').trim() || '';
+      return {
+        telegramConfig: {
+          ...(secondaryCfg || {}),
+          ...(primaryCfg || {}),
+          botToken: mergedToken,
+          adminChatId: mergedChatId,
+        } as TelegramConfig,
+        telegramConfigUpdatedAt: Math.max(baseCfgTs, incCfgTs) || undefined,
       };
     })(),
   };
@@ -646,26 +698,54 @@ async function fetchRemoteSharedState(): Promise<Partial<StoredState> | null> {
   if (sa) {
     try {
       const token = await getGoogleDatastoreAccessToken(sa);
-      if (!token) return null;
-      const projectId =
-        (process.env.FIREBASE_PROJECT_ID || '').trim() ||
-        sa.project_id ||
-        DEFAULT_FIREBASE_PROJECT_ID;
-      const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
+      if (token) {
+        const projectId =
+          (process.env.FIREBASE_PROJECT_ID || '').trim() ||
+          sa.project_id ||
+          DEFAULT_FIREBASE_PROJECT_ID;
+        const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
+        const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+          projectId
+        )}/databases/${encodeURIComponent(dbId)}/documents/_server_state/shared_v1`;
+        const res = await fetch(docUrl, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(3000),
+        });
+        if (res.ok) {
+          const doc = (await res.json()) as {
+            fields?: { payload?: { stringValue?: string } };
+          };
+          const raw = doc?.fields?.payload?.stringValue;
+          if (raw) return JSON.parse(raw) as Partial<StoredState>;
+        }
+      }
+    } catch {
+      // fallback to REST key below
+    }
+  }
+
+  // Direct Firestore REST API fallback using project API Key (works seamlessly across Vercel serverless containers)
+  const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim() || DEFAULT_FIREBASE_PROJECT_ID;
+  const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
+  const apiKey = (process.env.FIREBASE_API_KEY || '').trim() || DEFAULT_FIREBASE_API_KEY;
+  if (projectId && dbId && apiKey) {
+    try {
       const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
         projectId
-      )}/databases/${encodeURIComponent(dbId)}/documents/_server_state/shared_v1`;
+      )}/databases/${encodeURIComponent(dbId)}/documents/_server_state/shared_v1?key=${encodeURIComponent(
+        apiKey
+      )}`;
       const res = await fetch(docUrl, {
-        headers: { Authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(3500),
+        cache: 'no-store',
       });
-      if (!res.ok) return null;
-      const doc = (await res.json()) as {
-        fields?: { payload?: { stringValue?: string } };
-      };
-      const raw = doc?.fields?.payload?.stringValue;
-      if (!raw) return null;
-      return JSON.parse(raw) as Partial<StoredState>;
+      if (res.ok) {
+        const doc = (await res.json()) as {
+          fields?: { payload?: { stringValue?: string } };
+        };
+        const raw = doc?.fields?.payload?.stringValue;
+        if (raw) return JSON.parse(raw) as Partial<StoredState>;
+      }
     } catch {
       return null;
     }
@@ -697,24 +777,63 @@ async function writeRemoteSharedState(nextState: StoredState): Promise<void> {
   if (sa) {
     try {
       const token = await getGoogleDatastoreAccessToken(sa);
-      if (!token) return;
-      const projectId =
-        (process.env.FIREBASE_PROJECT_ID || '').trim() ||
-        sa.project_id ||
-        DEFAULT_FIREBASE_PROJECT_ID;
-      const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
+      if (token) {
+        const projectId =
+          (process.env.FIREBASE_PROJECT_ID || '').trim() ||
+          sa.project_id ||
+          DEFAULT_FIREBASE_PROJECT_ID;
+        const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
+        const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+          projectId
+        )}/databases/${encodeURIComponent(dbId)}/documents/_server_state/shared_v1`;
+        await fetch(docUrl, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            fields: {
+              payload: { stringValue: JSON.stringify(nextState) },
+              updatedAt: { integerValue: String(Date.now()) },
+            },
+          }),
+          signal: AbortSignal.timeout(3500),
+        });
+        return;
+      }
+    } catch {
+      // fallback to REST key below
+    }
+  }
+
+  // Direct Firestore REST API fallback using project API Key
+  // Strip private botToken before storing into publicly-readable _server_state doc
+  const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim() || DEFAULT_FIREBASE_PROJECT_ID;
+  const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
+  const apiKey = (process.env.FIREBASE_API_KEY || '').trim() || DEFAULT_FIREBASE_API_KEY;
+  if (projectId && dbId && apiKey) {
+    try {
+      const safeForPublicFirestore: StoredState = nextState.telegramConfig
+        ? {
+            ...nextState,
+            telegramConfig: {
+              ...nextState.telegramConfig,
+              botToken: '',
+            },
+          }
+        : nextState;
       const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
         projectId
-      )}/databases/${encodeURIComponent(dbId)}/documents/_server_state/shared_v1`;
+      )}/databases/${encodeURIComponent(dbId)}/documents/_server_state/shared_v1?key=${encodeURIComponent(
+        apiKey
+      )}`;
       await fetch(docUrl, {
         method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           fields: {
-            payload: { stringValue: JSON.stringify(nextState) },
+            payload: { stringValue: JSON.stringify(safeForPublicFirestore) },
             updatedAt: { integerValue: String(Date.now()) },
           },
         }),
@@ -723,6 +842,79 @@ async function writeRemoteSharedState(nextState: StoredState): Promise<void> {
     } catch {
       // ignore transient network failure
     }
+  }
+}
+
+async function syncMessageToFirestoreRest(
+  conversationId: string,
+  vid: string,
+  pid: string,
+  msg: StoredMessage
+): Promise<void> {
+  const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim() || DEFAULT_FIREBASE_PROJECT_ID;
+  const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
+  const apiKey = (process.env.FIREBASE_API_KEY || '').trim() || DEFAULT_FIREBASE_API_KEY;
+  if (!projectId || !dbId || !apiKey) return;
+
+  const baseDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(dbId)}/documents`;
+
+  try {
+    // 1. Ensure conversation parent doc exists
+    const convUrl = `${baseDocUrl}/conversations/${encodeURIComponent(
+      conversationId
+    )}?key=${encodeURIComponent(apiKey)}`;
+    fetch(convUrl, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          conversationId: { stringValue: conversationId },
+          visitorId: { stringValue: vid },
+          profileId: { stringValue: pid },
+          unreadCount: { integerValue: '0' },
+          updatedAt: { integerValue: String(Date.now()) },
+        },
+      }),
+      signal: AbortSignal.timeout(3000),
+    }).catch(() => {});
+
+    // 2. Write the message subdocument
+    const msgUrl = `${baseDocUrl}/conversations/${encodeURIComponent(
+      conversationId
+    )}/messages/${encodeURIComponent(msg.id)}?key=${encodeURIComponent(apiKey)}`;
+
+    const fields: Record<string, unknown> = {
+      id: { stringValue: msg.id },
+      senderId: { stringValue: msg.senderId },
+      timestamp: { stringValue: msg.timestamp || '' },
+      createdAt: { integerValue: String(msg.createdAt || Date.now()) },
+      read: { booleanValue: Boolean(msg.read) },
+      deliveryStatus: { stringValue: msg.deliveryStatus || 'delivered' },
+    };
+    if (msg.visitorId) fields.visitorId = { stringValue: msg.visitorId };
+    if (msg.text) fields.text = { stringValue: msg.text.slice(0, 4000) };
+    if (msg.originalText) fields.originalText = { stringValue: msg.originalText.slice(0, 4000) };
+    if (msg.detectedLanguage) fields.detectedLanguage = { stringValue: msg.detectedLanguage };
+    if (msg.detectedLanguageName) fields.detectedLanguageName = { stringValue: msg.detectedLanguageName };
+    if (msg.translatedTextEn) fields.translatedTextEn = { stringValue: msg.translatedTextEn.slice(0, 4000) };
+    if (msg.translatedLang) fields.translatedLang = { stringValue: msg.translatedLang };
+    if (msg.translatedLangName) fields.translatedLangName = { stringValue: msg.translatedLangName };
+    if (msg.imageUrl) fields.imageUrl = { stringValue: msg.imageUrl };
+    if (msg.videoUrl) fields.videoUrl = { stringValue: msg.videoUrl };
+    if (msg.isAudio) fields.isAudio = { booleanValue: true };
+    if (msg.audioUrl) fields.audioUrl = { stringValue: msg.audioUrl };
+    if (msg.locationName) fields.locationName = { stringValue: msg.locationName };
+
+    await fetch(msgUrl, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields }),
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch {
+    // ignore
   }
 }
 
@@ -741,6 +933,7 @@ async function hydrateSharedState(): Promise<void> {
       // ignore
     }
   }
+  telegramConfig = loadTelegramConfig();
 }
 
 async function persistSharedState(): Promise<void> {
@@ -1334,6 +1527,9 @@ const KNOWN_PROFILE_NAME_TO_ID: Record<string, string> = {
   scarlett: 'female-escort-5',
   nadia: 'female-escort-6',
   gabriella: 'female-escort-7',
+  'customer service': 'customer-service',
+  'customer-service': 'customer-service',
+  support: 'customer-service',
 };
 
 const KNOWN_PROFILE_ID_TO_NAME: Record<string, string> = {
@@ -1366,10 +1562,12 @@ const KNOWN_PROFILE_ID_TO_NAME: Record<string, string> = {
   'massage-new-3': 'Camila-Star',
   'massage-new-8': 'Elena-Star',
   'massage-new-9': 'Luna-Healing',
+  'customer-service': 'Customer Service',
 };
 
 function getProviderName(profileId: string, overrideName?: string): string {
   if (overrideName && overrideName.trim()) return overrideName.trim();
+  if (profileId === 'customer-service') return 'Customer Service';
   const profile = state.profiles.find((p) => String(p.id || '') === profileId);
   if (profile?.name) return String(profile.name);
   if (KNOWN_PROFILE_ID_TO_NAME[profileId]) return KNOWN_PROFILE_ID_TO_NAME[profileId];
@@ -1377,6 +1575,17 @@ function getProviderName(profileId: string, overrideName?: string): string {
 }
 
 function getProviderProfileInfo(profileId: string) {
+  if (profileId === 'customer-service') {
+    return {
+      name: 'Customer Service',
+      headline: '24/7 Concierge & Membership Support',
+      rates: 'Grindr UNLIMITED ($10.99/mo billed annually or $19.99/mo)',
+      city: 'Live Support Desk',
+      services: 'Membership upgrades, VIP verification & booking assistance',
+      status: 'online now',
+      primaryImage: '',
+    };
+  }
   const match = state.profiles.find((p) => String(p.id || '') === profileId) as
     | Record<string, unknown>
     | undefined;
@@ -1759,6 +1968,11 @@ function dispatchProviderReplyFromTelegram(
   existing.updatedAt = now;
   state.conversations[target.conversationId] = existing;
   saveState();
+
+  // Instantly sync outbound escort reply to persistent Firestore for immediate visitor client delivery
+  void syncMessageToFirestoreRest(target.conversationId, target.visitorId, target.profileId, storedMsg);
+  void persistSharedState();
+
   return storedMsg;
 }
 
@@ -2388,11 +2602,21 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     return;
   }
 
+  const fallbackLatestThread =
+    !state.pinnedTelegramThread &&
+    state.lastForwardedTelegramThread &&
+    Date.now() - (state.lastForwardedTelegramThread.createdAt || 0) < 4 * 60 * 60 * 1000
+      ? state.lastForwardedTelegramThread
+      : !state.pinnedTelegramThread
+      ? getRecentActiveThreads()[0] || null
+      : null;
+
   const matchedPreset = text && !text.startsWith('/')
     ? getActiveQuickPresets().find((p) => p.label === text)
     : undefined;
   if (matchedPreset) {
-    if (!state.pinnedTelegramThread) {
+    const targetThread = state.pinnedTelegramThread || fallbackLatestThread;
+    if (!targetThread) {
       const active = getRecentActiveThreads();
       state.lastListedTelegramThreads = active;
       saveState();
@@ -2405,20 +2629,19 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       );
       return;
     }
-    const pinned = state.pinnedTelegramThread;
-    const rawPayload = renderTelegramPresetPayload(matchedPreset, pinned.profileId);
-    const payload = await localizeOutboundReplyPayload(pinned.conversationId, rawPayload);
-    const dispatched = dispatchProviderReplyFromTelegram(pinned, payload);
+    const rawPayload = renderTelegramPresetPayload(matchedPreset, targetThread.profileId);
+    const payload = await localizeOutboundReplyPayload(targetThread.conversationId, rawPayload);
+    const dispatched = dispatchProviderReplyFromTelegram(targetThread, payload);
     const confirm = await sendTelegramText(
       chatIdStr,
-      `⚡ <b>Sent "${escapeHtml(matchedPreset.label)}"</b> → <b>${escapeHtml(pinned.visitorLabel)}</b> as <b>${escapeHtml(
-        pinned.providerName
+      `⚡ <b>Sent "${escapeHtml(matchedPreset.label)}"</b> → <b>${escapeHtml(targetThread.visitorLabel)}</b> as <b>${escapeHtml(
+        targetThread.providerName
       )}</b>${formatTranslationConfirmNote(payload)}`,
       { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
     );
     if (confirm?.message_id) {
       recordTelegramMapping(confirm.message_id, {
-        ...pinned,
+        ...targetThread,
         sentMessageId: dispatched.id,
         createdAt: Date.now(),
       });
@@ -2426,27 +2649,30 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     return;
   }
 
-  if (state.pinnedTelegramThread && !text.startsWith('/')) {
+  const directTarget = state.pinnedTelegramThread || fallbackLatestThread;
+  if (directTarget && !text.startsWith('/')) {
     const rawPayload = extractTelegramMediaPayload(tgMsg);
     if (rawPayload) {
-      const pinned = state.pinnedTelegramThread;
-      const payload = await localizeOutboundReplyPayload(pinned.conversationId, rawPayload);
-      const dispatched = dispatchProviderReplyFromTelegram(pinned, payload);
+      const payload = await localizeOutboundReplyPayload(directTarget.conversationId, rawPayload);
+      const dispatched = dispatchProviderReplyFromTelegram(directTarget, payload);
       recordTelegramMapping(tgMsg.message_id, {
-        ...pinned,
+        ...directTarget,
         sentMessageId: dispatched.id,
         createdAt: Date.now(),
       });
+      const viaHint = state.pinnedTelegramThread
+        ? ''
+        : '\n<i>(Delivered to latest active thread — swipe/reply or tap 📌 Pin to switch)</i>';
       const confirm = await sendTelegramText(
         chatIdStr,
-        `✅ Delivered to <b>${escapeHtml(pinned.visitorLabel)}</b> as <b>${escapeHtml(
-          pinned.providerName
-        )}</b>${formatTranslationConfirmNote(payload)}`,
+        `✅ Delivered to <b>${escapeHtml(directTarget.visitorLabel)}</b> as <b>${escapeHtml(
+          directTarget.providerName
+        )}</b>${formatTranslationConfirmNote(payload)}${viaHint}`,
         { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
       );
       if (confirm?.message_id) {
         recordTelegramMapping(confirm.message_id, {
-          ...pinned,
+          ...directTarget,
           sentMessageId: dispatched.id,
           createdAt: Date.now(),
         });
@@ -2484,7 +2710,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
   if (text && !text.startsWith('/')) {
     await sendTelegramText(
       chatIdStr,
-      '↩️ Tap a quick-reply button under any visitor alert, swipe/reply directly, or tap <b>📋 Threads</b> to pin a visitor.',
+      '📭 No active visitor threads yet. Once a visitor sends a message on the site, reply here or tap quick-reply buttons.',
       { replyMarkup: buildPersistentMenuKeyboard() }
     );
   }
@@ -2951,6 +3177,8 @@ async function forwardVisitorMessageToTelegram(
     providerName,
     createdAt: Date.now(),
   };
+  state.lastForwardedTelegramThread = mapping;
+  saveState();
 
   let sentMessageIds: number[] = [];
   const replyMarkup = buildAlertInlineKeyboard();
@@ -3118,7 +3346,11 @@ app.get('/api/chat/state', async (req, res) => {
   const visitorId = typeof req.query.visitorId === 'string' ? req.query.visitorId : '';
 
   if (isAdmin) {
-    const { telegramMessageMap: _ignoredMap, ...adminSafeState } = state;
+    const {
+      telegramMessageMap: _ignoredMap,
+      telegramConfig: _ignoredConfig,
+      ...adminSafeState
+    } = state;
     res.json(adminSafeState);
     return;
   }
@@ -3128,9 +3360,17 @@ app.get('/api/chat/state', async (req, res) => {
   const visitorConversations: Record<string, StoredConversation> = {};
 
   if (visitorId) {
+    const vIdLower = visitorId.toLowerCase();
     for (const conv of Object.values(state.conversations)) {
-      if (conv.visitorId === visitorId || (syntheticTagId && conv.visitorId === syntheticTagId)) {
+      const convVid = (conv.visitorId || '').toLowerCase();
+      const matches =
+        convVid === vIdLower ||
+        (syntheticTagId && convVid === syntheticTagId.toLowerCase()) ||
+        (visitorTag && (conv.visitorId || '').toUpperCase().endsWith(visitorTag));
+
+      if (matches) {
         const existing = visitorConversations[conv.profileId];
+        let finalizedConv: StoredConversation;
         if (existing) {
           const deletedIds = new Set<string>([
             ...(existing.deletedMessageIds || []),
@@ -3150,7 +3390,7 @@ app.get('/api/chat/state', async (req, res) => {
           const mergedMsgs = Array.from(msgMap.values()).sort(
             (a, b) => (a.createdAt || 0) - (b.createdAt || 0)
           );
-          visitorConversations[conv.profileId] = {
+          finalizedConv = {
             ...existing,
             ...conv,
             visitorId,
@@ -3167,7 +3407,7 @@ app.get('/api/chat/state', async (req, res) => {
             unreadCount: Math.max(existing.unreadCount || 0, conv.unreadCount || 0),
           };
         } else {
-          visitorConversations[conv.profileId] = {
+          finalizedConv = {
             ...conv,
             visitorId,
             conversationId:
@@ -3176,6 +3416,8 @@ app.get('/api/chat/state', async (req, res) => {
                 : makeConversationId(visitorId, conv.profileId),
           };
         }
+        visitorConversations[conv.profileId] = finalizedConv;
+        visitorConversations[finalizedConv.conversationId] = finalizedConv;
       }
     }
   }
@@ -3313,11 +3555,15 @@ app.post('/api/chat/message', async (req, res) => {
 
     if (resolvedRole !== 'escort') {
       const hasAnyEscortReply = existing.messages.some((m) => m.senderId !== 'me');
+      const isProviderAbsent = state.providerStatuses?.[profileId] === 'offline';
+      const lastEscortMsg = [...existing.messages].reverse().find((m) => m.senderId !== 'me');
+      const absentForLong =
+        isProviderAbsent &&
+        (!lastEscortMsg || Date.now() - (lastEscortMsg.createdAt || 0) > 30 * 60 * 1000);
       if (
         isAutoWelcomeEnabled() &&
         getAutoWelcomeMessage().trim() &&
-        !hasAnyEscortReply &&
-        existing.messages.length === 1
+        (!hasAnyEscortReply || absentForLong)
       ) {
         const welcomeText = renderTelegramTemplateText(getAutoWelcomeMessage(), profileId);
         if (welcomeText) {
@@ -3896,6 +4142,7 @@ app.post('/api/admin/telegram/config', async (req, res) => {
 
   saveTelegramConfig();
   state.telegramConfig = telegramConfig;
+  state.telegramConfigUpdatedAt = Date.now();
   saveState();
   await Promise.all([
     ensureVercelTelegramWebhook(req, true),
@@ -4058,6 +4305,29 @@ app.post('/api/translate/batch', async (req, res) => {
     typeof targetLangName === 'string' ? targetLangName : undefined
   );
   res.json({ ok: true, targetLang: code, translations });
+});
+
+app.post('/api/upgrade-request', async (req, res) => {
+  await hydrateSharedState();
+  const body = (req.body || {}) as Record<string, unknown>;
+  const visitorId = String(body.visitorId || 'visitor').trim().slice(0, 80) || 'visitor';
+  const visitorLabel = String(body.visitorLabel || 'Visitor').trim().slice(0, 80) || 'Visitor';
+  const tier = String(body.tier || 'Grindr UNLIMITED').trim().slice(0, 60) || 'Grindr UNLIMITED';
+  const plan = String(body.plan || '1 Month (Monthly)').trim().slice(0, 60) || '1 Month (Monthly)';
+  const amount = String(body.amount || '$19.99').trim().slice(0, 24) || '$19.99';
+
+  if (telegramConfig.enabled && telegramConfig.botToken && telegramConfig.adminChatId) {
+    const html = [
+      `⭐ <b>Membership Upgrade Request</b>`,
+      `👤 <b>Visitor:</b> ${escapeHtml(visitorLabel)} (<code>${escapeHtml(visitorId)}</code>)`,
+      `🏷️ <b>Tier:</b> ${escapeHtml(tier)}`,
+      `📅 <b>Plan:</b> ${escapeHtml(plan)}`,
+      `💵 <b>Amount:</b> ${escapeHtml(amount)}`,
+    ].join('\n');
+    await sendTelegramText(telegramConfig.adminChatId, html);
+  }
+
+  res.json({ ok: true });
 });
 
 export default app;

@@ -1,15 +1,72 @@
 import React, { useState } from 'react';
-import { X, Check, Zap, EyeOff, Sparkles, Shield, Compass, RotateCcw } from 'lucide-react';
+import { X, Check, Zap, EyeOff, Sparkles, Compass, RotateCcw, Headphones } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
+
+export interface CustomerServicePlanSelection {
+  tier: 'unlimited' | 'xtra';
+  tierLabel: string;
+  plan: 'annual' | 'month';
+  planLabel: string;
+  monthlyPrice: string;
+  totalAmount: string;
+}
 
 interface UnlimitedModalProps {
   onClose: () => void;
+  onDirectToCustomerService?: (selection: CustomerServicePlanSelection) => void;
 }
 
-export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({ onClose }) => {
+export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
+  onClose,
+  onDirectToCustomerService,
+}) => {
   const [selectedPlan, setSelectedPlan] = useState<'month' | 'annual'>('annual');
   const [activeTier, setActiveTier] = useState<'unlimited' | 'xtra'>('unlimited');
-  const [isSubscribed, setIsSubscribed] = useState(false);
+
+  const getSelectionDetails = (
+    tier: 'unlimited' | 'xtra',
+    plan: 'annual' | 'month'
+  ): CustomerServicePlanSelection => {
+    const tierLabel = tier === 'unlimited' ? 'Grindr UNLIMITED' : 'Grindr XTRA';
+    const planLabel = plan === 'annual' ? '12 Months (Billed annually)' : '1 Month (Billed monthly)';
+    const monthlyPrice =
+      plan === 'annual'
+        ? tier === 'unlimited'
+          ? '$10.99/mo'
+          : '$5.99/mo'
+        : tier === 'unlimited'
+        ? '$19.99/mo'
+        : '$9.99/mo';
+    const totalAmount =
+      plan === 'annual'
+        ? tier === 'unlimited'
+          ? '$131.88'
+          : '$71.88'
+        : tier === 'unlimited'
+        ? '$19.99'
+        : '$9.99';
+
+    return {
+      tier,
+      tierLabel,
+      plan,
+      planLabel,
+      monthlyPrice,
+      totalAmount,
+    };
+  };
+
+  const currentDetails = getSelectionDetails(activeTier, selectedPlan);
+
+  const handleDirectToSupport = (plan: 'annual' | 'month') => {
+    setSelectedPlan(plan);
+    const details = getSelectionDetails(activeTier, plan);
+    if (onDirectToCustomerService) {
+      onDirectToCustomerService(details);
+    } else {
+      onClose();
+    }
+  };
 
   return (
     <div
@@ -21,14 +78,14 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({ onClose }) => {
         onClick={(e) => e.stopPropagation()}
       >
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-5 right-5 p-2 text-neutral-400 hover:text-white rounded-full bg-white/5 hover:bg-white/10 transition-colors"
+          className="absolute top-5 right-5 p-2 text-neutral-400 hover:text-white rounded-full bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
           aria-label="Close"
         >
           <X className="w-5 h-5" />
         </button>
 
-        {/* Glow backdrop */}
         <div className="absolute -top-24 -left-24 w-60 h-60 bg-[#ffce00]/15 rounded-full blur-3xl pointer-events-none" />
 
         <div className="flex items-center gap-3 mb-4">
@@ -36,20 +93,25 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({ onClose }) => {
             <GrindrLogo iconOnly size={24} color="#000" />
           </div>
           <div>
-            <span className="text-xs font-black tracking-widest uppercase text-[#ffce00] block">Premium Access</span>
-            <h2 className="text-2xl font-black text-white tracking-tight">Grindr Unlimited & XTRA</h2>
+            <span className="text-xs font-black tracking-widest uppercase text-[#ffce00] block">
+              Premium Access
+            </span>
+            <h2 className="text-2xl font-black text-white tracking-tight">
+              Grindr Unlimited &amp; XTRA
+            </h2>
           </div>
         </div>
 
         <p className="text-neutral-400 text-sm mb-6">
-          Browse without limits, wander anywhere on the globe, see who viewed your profile, and chat with complete privacy.
+          Browse without limits, unlock private provider galleries, and chat with complete privacy.
         </p>
 
         {/* Tier Selector Buttons */}
         <div className="grid grid-cols-2 gap-2 p-1 bg-white/5 rounded-2xl mb-6">
           <button
+            type="button"
             onClick={() => setActiveTier('unlimited')}
-            className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+            className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTier === 'unlimited'
                 ? 'bg-[#ffce00] text-black shadow-lg shadow-[#ffce00]/20'
                 : 'text-neutral-400 hover:text-white'
@@ -59,8 +121,9 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({ onClose }) => {
             <span>Grindr UNLIMITED</span>
           </button>
           <button
+            type="button"
             onClick={() => setActiveTier('xtra')}
-            className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+            className={`py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTier === 'xtra'
                 ? 'bg-white text-black shadow'
                 : 'text-neutral-400 hover:text-white'
@@ -79,7 +142,9 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({ onClose }) => {
             </div>
             <div>
               <h4 className="text-xs font-bold text-white">Unlimited Profiles</h4>
-              <p className="text-[11px] text-neutral-400">See all guys nearby without any 100-profile cap.</p>
+              <p className="text-[11px] text-neutral-400">
+                See all profiles nearby without any cap.
+              </p>
             </div>
           </div>
 
@@ -89,7 +154,9 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({ onClose }) => {
             </div>
             <div>
               <h4 className="text-xs font-bold text-white">Incognito Mode</h4>
-              <p className="text-[11px] text-neutral-400">Browse completely invisible without appearing in the grid.</p>
+              <p className="text-[11px] text-neutral-400">
+                Browse completely invisible without appearing in the grid.
+              </p>
             </div>
           </div>
 
@@ -98,8 +165,10 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({ onClose }) => {
               <Compass className="w-3.5 h-3.5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-white">Full Access</h4>
-              <p className="text-[11px] text-neutral-400">Explore all profiles and connect across communities without limits.</p>
+              <h4 className="text-xs font-bold text-white">Private Albums</h4>
+              <p className="text-[11px] text-neutral-400">
+                Unlock private photo galleries across member profiles.
+              </p>
             </div>
           </div>
 
@@ -108,69 +177,68 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({ onClose }) => {
               <RotateCcw className="w-3.5 h-3.5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-white">Unsend Messages & Read Receipts</h4>
-              <p className="text-[11px] text-neutral-400">Recall accidental messages and see when you are read.</p>
+              <h4 className="text-xs font-bold text-white">Unsend Messages &amp; Read Receipts</h4>
+              <p className="text-[11px] text-neutral-400">
+                Recall accidental messages and see when you are read.
+              </p>
             </div>
           </div>
         </div>
 
-        {/* Pricing selector */}
+        {/* Pricing / Payout Cards — clicking either immediately opens Customer Service real-time chat */}
         <div className="grid grid-cols-2 gap-3 mb-6">
-          <div
-            onClick={() => setSelectedPlan('annual')}
-            className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
+          <button
+            type="button"
+            onClick={() => handleDirectToSupport('annual')}
+            className={`p-3.5 rounded-2xl border cursor-pointer transition-all text-left ${
               selectedPlan === 'annual'
                 ? 'border-[#ffce00] bg-[#ffce00]/10 ring-1 ring-[#ffce00]'
-                : 'border-white/10 bg-white/3 hover:bg-white/5'
+                : 'border-white/10 bg-white/3 hover:bg-white/5 hover:border-[#ffce00]/50'
             }`}
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-bold text-white">12 Months</span>
-              <span className="text-[10px] bg-[#ffce00] text-black font-extrabold px-1.5 py-0.5 rounded-md">SAVE 45%</span>
+              <span className="text-[10px] bg-[#ffce00] text-black font-extrabold px-1.5 py-0.5 rounded-md">
+                SAVE 45%
+              </span>
             </div>
-            <div className="text-lg font-black text-white">$14.99 <span className="text-xs text-neutral-400 font-normal">/ mo</span></div>
+            <div className="text-lg font-black text-white">
+              {activeTier === 'unlimited' ? '$10.99' : '$5.99'}{' '}
+              <span className="text-xs text-neutral-400 font-normal">/ mo</span>
+            </div>
             <div className="text-[11px] text-neutral-400">Billed annually</div>
-          </div>
+          </button>
 
-          <div
-            onClick={() => setSelectedPlan('month')}
-            className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
+          <button
+            type="button"
+            onClick={() => handleDirectToSupport('month')}
+            className={`p-3.5 rounded-2xl border cursor-pointer transition-all text-left ${
               selectedPlan === 'month'
                 ? 'border-[#ffce00] bg-[#ffce00]/10 ring-1 ring-[#ffce00]'
-                : 'border-white/10 bg-white/3 hover:bg-white/5'
+                : 'border-white/10 bg-white/3 hover:bg-white/5 hover:border-[#ffce00]/50'
             }`}
           >
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs font-bold text-white">1 Month</span>
             </div>
-            <div className="text-lg font-black text-white">$27.99 <span className="text-xs text-neutral-400 font-normal">/ mo</span></div>
+            <div className="text-lg font-black text-white">
+              {activeTier === 'unlimited' ? '$19.99' : '$9.99'}{' '}
+              <span className="text-xs text-neutral-400 font-normal">/ mo</span>
+            </div>
             <div className="text-[11px] text-neutral-400">Billed monthly</div>
-          </div>
+          </button>
         </div>
 
-        {/* CTA */}
-        {isSubscribed ? (
-          <div className="p-4 bg-[#ffce00]/10 border border-[#ffce00]/30 rounded-2xl text-center space-y-2">
-            <p className="text-[#ffce00] font-bold text-sm">
-              Mobile App Billing Required
-            </p>
-            <p className="text-neutral-300 text-xs">
-              {activeTier === 'unlimited' ? 'Grindr UNLIMITED' : 'Grindr XTRA'} ({selectedPlan === 'annual' ? '12 Months' : '1 Month'}) subscriptions are billed securely through Apple App Store or Google Play inside the mobile app.
-            </p>
-          </div>
-        ) : (
-          <button
-            onClick={() => setIsSubscribed(true)}
-            className="w-full py-3.5 bg-[#ffce00] hover:bg-[#ebd200] text-black font-black text-sm rounded-2xl flex items-center justify-center gap-2 shadow-xl shadow-[#ffce00]/25 transition-transform active:scale-98 cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4 fill-black" />
-            <span>Continue with {activeTier === 'unlimited' ? 'Grindr UNLIMITED' : 'Grindr XTRA'}</span>
-          </button>
-        )}
-
-        <p className="text-[10px] text-neutral-500 text-center mt-3">
-          Manage or cancel subscriptions anytime via App Store or Google Play settings.
-        </p>
+        <button
+          type="button"
+          onClick={() => handleDirectToSupport(selectedPlan)}
+          className="w-full py-3.5 px-4 bg-[#ffce00] hover:bg-[#ebd200] text-black font-black text-sm rounded-2xl flex items-center justify-center gap-2 shadow-xl shadow-[#ffce00]/25 transition-transform active:scale-98 cursor-pointer"
+        >
+          <Headphones className="w-4 h-4" />
+          <span>
+            Chat with Customer Service — {currentDetails.tierLabel} ({currentDetails.totalAmount})
+          </span>
+        </button>
       </div>
     </div>
   );

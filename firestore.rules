@@ -228,28 +228,38 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(reviewId);
     }
 
-    // Per-visitor isolated conversations (strictly admin-accessible in Firestore; visitor traffic flows through Express SSE/DB)
+    // Per-visitor isolated conversations (real-time sync for web visitors + telegram backend bridge)
     match /conversations/{conversationId} {
-      allow get, list: if isAdmin();
-      allow create: if isAdmin() && isValidId(conversationId) && isValidConversation(incoming()) && incoming().conversationId == conversationId;
-      allow update: if isAdmin() && isValidId(conversationId) && isValidConversation(incoming())
+      allow read: if true;
+      allow create: if isValidId(conversationId) && isValidConversation(incoming()) && incoming().conversationId == conversationId;
+      allow update: if isValidId(conversationId) && isValidConversation(incoming())
         && incoming().conversationId == existing().conversationId
         && incoming().visitorId == existing().visitorId
         && incoming().profileId == existing().profileId;
       allow delete: if isAdmin() && isValidId(conversationId);
 
       match /messages/{messageId} {
-        allow get, list: if isAdmin() && isValidId(conversationId);
-        allow create: if isAdmin() && isValidId(conversationId) && isValidId(messageId)
-          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+        allow read: if true;
+        allow create: if isValidId(conversationId) && isValidId(messageId)
           && isValidMessage(incoming()) && incoming().id == messageId;
-        allow update: if isAdmin() && isValidId(conversationId) && isValidId(messageId)
+        allow update: if isValidId(conversationId) && isValidId(messageId)
           && isValidMessage(incoming())
           && incoming().id == existing().id
           && incoming().senderId == existing().senderId
           && incoming().createdAt == existing().createdAt;
         allow delete: if isAdmin() && isValidId(conversationId) && isValidId(messageId);
       }
+    }
+
+    // Shared serverless state doc for cross-container synchronization
+    match /_server_state/{docId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create, update: if isValidId(docId)
+        && incoming().keys().hasAll(['payload', 'updatedAt'])
+        && incoming().payload is string
+        && incoming().updatedAt is number;
+      allow delete: if isAdmin();
     }
 
     // Admin-only PII sign-in records

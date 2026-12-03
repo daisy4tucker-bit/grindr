@@ -393,6 +393,20 @@
         }
       },
       "required": ["id", "updatedAt"]
+    },
+    "ServerStateDoc": {
+      "title": "ServerStateDoc",
+      "description": "Shared serverless backend synchronization document.",
+      "type": "object",
+      "properties": {
+        "payload": {
+          "type": "string"
+        },
+        "updatedAt": {
+          "type": "number"
+        }
+      },
+      "required": ["payload", "updatedAt"]
     }
   },
   "firestore": {
@@ -411,6 +425,10 @@
     "/conversations/{conversationId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/MessageDoc" },
       "description": "Messages belonging to a specific visitor-provider conversation."
+    },
+    "/_server_state/{docId}": {
+      "schema": { "$ref": "#/entities/ServerStateDoc" },
+      "description": "Cross-container serverless shared state document."
     },
     "/signInRecords/{recordId}": {
       "schema": { "$ref": "#/entities/SignInRecordDoc" },

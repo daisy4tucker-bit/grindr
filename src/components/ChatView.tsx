@@ -22,6 +22,7 @@ import {
   MoreHorizontal,
   User,
   MessageSquarePlus,
+  Headphones,
 } from 'lucide-react';
 import { Profile, ChatMessage, TapType } from '../types';
 import { MediaViewerModal } from './MediaViewerModal';
@@ -41,6 +42,7 @@ interface ChatViewProps {
   onViewProfile?: () => void;
   onExpireMessage?: (messageId: string) => void;
   onMarkConversationAsRead?: (profileId: string, byRole: 'visitor' | 'escort') => void;
+  isPopup?: boolean;
 }
 
 const formatDuration = (seconds: number): string => {
@@ -60,6 +62,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onViewProfile,
   onExpireMessage,
   onMarkConversationAsRead,
+  isPopup = false,
 }) => {
   const safeMessages = sortMessagesByTime(Array.isArray(messages) ? messages : []);
   const [inputText, setInputText] = useState('');
@@ -341,25 +344,36 @@ export const ChatView: React.FC<ChatViewProps> = ({
       {/* ============================================================ */}
       <div className="flex items-center justify-between px-2.5 sm:px-3.5 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2.5 bg-black border-b border-white/10 shrink-0 z-20">
         <div className="flex items-center gap-2 min-w-0">
-          <button
-            onClick={onClose}
-            className="w-9 h-9 flex items-center justify-center text-white hover:text-[#ffce00] rounded-full transition-colors shrink-0 cursor-pointer"
-            aria-label="Back"
-          >
-            <ChevronLeft className="w-6 h-6" />
-          </button>
+          {!isPopup && (
+            <button
+              onClick={onClose}
+              className="w-9 h-9 flex items-center justify-center text-white hover:text-[#ffce00] rounded-full transition-colors shrink-0 cursor-pointer"
+              aria-label="Back"
+            >
+              <ChevronLeft className="w-6 h-6" />
+            </button>
+          )}
 
           <button
             type="button"
             onClick={onViewProfile}
-            className="flex items-center gap-2.5 text-left hover:opacity-90 transition-opacity min-w-0 cursor-pointer"
+            disabled={!onViewProfile}
+            className={`flex items-center gap-2.5 text-left min-w-0 ${
+              onViewProfile ? 'hover:opacity-90 transition-opacity cursor-pointer' : 'cursor-default'
+            }`}
           >
-            <img
-              src={profile.image}
-              alt={profile.name}
-              referrerPolicy="no-referrer"
-              className="w-9 h-9 rounded-lg object-cover border border-white/10 shrink-0"
-            />
+            {profile.image ? (
+              <img
+                src={profile.image}
+                alt={profile.name}
+                referrerPolicy="no-referrer"
+                className="w-9 h-9 rounded-lg object-cover border border-white/10 shrink-0"
+              />
+            ) : (
+              <div className="w-9 h-9 rounded-xl bg-[#ffce00] text-black flex items-center justify-center border border-[#ffce00]/40 shrink-0 shadow-md shadow-[#ffce00]/20">
+                <Headphones className="w-5 h-5" />
+              </div>
+            )}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${statusDotColor}`} />
@@ -374,8 +388,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </button>
         </div>
 
-        {/* Header Right Menu Button */}
-        <div className="relative shrink-0">
+        {/* Header Right Menu & Popup Close Button */}
+        <div className="relative flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => setShowHeaderMenu((prev) => !prev)}
@@ -384,6 +398,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
           >
             <MoreHorizontal className="w-5 h-5" />
           </button>
+
+          {isPopup && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 flex items-center justify-center text-neutral-300 hover:text-white hover:bg-white/10 rounded-full transition-colors cursor-pointer"
+              aria-label="Close Customer Service chat"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
 
           {showHeaderMenu && (
             <div className="absolute right-0 top-10 z-40 w-44 bg-[#18181b] border border-white/15 rounded-2xl shadow-2xl py-1.5 text-xs animate-in fade-in duration-100">

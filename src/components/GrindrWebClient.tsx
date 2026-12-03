@@ -3,7 +3,7 @@ import {
   Grid, MessageSquare, Star, User, Sparkles, 
   SlidersHorizontal, ArrowLeft, Volume2, 
   Flame, Check, Bell, Shield, LogOut, ChevronRight, Lock,
-  Video, Image as ImageIcon, Plus, ChevronDown, Heart, Clock, Home, MapPin, Globe
+  Video, Image as ImageIcon, Plus, ChevronDown, Heart, Clock, Home, MapPin, Globe, Headphones
 } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
 import { Profile, ChatMessage, Conversation, FilterState, TapType } from '../types';
@@ -18,6 +18,7 @@ import {
   isProfileVip,
   isProfileFeatured,
 } from '../utils/profileUtils';
+import { CUSTOMER_SERVICE_PROFILE_ID } from '../data/customerService';
 
 interface GrindrWebClientProps {
   profiles: Profile[];
@@ -44,6 +45,8 @@ interface GrindrWebClientProps {
   onMarkConversationAsRead?: (profileId: string, byRole: 'visitor' | 'escort') => void;
   visitorLocationStatus?: 'prompt' | 'requesting' | 'granted' | 'denied' | 'unavailable';
   onRequestVisitorLocation?: () => void;
+  onOpenCustomerService?: () => void;
+  customerServiceUnreadCount?: number;
 }
 
 export type WebTab = 'grid' | 'messages' | 'favorites' | 'profile';
@@ -73,6 +76,8 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   onMarkConversationAsRead,
   visitorLocationStatus,
   onRequestVisitorLocation,
+  onOpenCustomerService,
+  customerServiceUnreadCount = 0,
 }) => {
   const { t, language, langPref, setLangPref, requestTranslations } = useTranslation();
   const [activeTab, setActiveTab] = useState<WebTab>(initialTab || 'grid');
@@ -128,9 +133,10 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
     }));
   };
 
-  // Calculate unread message count
+  // Calculate unread message count across dating profile chats
   const totalUnread = Object.values(conversations).reduce(
-    (acc, curr) => acc + (curr.unreadCount || 0),
+    (acc, curr) =>
+      acc + (curr.profileId === CUSTOMER_SERVICE_PROFILE_ID ? 0 : curr.unreadCount || 0),
     0
   );
 
@@ -413,6 +419,24 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
               <SlidersHorizontal className="w-4 h-4" />
               <span className="hidden sm:inline">{t('Filters')}</span>
             </button>
+
+            {onOpenCustomerService && (
+              <button
+                type="button"
+                onClick={onOpenCustomerService}
+                className="relative px-2.5 sm:px-3 py-2 min-h-[40px] bg-white/5 hover:bg-white/10 text-white border border-white/15 hover:border-[#ffce00]/50 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
+                title="Customer Service"
+                aria-label="Customer Service Support Badge"
+              >
+                <Headphones className="w-4 h-4 text-[#ffce00]" />
+                <span className="hidden sm:inline">Support</span>
+                {customerServiceUnreadCount > 0 && (
+                  <span className="min-w-4 h-4 px-1 rounded-full bg-[#ffce00] text-black text-[10px] font-black flex items-center justify-center">
+                    {customerServiceUnreadCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             <button
               onClick={onOpenUnlimited}

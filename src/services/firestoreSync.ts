@@ -349,7 +349,6 @@ export async function fetchTelegramPresetsFromFirestore(): Promise<FirestoreTele
 }
 
 export async function saveConversationToFirestore(conv: Conversation): Promise<void> {
-  if (!isVerifiedAdminUser(auth.currentUser)) return;
   const visitorId = sanitizeDocId(conv.visitorId || 'visitor_default', 'vis');
   const profileId = sanitizeDocId(conv.profileId, 'prof');
   const conversationId = sanitizeDocId(
@@ -426,7 +425,6 @@ export async function saveMessageToFirestore(
   profileId: string,
   message: ChatMessage
 ): Promise<void> {
-  if (!isVerifiedAdminUser(auth.currentUser)) return;
   const cid = sanitizeDocId(conversationId, 'conv');
   const vid = sanitizeDocId(visitorId, 'vis');
   const pid = sanitizeDocId(profileId, 'prof');
@@ -471,6 +469,40 @@ export async function saveMessageToFirestore(
     );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeConversationMessagesFromFirestore(
+  conversationId: string,
+  onMessages: (messages: ChatMessage[]) => void
+): Unsubscribe {
+  try {
+    const cid = sanitizeDocId(conversationId, 'conv');
+    const q = query(
+      collection(db, 'conversations', cid, 'messages'),
+      orderBy('createdAt', 'asc')
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        const msgs: ChatMessage[] = [];
+        snap.forEach((docSnap) => {
+          const data = docSnap.data() as ChatMessage;
+          if (data && data.id) {
+            msgs.push(data);
+          }
+        });
+        if (msgs.length > 0) {
+          onMessages(msgs);
+        }
+      },
+      (error) => {
+        console.warn('Firestore conversation messages listener skipped:', error);
+      }
+    );
+  } catch (error) {
+    console.warn('Firestore conversation messages listener setup skipped:', error);
+    return () => {};
   }
 }
 

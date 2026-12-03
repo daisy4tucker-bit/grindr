@@ -23,6 +23,147 @@ const STORE_PATH = path.join(DATA_DIR, 'grinnnnn-db.json');
 const TELEGRAM_CONFIG_PATH = path.join(DATA_DIR, 'telegram-config.json');
 const MEDIA_CACHE_DIR = path.join(DATA_DIR, 'media-cache');
 
+const DEFAULT_FIREBASE_PROJECT_ID = 'project-637b0a67-8b7c-4310-900';
+const DEFAULT_FIREBASE_DB_ID = 'ai-studio-3ce05180-b546-4939-a018-357051c96036';
+const DEFAULT_FIREBASE_API_KEY = 'AIzaSyC2JtKgSIatModQ13rXNxtLqxxLTqCCIhw';
+
+async function syncMessageToFirestoreRest(
+  conversationId: string,
+  vid: string,
+  pid: string,
+  msg: StoredMessage
+): Promise<void> {
+  const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim() || DEFAULT_FIREBASE_PROJECT_ID;
+  const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
+  const apiKey = (process.env.FIREBASE_API_KEY || '').trim() || DEFAULT_FIREBASE_API_KEY;
+  if (!projectId || !dbId || !apiKey) return;
+
+  const baseDocUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(dbId)}/documents`;
+
+  try {
+    const convUrl = `${baseDocUrl}/conversations/${encodeURIComponent(
+      conversationId
+    )}?key=${encodeURIComponent(apiKey)}`;
+    fetch(convUrl, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          conversationId: { stringValue: conversationId },
+          visitorId: { stringValue: vid },
+          profileId: { stringValue: pid },
+          unreadCount: { integerValue: '0' },
+          updatedAt: { integerValue: String(Date.now()) },
+        },
+      }),
+      signal: AbortSignal.timeout(3000),
+    }).catch(() => {});
+
+    const msgUrl = `${baseDocUrl}/conversations/${encodeURIComponent(
+      conversationId
+    )}/messages/${encodeURIComponent(msg.id)}?key=${encodeURIComponent(apiKey)}`;
+
+    const fields: Record<string, unknown> = {
+      id: { stringValue: msg.id },
+      senderId: { stringValue: msg.senderId },
+      timestamp: { stringValue: msg.timestamp || '' },
+      createdAt: { integerValue: String(msg.createdAt || Date.now()) },
+      read: { booleanValue: Boolean(msg.read) },
+      deliveryStatus: { stringValue: msg.deliveryStatus || 'delivered' },
+    };
+    if (msg.visitorId) fields.visitorId = { stringValue: msg.visitorId };
+    if (msg.text) fields.text = { stringValue: msg.text.slice(0, 4000) };
+    if (msg.originalText) fields.originalText = { stringValue: msg.originalText.slice(0, 4000) };
+    if (msg.detectedLanguage) fields.detectedLanguage = { stringValue: msg.detectedLanguage };
+    if (msg.detectedLanguageName) fields.detectedLanguageName = { stringValue: msg.detectedLanguageName };
+    if (msg.translatedTextEn) fields.translatedTextEn = { stringValue: msg.translatedTextEn.slice(0, 4000) };
+    if (msg.translatedLang) fields.translatedLang = { stringValue: msg.translatedLang };
+    if (msg.translatedLangName) fields.translatedLangName = { stringValue: msg.translatedLangName };
+    if (msg.imageUrl) fields.imageUrl = { stringValue: msg.imageUrl };
+    if (msg.videoUrl) fields.videoUrl = { stringValue: msg.videoUrl };
+    if (msg.isAudio) fields.isAudio = { booleanValue: true };
+    if (msg.audioUrl) fields.audioUrl = { stringValue: msg.audioUrl };
+    if (msg.locationName) fields.locationName = { stringValue: msg.locationName };
+
+    await fetch(msgUrl, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields }),
+      signal: AbortSignal.timeout(3000),
+    });
+  } catch {
+    // ignore
+  }
+}
+
+async function syncSharedTelegramSettingsToFirestoreRest(cfg: TelegramConfig): Promise<void> {
+  const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim() || DEFAULT_FIREBASE_PROJECT_ID;
+  const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
+  const apiKey = (process.env.FIREBASE_API_KEY || '').trim() || DEFAULT_FIREBASE_API_KEY;
+  if (!projectId || !dbId || !apiKey) return;
+
+  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+    projectId
+  )}/databases/${encodeURIComponent(dbId)}/documents/_server_state/shared_v1?key=${encodeURIComponent(
+    apiKey
+  )}`;
+
+  try {
+    let existing: Record<string, unknown> = {};
+    const getRes = await fetch(docUrl, { signal: AbortSignal.timeout(3000), cache: 'no-store' });
+    if (getRes.ok) {
+      const doc = (await getRes.json()) as { fields?: { payload?: { stringValue?: string } } };
+      const raw = doc?.fields?.payload?.stringValue;
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          existing = parsed as Record<string, unknown>;
+        }
+      }
+    }
+
+    const now = Date.now();
+    const safeCfg = {
+      botToken: '',
+      adminChatId: cfg.adminChatId || '',
+      enabled: Boolean(cfg.enabled),
+      forwardMessages: Boolean(cfg.forwardMessages),
+      forwardSignIns: Boolean(cfg.forwardSignIns),
+      forwardReports: Boolean(cfg.forwardReports),
+      botUsername: cfg.botUsername || '',
+      quickPresets: normalizeQuickPresets(cfg.quickPresets),
+      autoWelcomeEnabled: Boolean(cfg.autoWelcomeEnabled),
+      autoWelcomeMessage: cfg.autoWelcomeMessage || DEFAULT_AUTO_WELCOME_MESSAGE,
+    };
+
+    const nextPayload = {
+      ...existing,
+      telegramQuickPresets: safeCfg.quickPresets,
+      autoWelcomeEnabled: safeCfg.autoWelcomeEnabled,
+      autoWelcomeMessage: safeCfg.autoWelcomeMessage,
+      telegramPresetsUpdatedAt: now,
+      telegramConfig: safeCfg,
+      telegramConfigUpdatedAt: now,
+    };
+
+    await fetch(docUrl, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fields: {
+          payload: { stringValue: JSON.stringify(nextPayload) },
+          updatedAt: { integerValue: String(now) },
+        },
+      }),
+      signal: AbortSignal.timeout(3500),
+    });
+  } catch {
+    // Non-fatal Firestore settings sync failure
+  }
+}
+
 interface TelegramThreadMapping {
   conversationId: string;
   visitorId: string;
@@ -41,7 +182,7 @@ interface TelegramQuickPreset {
   isExpiring?: boolean;
 }
 
-const DEFAULT_AUTO_WELCOME_ENABLED = false;
+const DEFAULT_AUTO_WELCOME_ENABLED = true;
 
 const DEFAULT_AUTO_WELCOME_MESSAGE =
   'Hey! Thanks for reaching out to {name} 😊 how may i serve you ?\nWhat time were you looking to meet?';
@@ -349,7 +490,7 @@ function loadTelegramConfig(): TelegramConfig {
         enabled:
           typeof parsed.enabled === 'boolean'
             ? parsed.enabled
-            : Boolean(botToken && adminChatId && envEnabled),
+            : Boolean(botToken && adminChatId),
         forwardMessages: parsed.forwardMessages !== false,
         forwardSignIns: parsed.forwardSignIns !== false,
         forwardReports: parsed.forwardReports !== false,
@@ -372,7 +513,7 @@ function loadTelegramConfig(): TelegramConfig {
   return {
     botToken: envToken,
     adminChatId: envChatId,
-    enabled: Boolean(envToken && envChatId && envEnabled),
+    enabled: Boolean(envToken && envChatId),
     forwardMessages: true,
     forwardSignIns: true,
     forwardReports: true,
@@ -389,6 +530,7 @@ let telegramLastError: string | null = null;
 let telegramLastPollAt: number | null = null;
 let telegramPollActive = false;
 let telegramPollNonce = 0;
+let activeExternalWebhookUrl = '';
 const detectedTelegramChats = new Map<string, DetectedTelegramChat>();
 let lastListedTelegramThreads: Array<{
   conversationId: string;
@@ -403,6 +545,14 @@ let pinnedTelegramThread: {
   visitorLabel: string;
   profileId: string;
   providerName: string;
+} | null = null;
+let lastForwardedTelegramThread: {
+  conversationId: string;
+  visitorId: string;
+  visitorLabel: string;
+  profileId: string;
+  providerName: string;
+  createdAt: number;
 } | null = null;
 let pendingTelegramMedia: {
   payload: {
@@ -475,7 +625,8 @@ function getTelegramPublicStatus() {
     forwardSignIns: telegramConfig.forwardSignIns,
     forwardReports: telegramConfig.forwardReports,
     connected: Boolean(telegramConfig.botToken && telegramConfig.adminChatId && telegramConfig.enabled && !telegramLastError),
-    polling: telegramPollActive,
+    polling: telegramPollActive || Boolean(activeExternalWebhookUrl),
+    webhookUrl: activeExternalWebhookUrl || undefined,
     lastError: telegramLastError,
     lastPollAt: telegramLastPollAt,
     envConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
@@ -496,6 +647,7 @@ function escapeHtml(raw: string): string {
 }
 
 function getProviderName(profileId: string): string {
+  if (profileId === 'customer-service') return 'Customer Service';
   const match = state.profiles.find((p) => String(p.id || '') === profileId);
   if (match && match.name) return String(match.name);
   return profileId
@@ -548,6 +700,17 @@ async function callTelegramApi<T = unknown>(
 }
 
 function getProviderProfileInfo(profileId: string) {
+  if (profileId === 'customer-service') {
+    return {
+      name: 'Customer Service',
+      headline: '24/7 Concierge & Membership Support',
+      rates: 'Grindr UNLIMITED ($10.99/mo billed annually or $19.99/mo)',
+      city: 'Live Support Desk',
+      services: 'Membership upgrades, VIP verification & booking assistance',
+      status: 'online now',
+      primaryImage: '',
+    };
+  }
   const match = state.profiles.find((p) => String(p.id || '') === profileId) as
     | Record<string, unknown>
     | undefined;
@@ -1424,6 +1587,14 @@ async function forwardVisitorMessageToTelegram(
     providerName,
     createdAt: Date.now(),
   };
+  lastForwardedTelegramThread = {
+    conversationId: cid,
+    visitorId: vid,
+    visitorLabel: mapping.visitorLabel,
+    profileId,
+    providerName,
+    createdAt: mapping.createdAt,
+  };
 
   let sentMessageIds: number[] = [];
   const replyMarkup = buildAlertInlineKeyboard();
@@ -1830,6 +2001,9 @@ function dispatchProviderReplyFromTelegram(
     message: storedMsg,
   });
 
+  // Sync to persistent Firestore for immediate cross-device web client delivery
+  void syncMessageToFirestoreRest(target.conversationId, target.visitorId, target.profileId, storedMsg);
+
   saveState();
   return storedMsg;
 }
@@ -1909,6 +2083,9 @@ const KNOWN_PROFILE_NAME_TO_ID: Record<string, string> = {
   scarlett: 'female-escort-5',
   nadia: 'female-escort-6',
   gabriella: 'female-escort-7',
+  'customer service': 'customer-service',
+  'customer-service': 'customer-service',
+  support: 'customer-service',
 };
 
 function resolveProfileIdByNameOrId(rawName: string): string {
@@ -2610,12 +2787,22 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     return;
   }
 
-  // 2. Persistent bottom quick-preset button OR pinned thread freeform reply
+  // 2. Persistent bottom quick-preset button OR pinned/latest-active thread direct reply
+  const fallbackLatestThread =
+    !pinnedTelegramThread &&
+    lastForwardedTelegramThread &&
+    Date.now() - lastForwardedTelegramThread.createdAt < 4 * 60 * 60 * 1000
+      ? lastForwardedTelegramThread
+      : !pinnedTelegramThread
+      ? getRecentActiveThreads()[0] || null
+      : null;
+
   const matchedPreset = text && !text.startsWith('/')
     ? getActiveQuickPresets().find((p) => p.label === text)
     : undefined;
   if (matchedPreset) {
-    if (!pinnedTelegramThread) {
+    const targetThread = pinnedTelegramThread || fallbackLatestThread;
+    if (!targetThread) {
       const active = getRecentActiveThreads();
       lastListedTelegramThreads = active;
       await sendTelegramText(
@@ -2627,17 +2814,17 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       );
       return;
     }
-    const rawPayload = renderTelegramPresetPayload(matchedPreset, pinnedTelegramThread.profileId);
-    const payload = await localizeOutboundReplyPayload(pinnedTelegramThread.conversationId, rawPayload);
-    const dispatched = dispatchProviderReplyFromTelegram(pinnedTelegramThread, payload);
+    const rawPayload = renderTelegramPresetPayload(matchedPreset, targetThread.profileId);
+    const payload = await localizeOutboundReplyPayload(targetThread.conversationId, rawPayload);
+    const dispatched = dispatchProviderReplyFromTelegram(targetThread, payload);
     const confirm = await sendTelegramText(
       chatIdStr,
-      `⚡ <b>Sent "${escapeHtml(matchedPreset.label)}"</b> → <b>${escapeHtml(pinnedTelegramThread.visitorLabel)}</b> as <b>${escapeHtml(pinnedTelegramThread.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
+      `⚡ <b>Sent "${escapeHtml(matchedPreset.label)}"</b> → <b>${escapeHtml(targetThread.visitorLabel)}</b> as <b>${escapeHtml(targetThread.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
       { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
     );
     if (confirm?.message_id) {
       recordTelegramMapping(confirm.message_id, {
-        ...pinnedTelegramThread,
+        ...targetThread,
         sentMessageId: dispatched.id,
         createdAt: Date.now(),
       });
@@ -2645,24 +2832,28 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     return;
   }
 
-  if (pinnedTelegramThread && !text.startsWith('/')) {
+  const directTarget = pinnedTelegramThread || fallbackLatestThread;
+  if (directTarget && !text.startsWith('/')) {
     const rawPayload = extractTelegramMediaPayload(tgMsg);
     if (rawPayload) {
-      const payload = await localizeOutboundReplyPayload(pinnedTelegramThread.conversationId, rawPayload);
-      const dispatched = dispatchProviderReplyFromTelegram(pinnedTelegramThread, payload);
+      const payload = await localizeOutboundReplyPayload(directTarget.conversationId, rawPayload);
+      const dispatched = dispatchProviderReplyFromTelegram(directTarget, payload);
       recordTelegramMapping(tgMsg.message_id, {
-        ...pinnedTelegramThread,
+        ...directTarget,
         sentMessageId: dispatched.id,
         createdAt: Date.now(),
       });
+      const viaHint = pinnedTelegramThread
+        ? ''
+        : '\n<i>(Delivered to latest active thread — swipe/reply or tap 📌 Pin to switch)</i>';
       const confirm = await sendTelegramText(
         chatIdStr,
-        `✅ Delivered to <b>${escapeHtml(pinnedTelegramThread.visitorLabel)}</b> as <b>${escapeHtml(pinnedTelegramThread.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
+        `✅ Delivered to <b>${escapeHtml(directTarget.visitorLabel)}</b> as <b>${escapeHtml(directTarget.providerName)}</b>${formatTranslationConfirmNote(payload)}${viaHint}`,
         { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
       );
       if (confirm?.message_id) {
         recordTelegramMapping(confirm.message_id, {
-          ...pinnedTelegramThread,
+          ...directTarget,
           sentMessageId: dispatched.id,
           createdAt: Date.now(),
         });
@@ -2697,7 +2888,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
   if (text && !text.startsWith('/')) {
     await sendTelegramText(
       chatIdStr,
-      '↩️ Tap a quick-reply button under any visitor alert, swipe/reply directly, or tap <b>📋 Threads</b> to pin a visitor.',
+      '📭 No active visitor threads yet. Once a visitor sends a message on the site, reply here or tap quick-reply buttons.',
       { replyMarkup: buildPersistentMenuKeyboard() }
     );
   }
@@ -2736,19 +2927,24 @@ async function startTelegramPollingLoop() {
     const existingWebhookUrl = hookInfo.result?.url || '';
     const hasWebhookError = Boolean(hookInfo.result?.last_error_message);
     const hasPendingQueue = (hookInfo.result?.pending_update_count || 0) > 0;
-    const isPreviewWebhook = /\.vercel\.app\b/i.test(existingWebhookUrl);
+    const isPreviewWebhook = /\.vercel\.app\b|localhost|127\.0\.0\.1/i.test(existingWebhookUrl);
+    const isProductionCustomWebhook = Boolean(existingWebhookUrl) && !isPreviewWebhook && !hasWebhookError;
     const shouldRespectExternal =
-      Boolean(existingWebhookUrl) &&
-      process.env.TELEGRAM_RESPECT_EXTERNAL_WEBHOOK === 'true' &&
-      !hasWebhookError &&
-      !hasPendingQueue &&
-      !isPreviewWebhook;
+      (isProductionCustomWebhook ||
+        (Boolean(existingWebhookUrl) &&
+          process.env.TELEGRAM_RESPECT_EXTERNAL_WEBHOOK === 'true' &&
+          !hasWebhookError &&
+          !hasPendingQueue &&
+          !isPreviewWebhook)) &&
+      process.env.TELEGRAM_FORCE_POLLING !== 'true';
 
-    if (shouldRespectExternal && process.env.TELEGRAM_FORCE_POLLING !== 'true') {
+    if (shouldRespectExternal) {
+      activeExternalWebhookUrl = existingWebhookUrl;
       telegramPollActive = false;
       telegramLastError = null;
       return;
     }
+    activeExternalWebhookUrl = '';
 
     if (existingWebhookUrl) {
       console.log(
@@ -2786,6 +2982,23 @@ async function startTelegramPollingLoop() {
       } else {
         const desc = res.description || 'Telegram getUpdates failed';
         if (/webhook is active/i.test(desc)) {
+          const hookCheck = await callTelegramApi<{ url?: string; last_error_message?: string }>(
+            token,
+            'getWebhookInfo'
+          ).catch(() => ({ ok: false, result: undefined }));
+          const hookUrl = hookCheck.result?.url || '';
+          const isPreviewHook = /\.vercel\.app\b|localhost|127\.0\.0\.1/i.test(hookUrl);
+          const isHealthyProdHook =
+            Boolean(hookUrl) &&
+            !isPreviewHook &&
+            !hookCheck.result?.last_error_message &&
+            process.env.TELEGRAM_FORCE_POLLING !== 'true';
+          if (isHealthyProdHook) {
+            activeExternalWebhookUrl = hookUrl;
+            telegramPollActive = false;
+            telegramLastError = null;
+            break;
+          }
           await callTelegramApi(token, 'deleteWebhook', { drop_pending_updates: false }).catch(() => {});
           await new Promise((r) => setTimeout(r, 500));
           continue;
@@ -2842,29 +3055,51 @@ async function startServer() {
     const visitorTag = visitorId ? visitorId.slice(-4).toUpperCase() : '';
     const syntheticTagId = visitorTag ? `vis_tag_${visitorTag}` : '';
     const visitorConversations: Record<string, StoredConversation> = {};
+
     if (visitorId) {
+      const vIdLower = visitorId.toLowerCase();
       for (const conv of Object.values(state.conversations)) {
-        if (conv.visitorId === visitorId || (syntheticTagId && conv.visitorId === syntheticTagId)) {
+        const convVid = (conv.visitorId || '').toLowerCase();
+        const matches =
+          convVid === vIdLower ||
+          (syntheticTagId && convVid === syntheticTagId.toLowerCase()) ||
+          (visitorTag && (conv.visitorId || '').toUpperCase().endsWith(visitorTag));
+
+        if (matches) {
           const existing = visitorConversations[conv.profileId];
+          let finalizedConv: StoredConversation;
           if (existing) {
+            const deletedIds = new Set<string>([
+              ...(existing.deletedMessageIds || []),
+              ...(conv.deletedMessageIds || []),
+            ]);
             const msgMap = new Map<string, StoredMessage>();
-            for (const m of existing.messages || []) if (m?.id) msgMap.set(m.id, m);
-            for (const m of conv.messages || []) if (m?.id) msgMap.set(m.id, m);
+            for (const m of existing.messages || []) {
+              if (m?.id && !deletedIds.has(m.id)) msgMap.set(m.id, m);
+            }
+            for (const m of conv.messages || []) {
+              if (!m?.id || deletedIds.has(m.id)) continue;
+              const prev = msgMap.get(m.id);
+              if (!prev || (m.editedAt || 0) >= (prev.editedAt || 0)) {
+                msgMap.set(m.id, m);
+              }
+            }
             const mergedMsgs = Array.from(msgMap.values()).sort(
               (a, b) => (a.createdAt || 0) - (b.createdAt || 0)
             );
-            visitorConversations[conv.profileId] = {
+            finalizedConv = {
               ...existing,
               ...conv,
               visitorId,
               conversationId: makeConversationId(visitorId, conv.profileId),
+              deletedMessageIds: Array.from(deletedIds).slice(-50),
               messages: mergedMsgs,
               lastMessage:
                 mergedMsgs[mergedMsgs.length - 1] || conv.lastMessage || existing.lastMessage,
               unreadCount: Math.max(existing.unreadCount || 0, conv.unreadCount || 0),
             };
           } else {
-            visitorConversations[conv.profileId] = {
+            finalizedConv = {
               ...conv,
               visitorId,
               conversationId:
@@ -2873,6 +3108,8 @@ async function startServer() {
                   : makeConversationId(visitorId, conv.profileId),
             };
           }
+          visitorConversations[conv.profileId] = finalizedConv;
+          visitorConversations[finalizedConv.conversationId] = finalizedConv;
         }
       }
     }
@@ -3061,13 +3298,17 @@ async function startServer() {
           console.warn('[telegram] forwardVisitorMessageToTelegram error:', telegramLastError);
         });
 
-        // Optional Zero-Typing Auto-Welcome on the visitor's very first message in this thread
+        // Auto-Reply when escort/provider is absent or on visitor's first message before a reply
         const hasAnyEscortReply = existing.messages.some((m) => m.senderId !== 'me');
+        const isProviderAbsent = state.providerStatuses?.[profileId] === 'offline';
+        const lastEscortMsg = [...existing.messages].reverse().find((m) => m.senderId !== 'me');
+        const absentForLong =
+          isProviderAbsent &&
+          (!lastEscortMsg || Date.now() - (lastEscortMsg.createdAt || 0) > 30 * 60 * 1000);
         if (
           telegramConfig.autoWelcomeEnabled &&
           telegramConfig.autoWelcomeMessage?.trim() &&
-          !hasAnyEscortReply &&
-          existing.messages.length === 1
+          (!hasAnyEscortReply || absentForLong)
         ) {
           const welcomeText = renderTelegramTemplateText(
             telegramConfig.autoWelcomeMessage,
@@ -3632,6 +3873,7 @@ async function startServer() {
     }
 
     saveTelegramConfig();
+    void syncSharedTelegramSettingsToFirestoreRest(telegramConfig);
     if (telegramConfig.botToken) {
       void registerTelegramBotCommands(telegramConfig.botToken);
       if (Array.isArray(quickPresets) && telegramConfig.enabled && telegramConfig.adminChatId) {
@@ -3765,6 +4007,28 @@ async function startServer() {
     } catch (err) {
       telegramLastError = err instanceof Error ? err.message : 'Telegram webhook error';
     }
+    res.json({ ok: true });
+  });
+
+  app.post('/api/upgrade-request', async (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const visitorId = String(body.visitorId || 'visitor').trim().slice(0, 80) || 'visitor';
+    const visitorLabel = String(body.visitorLabel || 'Visitor').trim().slice(0, 80) || 'Visitor';
+    const tier = String(body.tier || 'Grindr UNLIMITED').trim().slice(0, 60) || 'Grindr UNLIMITED';
+    const plan = String(body.plan || '1 Month (Monthly)').trim().slice(0, 60) || '1 Month (Monthly)';
+    const amount = String(body.amount || '$19.99').trim().slice(0, 24) || '$19.99';
+
+    if (telegramConfig.enabled && telegramConfig.botToken && telegramConfig.adminChatId) {
+      const html = [
+        `⭐ <b>Membership Upgrade Request</b>`,
+        `👤 <b>Visitor:</b> ${escapeHtml(visitorLabel)} (<code>${escapeHtml(visitorId)}</code>)`,
+        `🏷️ <b>Tier:</b> ${escapeHtml(tier)}`,
+        `📅 <b>Plan:</b> ${escapeHtml(plan)}`,
+        `💵 <b>Amount:</b> ${escapeHtml(amount)}`,
+      ].join('\n');
+      void sendTelegramText(telegramConfig.adminChatId, html);
+    }
+
     res.json({ ok: true });
   });
 

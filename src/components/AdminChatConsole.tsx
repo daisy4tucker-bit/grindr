@@ -47,6 +47,7 @@ import {
   Plus,
   Zap,
   Globe,
+  Headphones,
 } from 'lucide-react';
 import {
   Profile,
@@ -58,6 +59,10 @@ import {
   AvailabilityStatus,
   LeadBookingStage,
 } from '../types';
+import {
+  CUSTOMER_SERVICE_PROFILE,
+  CUSTOMER_SERVICE_PROFILE_ID,
+} from '../data/customerService';
 import {
   broadcastChatEvent,
   subscribeToChatEvents,
@@ -390,7 +395,9 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const selectedProfileId = activeConvObj?.profileId || parsedSelected.profileId;
   const selectedVisitorId = activeConvObj?.visitorId || parsedSelected.visitorId;
   const selectedProfile =
-    profiles.find((p) => p.id === selectedProfileId) || profiles[0];
+    selectedProfileId === CUSTOMER_SERVICE_PROFILE_ID
+      ? CUSTOMER_SERVICE_PROFILE
+      : profiles.find((p) => p.id === selectedProfileId) || profiles[0];
   const selectedVisitorLabel =
     activeConvObj?.visitorLabel ||
     (selectedVisitorId === 'visitor_default'
@@ -433,6 +440,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const threadList = useMemo<ThreadListItem[]>(() => {
     const items: ThreadListItem[] = [];
     const profileMap = new Map(profiles.map((p) => [p.id, p]));
+    profileMap.set(CUSTOMER_SERVICE_PROFILE_ID, CUSTOMER_SERVICE_PROFILE);
     const profilesWithThreads = new Set<string>();
 
     // 1. Add every real visitor conversation thread
@@ -455,15 +463,15 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
       });
     }
 
-    // 2. Also include roster profiles without an active conversation yet so Admin can preview/initiate
-    for (const prof of profiles) {
+    // 2. Also include roster profiles (and Customer Service desk) without an active conversation yet so Admin can preview/initiate
+    for (const prof of [CUSTOMER_SERVICE_PROFILE, ...profiles]) {
       const cid = buildConversationId('visitor_default', prof.id);
       if (!conversations[cid] && !profilesWithThreads.has(prof.id)) {
         items.push({
           key: cid,
           conversationId: cid,
           visitorId: 'visitor_default',
-          visitorLabel: 'Roster Escort',
+          visitorLabel: prof.id === CUSTOMER_SERVICE_PROFILE_ID ? 'Support Desk' : 'Roster Escort',
           profile: prof,
           conv: undefined,
           hasConversation: false,
@@ -600,7 +608,9 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
           playMessageChime();
         }
         const escortName =
-          profiles.find((p) => p.id === event.profileId)?.name || 'Provider';
+          event.profileId === CUSTOMER_SERVICE_PROFILE_ID
+            ? CUSTOMER_SERVICE_PROFILE.name
+            : profiles.find((p) => p.id === event.profileId)?.name || 'Provider';
         const vLabel = event.visitorLabel || 'Visitor';
         sendDesktopNotification(
           `New message for ${escortName}`,
@@ -717,7 +727,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
     if (!status) return;
     setTgStatus(status);
     setTgChatIdInput((prev) => status.adminChatId || prev);
-    setTgEnabled(status.enabled);
+    setTgEnabled(status.enabled || Boolean(status.adminChatId && status.hasBotToken));
     setTgForwardMessages(status.forwardMessages);
     setTgForwardSignIns(status.forwardSignIns);
     setTgForwardReports(status.forwardReports);
@@ -1719,12 +1729,18 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                         }`}
                       >
                         <div className="relative shrink-0">
-                          <img
-                            src={p.image}
-                            alt={p.name}
-                            referrerPolicy="no-referrer"
-                            className="w-12 h-12 rounded-full object-cover border border-white/10 shadow-sm"
-                          />
+                          {p.image ? (
+                            <img
+                              src={p.image}
+                              alt={p.name}
+                              referrerPolicy="no-referrer"
+                              className="w-12 h-12 rounded-full object-cover border border-white/10 shadow-sm"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-full bg-[#ffce00] text-black flex items-center justify-center border border-[#ffce00]/40 shadow-sm">
+                              <Headphones className="w-6 h-6" />
+                            </div>
+                          )}
                           <span
                             className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-[#0e0e12] ${
                               status === 'available'
@@ -1838,12 +1854,18 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                   </button>
 
                   <div className="relative shrink-0">
-                    <img
-                      src={selectedProfile.image}
-                      alt={selectedProfile.name}
-                      referrerPolicy="no-referrer"
-                      className="w-9 h-9 sm:w-11 sm:h-11 rounded-full object-cover border-2 border-amber-500/50"
-                    />
+                    {selectedProfile.image ? (
+                      <img
+                        src={selectedProfile.image}
+                        alt={selectedProfile.name}
+                        referrerPolicy="no-referrer"
+                        className="w-9 h-9 sm:w-11 sm:h-11 rounded-full object-cover border-2 border-amber-500/50"
+                      />
+                    ) : (
+                      <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-full bg-[#ffce00] text-black flex items-center justify-center border-2 border-amber-500/60">
+                        <Headphones className="w-5 h-5" />
+                      </div>
+                    )}
                     <span
                       className={`absolute bottom-0 right-0 w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border-2 border-black ${
                         currentProviderStatus === 'available'
@@ -2269,23 +2291,25 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                     >
                       Upload Photo from Device
                     </button>
-                    <button
-                      onClick={() => {
-                        onSendMediaAsEscort(
-                          selectedProfile.id,
-                          'image',
-                          selectedProfile.image,
-                          isExpiringMedia,
-                          'Direct from Verified Album',
-                          selectedVisitorId,
-                          selectedThreadKey
-                        );
-                        setActiveMediaTab('none');
-                      }}
-                      className="py-2 px-3 bg-amber-500 text-black font-bold text-xs rounded-xl cursor-pointer"
-                    >
-                      Send Main Photo
-                    </button>
+                    {selectedProfile.image && (
+                      <button
+                        onClick={() => {
+                          onSendMediaAsEscort(
+                            selectedProfile.id,
+                            'image',
+                            selectedProfile.image,
+                            isExpiringMedia,
+                            'Direct from Verified Album',
+                            selectedVisitorId,
+                            selectedThreadKey
+                          );
+                          setActiveMediaTab('none');
+                        }}
+                        className="py-2 px-3 bg-amber-500 text-black font-bold text-xs rounded-xl cursor-pointer"
+                      >
+                        Send Main Photo
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
