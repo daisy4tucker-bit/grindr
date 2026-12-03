@@ -3270,6 +3270,24 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                   </div>
                 )}
 
+                {tgStatus && tgStatus.requiresServerEnvToken && typeof window !== 'undefined' && !/localhost|127\.0\.0\.1|\.run\.app$/i.test(window.location.hostname) && (
+                  <div className="p-3.5 bg-red-500/10 border border-red-500/35 rounded-xl text-xs text-red-200 leading-relaxed space-y-1.5">
+                    <p className="font-bold text-red-300">
+                      {!tgStatus.hasBotToken
+                        ? '⚠️ Telegram Bot Token Missing on Production Server — Real-Time Forwarding Disabled'
+                        : '⚠️ Bot Token Saved Temporarily in This Container Only (/tmp)'}
+                    </p>
+                    <p>
+                      For security, bot tokens are never placed in public Firestore state. Add{' '}
+                      <span className="font-mono font-bold text-white">TELEGRAM_BOT_TOKEN</span>,{' '}
+                      <span className="font-mono font-bold text-white">TELEGRAM_ADMIN_CHAT_ID</span>, and{' '}
+                      <span className="font-mono font-bold text-white">TELEGRAM_BRIDGE_ENABLED=true</span>{' '}
+                      in your Vercel project&apos;s <strong>Settings → Environment Variables</strong> and redeploy so every visitor message reaches{' '}
+                      <span className="font-mono">@{tgStatus.botUsername || 'Grindere_bot'}</span> and every Telegram reply delivers live.
+                    </p>
+                  </div>
+                )}
+
                 {tgError && (
                   <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-xs text-red-300 font-semibold">
                     {tgError}

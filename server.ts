@@ -2981,7 +2981,7 @@ async function startTelegramPollingLoop() {
         }
       } else {
         const desc = res.description || 'Telegram getUpdates failed';
-        if (/webhook is active/i.test(desc)) {
+        if (/webhook is active|conflict/i.test(desc)) {
           const hookCheck = await callTelegramApi<{ url?: string; last_error_message?: string }>(
             token,
             'getWebhookInfo'
@@ -2999,12 +2999,14 @@ async function startTelegramPollingLoop() {
             telegramLastError = null;
             break;
           }
-          await callTelegramApi(token, 'deleteWebhook', { drop_pending_updates: false }).catch(() => {});
-          await new Promise((r) => setTimeout(r, 500));
-          continue;
+          if (/webhook is active/i.test(desc)) {
+            await callTelegramApi(token, 'deleteWebhook', { drop_pending_updates: false }).catch(() => {});
+            await new Promise((r) => setTimeout(r, 500));
+            continue;
+          }
         }
         telegramLastError = desc;
-        const backoffMs = /conflict/i.test(desc) ? 500 : 4000;
+        const backoffMs = /conflict/i.test(desc) ? 5000 : 4000;
         await new Promise((r) => setTimeout(r, backoffMs));
       }
     } catch (err) {

@@ -158,6 +158,7 @@ export interface TelegramBridgeStatus {
   autoWelcomeMessage?: string;
   storageBackend?: string;
   sharedStorageConfigured?: boolean;
+  requiresServerEnvToken?: boolean;
   webhookUrl?: string;
   geminiTranslationReady?: boolean;
 }

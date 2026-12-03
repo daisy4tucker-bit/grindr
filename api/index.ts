@@ -845,6 +845,23 @@ async function writeRemoteSharedState(nextState: StoredState): Promise<void> {
   }
 }
 
+const pendingFirestoreWrites = new Set<Promise<void>>();
+
+function trackFirestoreWrite(p: Promise<void>): Promise<void> {
+  pendingFirestoreWrites.add(p);
+  const tracked = p.finally(() => {
+    pendingFirestoreWrites.delete(tracked);
+  });
+  pendingFirestoreWrites.delete(p);
+  pendingFirestoreWrites.add(tracked);
+  return tracked;
+}
+
+async function flushPendingFirestoreWrites(): Promise<void> {
+  if (pendingFirestoreWrites.size === 0) return;
+  await Promise.allSettled(Array.from(pendingFirestoreWrites));
+}
+
 async function syncMessageToFirestoreRest(
   conversationId: string,
   vid: string,
@@ -937,13 +954,16 @@ async function hydrateSharedState(): Promise<void> {
 }
 
 async function persistSharedState(): Promise<void> {
-  if (!stateDirtyForRemote && getStorageBackend() === 'ephemeral-tmp') return;
+  if (!stateDirtyForRemote && getStorageBackend() === 'ephemeral-tmp') {
+    await flushPendingFirestoreWrites();
+    return;
+  }
   const remote = await fetchRemoteSharedState();
   if (remote) {
     state = mergeStoredStates(remote as StoredState, state);
   }
   saveState();
-  await writeRemoteSharedState(state);
+  await Promise.all([writeRemoteSharedState(state), flushPendingFirestoreWrites()]);
   stateDirtyForRemote = false;
 }
 
@@ -1079,6 +1099,9 @@ function getTelegramPublicStatus() {
     autoWelcomeMessage: getAutoWelcomeMessage(),
     storageBackend,
     sharedStorageConfigured: storageBackend !== 'ephemeral-tmp',
+    requiresServerEnvToken:
+      !process.env.TELEGRAM_BOT_TOKEN &&
+      (storageBackend === 'firestore-rest' || storageBackend === 'ephemeral-tmp'),
     webhookUrl: lastRegisteredWebhookUrl || undefined,
     geminiTranslationReady: hasGeminiTranslationConfigured(),
   };
@@ -1324,13 +1347,18 @@ function buildWebhookUrlFromRequest(req: express.Request): string | null {
 
 async function ensureVercelTelegramWebhook(
   req: express.Request,
-  force = false
+  forceOrOpts: boolean | { force?: boolean; maxAgeMs?: number } = false
 ): Promise<string | null> {
   if (!telegramConfig.botToken) return null;
   const webhookUrl = buildWebhookUrlFromRequest(req);
   if (!webhookUrl) return null;
+  const force = typeof forceOrOpts === 'boolean' ? forceOrOpts : Boolean(forceOrOpts?.force);
+  const maxAgeMs =
+    typeof forceOrOpts === 'object' && typeof forceOrOpts?.maxAgeMs === 'number'
+      ? forceOrOpts.maxAgeMs
+      : 20_000;
   const now = Date.now();
-  if (!force && lastRegisteredWebhookUrl === webhookUrl && now - lastWebhookVerifiedAt < 5 * 60 * 1000) {
+  if (!force && lastRegisteredWebhookUrl === webhookUrl && now - lastWebhookVerifiedAt < maxAgeMs) {
     return webhookUrl;
   }
 
@@ -1969,9 +1997,10 @@ function dispatchProviderReplyFromTelegram(
   state.conversations[target.conversationId] = existing;
   saveState();
 
-  // Instantly sync outbound escort reply to persistent Firestore for immediate visitor client delivery
-  void syncMessageToFirestoreRest(target.conversationId, target.visitorId, target.profileId, storedMsg);
-  void persistSharedState();
+  // Track outbound reply write so persistSharedState flushes it before serverless response completes
+  void trackFirestoreWrite(
+    syncMessageToFirestoreRest(target.conversationId, target.visitorId, target.profileId, storedMsg)
+  );
 
   return storedMsg;
 }
@@ -2215,7 +2244,12 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       }
       const target =
         resolveThreadFromRepliedMessage(cq.message) ||
-        (state.pinnedTelegramThread ? { ...state.pinnedTelegramThread, createdAt: Date.now() } : null);
+        (state.pinnedTelegramThread ? { ...state.pinnedTelegramThread, createdAt: Date.now() } : null) ||
+        (state.lastForwardedTelegramThread
+          ? { ...state.lastForwardedTelegramThread, createdAt: Date.now() }
+          : null) ||
+        getRecentActiveThreads()[0] ||
+        null;
       if (!target) {
         await answerTelegramCallbackQuery(cq.id, '⚠️ Could not locate visitor thread. Tap All Threads.');
         return;
@@ -3272,6 +3306,11 @@ app.get('/api/health', (_req, res) => {
 app.post('/api/telegram/webhook', async (req, res) => {
   try {
     await hydrateSharedState();
+    const hookUrl = buildWebhookUrlFromRequest(req);
+    if (hookUrl) {
+      lastRegisteredWebhookUrl = hookUrl;
+      lastWebhookVerifiedAt = Date.now();
+    }
     await processTelegramUpdate((req.body || {}) as TelegramUpdate);
     await persistSharedState();
   } catch (err) {
@@ -3341,7 +3380,8 @@ app.get('/api/media/telegram/:fileId', async (req, res) => {
 
 app.get('/api/chat/state', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  await Promise.all([hydrateSharedState(), ensureVercelTelegramWebhook(req)]);
+  await hydrateSharedState();
+  await ensureVercelTelegramWebhook(req, { maxAgeMs: 45_000 });
   const isAdmin = req.query.admin === 'true';
   const visitorId = typeof req.query.visitorId === 'string' ? req.query.visitorId : '';
 
@@ -3600,10 +3640,13 @@ app.post('/api/chat/message', async (req, res) => {
           )
         : Promise.resolve();
 
-    await Promise.all([forwardPromise, ensureVercelTelegramWebhook(req)]);
+    await Promise.all([
+      forwardPromise,
+      ensureVercelTelegramWebhook(req, { maxAgeMs: 15_000 }),
+    ]);
     await persistSharedState();
   } else {
-    await ensureVercelTelegramWebhook(req);
+    await ensureVercelTelegramWebhook(req, { maxAgeMs: 15_000 });
   }
 
   res.json({ ok: true, conversationId: cid, message: savedMessage });
@@ -3730,11 +3773,8 @@ app.post('/api/admin/signin', async (req, res) => {
       ? reverseGeocodeCoords(rawLoc.lat, rawLoc.lng)
       : Promise.resolve(null);
 
-  const [geo] = await Promise.all([
-    geoPromise,
-    hydrateSharedState(),
-    ensureVercelTelegramWebhook(req),
-  ]);
+  const [geo] = await Promise.all([geoPromise, hydrateSharedState()]);
+  await ensureVercelTelegramWebhook(req, { maxAgeMs: 15_000 });
 
   if (
     rawLoc &&
@@ -4061,7 +4101,8 @@ app.post('/api/profiles/:id/reviews', async (req, res) => {
 
 // Telegram Bridge Endpoints
 app.get('/api/admin/telegram/status', async (req, res) => {
-  await Promise.all([hydrateSharedState(), ensureVercelTelegramWebhook(req)]);
+  await hydrateSharedState();
+  await ensureVercelTelegramWebhook(req, { maxAgeMs: 10_000 });
   res.json(getTelegramPublicStatus());
 });
 
@@ -4162,6 +4203,7 @@ app.post('/api/admin/telegram/config', async (req, res) => {
 });
 
 app.post('/api/admin/telegram/detect', async (req, res) => {
+  await hydrateSharedState();
   if (!telegramConfig.botToken) {
     res.status(400).json({ error: 'Save a Telegram Bot Token first.' });
     return;
@@ -4222,6 +4264,7 @@ app.post('/api/admin/telegram/detect', async (req, res) => {
 });
 
 app.post('/api/admin/telegram/test', async (req, res) => {
+  await hydrateSharedState();
   if (!telegramConfig.botToken || !telegramConfig.adminChatId) {
     res.status(400).json({
       error:
@@ -4230,7 +4273,7 @@ app.post('/api/admin/telegram/test', async (req, res) => {
     return;
   }
 
-  await Promise.all([hydrateSharedState(), ensureVercelTelegramWebhook(req, true)]);
+  await ensureVercelTelegramWebhook(req, true);
 
   const testCaption = [
     `✅ <b>Telegram Bridge Connected!</b>`,
@@ -4250,7 +4293,8 @@ app.post('/api/admin/telegram/test', async (req, res) => {
 });
 
 app.post('/api/admin/telegram/test-translation', async (req, res) => {
-  await Promise.all([hydrateSharedState(), ensureVercelTelegramWebhook(req, true)]);
+  await hydrateSharedState();
+  await ensureVercelTelegramWebhook(req, true);
   const sampleText =
     typeof req.body?.sampleText === 'string' && req.body.sampleText.trim()
       ? req.body.sampleText.trim().slice(0, 500)
