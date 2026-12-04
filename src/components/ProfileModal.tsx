@@ -206,8 +206,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         ]
       : []),
   ];
+  // The private lock badge is placed directly after the last picture in each profile
+  const totalSlides = mediaItems.length + 1;
+  const isLockSlide = activePhotoIdx === mediaItems.length;
   const currentMedia =
-    mediaItems[activePhotoIdx] || mediaItems[0] || { type: 'image' as const, url: profile.image };
+    !isLockSlide && mediaItems[activePhotoIdx]
+      ? mediaItems[activePhotoIdx]
+      : mediaItems[0] || { type: 'image' as const, url: profile.image };
 
   const handleTap = (type: TapType) => {
     onSendTap(profile, type);
@@ -247,26 +252,28 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   };
 
   const goToMediaIndex = (nextIdx: number) => {
-    if (nextIdx >= 2 && !hasPremiumAccess && onOpenUnlimited) {
-      onOpenUnlimited();
+    if (nextIdx >= totalSlides) {
+      setActivePhotoIdx(0);
+    } else if (nextIdx < 0) {
+      setActivePhotoIdx(totalSlides - 1);
     } else {
       setActivePhotoIdx(nextIdx);
     }
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartX.current === null || touchStartY.current === null || mediaItems.length <= 1) return;
+    if (touchStartX.current === null || touchStartY.current === null || totalSlides <= 1) return;
     const dx = e.changedTouches[0].clientX - touchStartX.current;
     const dy = e.changedTouches[0].clientY - touchStartY.current;
     if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) {
       const nextIdx =
         dx < 0
-          ? activePhotoIdx < mediaItems.length - 1
+          ? activePhotoIdx < totalSlides - 1
             ? activePhotoIdx + 1
             : 0
           : activePhotoIdx > 0
           ? activePhotoIdx - 1
-          : mediaItems.length - 1;
+          : totalSlides - 1;
       goToMediaIndex(nextIdx);
     }
     touchStartX.current = null;
@@ -581,18 +588,67 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               {/* Full-bleed Portrait Carousel with Bottom Overlay (Name, Age, Badge, Online status + Distance) */}
               <div
                 onClick={() => {
-                  if (mediaItems.length > 1 && currentMedia.type !== 'video') {
-                    const nextIdx = activePhotoIdx < mediaItems.length - 1 ? activePhotoIdx + 1 : 0;
+                  if (isLockSlide) {
+                    onOpenUnlimited?.();
+                  } else if (mediaItems.length > 0 && currentMedia.type !== 'video') {
+                    const nextIdx = (activePhotoIdx + 1) % totalSlides;
                     goToMediaIndex(nextIdx);
                   }
                 }}
-                className={`relative w-full h-[46vh] min-h-[320px] max-h-[430px] bg-[#0a0a0c] overflow-hidden group select-none ${
-                  mediaItems.length > 1 && currentMedia.type !== 'video' ? 'cursor-pointer' : ''
-                }`}
+                className={`relative w-full h-[46vh] min-h-[320px] max-h-[430px] bg-[#0a0a0c] overflow-hidden group select-none cursor-pointer`}
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
               >
-                {currentMedia.type === 'video' ? (
+                {isLockSlide ? (
+                  <div
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenUnlimited?.();
+                    }}
+                    className="relative w-full h-full flex flex-col items-center justify-center p-6 bg-black/95 select-none overflow-hidden cursor-pointer"
+                  >
+                    {/* Blurred background teaser from profile photo */}
+                    <img
+                      src={profile.image}
+                      alt={`${profile.name} Private Vault`}
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 w-full h-full object-cover object-top filter blur-2xl scale-110 opacity-30"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#111114] via-black/80 to-black/60 pointer-events-none" />
+
+                    {/* Centered Lock Badge Card */}
+                    <div className="relative z-10 flex flex-col items-center text-center max-w-[320px]">
+                      <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-3xl bg-gradient-to-br from-[#ffce00]/25 to-amber-500/20 border-2 border-[#ffce00] flex items-center justify-center shadow-[0_0_30px_rgba(255,206,0,0.4)] mb-3 animate-pulse">
+                        <Lock className="w-8 h-8 text-[#ffce00] drop-shadow" />
+                      </div>
+
+                      <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#ffce00]/15 border border-[#ffce00]/40 text-[#ffce00] text-[10.5px] font-black uppercase tracking-wider mb-2">
+                        <Sparkles className="w-3 h-3 text-[#ffce00]" />
+                        <span>Private Photo Album · Locked</span>
+                      </div>
+
+                      <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight leading-snug drop-shadow font-display">
+                        {profile.name}&apos;s Private Album
+                      </h3>
+
+                      <p className="text-xs sm:text-[13px] text-neutral-300 mt-1.5 leading-relaxed drop-shadow">
+                        Unlock {profile.name}&apos;s private photo vault, exclusive intimate galleries &amp; VIP messaging with Grindr UNLIMITED.
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenUnlimited?.();
+                        }}
+                        className="mt-4 px-6 py-2.5 rounded-full bg-[#ffce00] hover:bg-amber-300 text-black font-black text-xs flex items-center gap-2 shadow-lg shadow-[#ffce00]/25 active:scale-95 transition-all cursor-pointer"
+                      >
+                        <Lock className="w-3.5 h-3.5 fill-black text-black" />
+                        <span>Unlock Private Album</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : currentMedia.type === 'video' ? (
                   <video
                     key={currentMedia.url}
                     src={currentMedia.url}
@@ -612,7 +668,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   />
                 )}
 
-                <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#111114] via-black/65 to-transparent pointer-events-none" />
+                {!isLockSlide && (
+                  <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#111114] via-black/65 to-transparent pointer-events-none" />
+                )}
 
                 {/* Tap Confirmation Toast */}
                 {tapSentMessage && (
@@ -622,7 +680,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 )}
 
                 {/* VIP / Featured Badges Overlay (Bottom-Right inside photo) */}
-                {(isProfileVip(profile) || isProfileFeatured(profile)) && (
+                {!isLockSlide && (isProfileVip(profile) || isProfileFeatured(profile)) && (
                   <div className="absolute bottom-3.5 right-3.5 z-20 flex items-center gap-1.5 pointer-events-none">
                     {isProfileVip(profile) && <ProfileTierBadge type="vip" />}
                     {isProfileFeatured(profile) && <ProfileTierBadge type="featured" />}
@@ -630,60 +688,62 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 )}
 
                 {/* Name + Age + Photo Verified + Online status + Distance overlaid at bottom-left of photo */}
-                <div className="absolute bottom-3 left-4 right-24 z-20 pointer-events-none">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-[24px] sm:text-[26px] font-black tracking-tight text-white leading-tight font-display drop-shadow">
-                      {profile.name}
-                    </h2>
-                    <span className="text-[23px] sm:text-[25px] font-bold text-white/95 leading-tight tabular-nums drop-shadow">
-                      {profile.age}
-                    </span>
-                    {isProfilePhotoVerified(profile) && <IdVerifiedBadge variant="inline" />}
-                  </div>
-
-                  <div className="flex items-center gap-2.5 text-[12.5px] mt-1 flex-wrap drop-shadow">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        className={`w-2 h-2 rounded-full shrink-0 ${
-                          profile.availabilityStatus === 'in_session'
-                            ? 'bg-amber-400'
-                            : isAvailable
-                            ? 'bg-[#00e676]'
-                            : 'bg-neutral-500'
-                        }`}
-                      />
-                      <span
-                        className={
-                          profile.availabilityStatus === 'in_session'
-                            ? 'text-amber-300 font-semibold'
-                            : isAvailable
-                            ? 'text-[#00e676] font-semibold'
-                            : 'text-neutral-200 font-medium'
-                        }
-                      >
-                        {profile.availabilityStatus === 'in_session'
-                          ? t('In Session')
-                          : isAvailable
-                          ? t('Online now')
-                          : profile.lastActive}
+                {!isLockSlide && (
+                  <div className="absolute bottom-3 left-4 right-24 z-20 pointer-events-none">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-[24px] sm:text-[26px] font-black tracking-tight text-white leading-tight font-display drop-shadow">
+                        {profile.name}
+                      </h2>
+                      <span className="text-[23px] sm:text-[25px] font-bold text-white/95 leading-tight tabular-nums drop-shadow">
+                        {profile.age}
                       </span>
-                    </span>
+                      {isProfilePhotoVerified(profile) && <IdVerifiedBadge variant="inline" />}
+                    </div>
 
-                    <span className="inline-flex items-center gap-1 text-white/95 font-medium">
-                      <Navigation className="w-3 h-3 fill-[#ffce00] text-[#ffce00]" />
-                      <span>{profile.distance}</span>
-                    </span>
+                    <div className="flex items-center gap-2.5 text-[12.5px] mt-1 flex-wrap drop-shadow">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            profile.availabilityStatus === 'in_session'
+                              ? 'bg-amber-400'
+                              : isAvailable
+                              ? 'bg-[#00e676]'
+                              : 'bg-neutral-500'
+                          }`}
+                        />
+                        <span
+                          className={
+                            profile.availabilityStatus === 'in_session'
+                              ? 'text-amber-300 font-semibold'
+                              : isAvailable
+                              ? 'text-[#00e676] font-semibold'
+                              : 'text-neutral-200 font-medium'
+                          }
+                        >
+                          {profile.availabilityStatus === 'in_session'
+                            ? t('In Session')
+                            : isAvailable
+                            ? t('Online now')
+                            : profile.lastActive}
+                        </span>
+                      </span>
+
+                      <span className="inline-flex items-center gap-1 text-white/95 font-medium">
+                        <Navigation className="w-3 h-3 fill-[#ffce00] text-[#ffce00]" />
+                        <span>{profile.distance}</span>
+                      </span>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Touch-friendly Prev / Next Arrow Buttons */}
-                {mediaItems.length > 1 && (
+                {totalSlides > 1 && (
                   <>
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        const prevIdx = activePhotoIdx > 0 ? activePhotoIdx - 1 : mediaItems.length - 1;
+                        const prevIdx = activePhotoIdx > 0 ? activePhotoIdx - 1 : totalSlides - 1;
                         goToMediaIndex(prevIdx);
                       }}
                       className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white shadow-lg transition-all cursor-pointer"
@@ -696,7 +756,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        const nextIdx = activePhotoIdx < mediaItems.length - 1 ? activePhotoIdx + 1 : 0;
+                        const nextIdx = (activePhotoIdx + 1) % totalSlides;
                         goToMediaIndex(nextIdx);
                       }}
                       className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white shadow-lg transition-all cursor-pointer"
@@ -733,18 +793,50 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   )}
                 </div>
 
-                {/* Line 2: Tap photo for next (1/N) */}
-                {mediaItems.length > 1 && (
+                {/* Line 2: Photo indicator with Private Lock info */}
+                <div className="flex items-center justify-between gap-2 text-[12px] font-bold tabular-nums">
+                  {isLockSlide ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenUnlimited?.()}
+                      className="text-[#ffce00] hover:text-amber-300 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <Lock className="w-3.5 h-3.5 text-[#ffce00]" />
+                      <span>{t('Private Album')} ({mediaItems.length + 1}/{totalSlides}) · {t('Tap to Unlock')}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActivePhotoIdx((prev) => (prev < totalSlides - 1 ? prev + 1 : 0))
+                      }
+                      className="text-[#ffce00] hover:text-amber-300 transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                    >
+                      <span>
+                        {t('Tap photo for next')} ({activePhotoIdx + 1}/{mediaItems.length})
+                      </span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
-                    onClick={() =>
-                      setActivePhotoIdx((prev) => (prev < mediaItems.length - 1 ? prev + 1 : 0))
-                    }
-                    className="text-[12px] font-bold text-[#ffce00] hover:text-amber-300 transition-colors cursor-pointer block tabular-nums"
+                    onClick={() => {
+                      if (isLockSlide) {
+                        onOpenUnlimited?.();
+                      } else {
+                        setActivePhotoIdx(mediaItems.length);
+                      }
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-black uppercase transition-all cursor-pointer ${
+                      isLockSlide
+                        ? 'bg-[#ffce00] text-black shadow-md'
+                        : 'bg-amber-500/15 text-[#ffce00] border border-amber-500/35 hover:bg-amber-500/25'
+                    }`}
                   >
-                    {t('Tap photo for next')} ({activePhotoIdx + 1}/{mediaItems.length})
+                    <Lock className="w-2.5 h-2.5 fill-current" />
+                    <span>{isLockSlide ? 'Locked Vault' : 'Private Album'}</span>
                   </button>
-                )}
+                </div>
 
                 {/* Line 3: Rating · Reviews · Photo Verified · Member Since */}
                 <div className="flex items-center flex-wrap gap-x-2.5 gap-y-1 text-[12px] text-neutral-300 pt-0.5 tabular-nums">
@@ -798,7 +890,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 </div>
               </div>
 
-              {/* ALBUM Thumbnail Strip */}
+              {/* ALBUM Thumbnail Strip with Private Lock Badge directly after last picture */}
               {mediaItems.length > 0 && (
                 <div className="px-4 py-3.5 bg-[#111114] border-b border-white/10 flex items-center gap-3 overflow-x-auto no-scrollbar">
                   <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-neutral-300 shrink-0">
@@ -806,12 +898,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     <span>
                       {t('Album').toUpperCase()} ({mediaItems.length})
                     </span>
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[9px] font-black text-[#ffce00]">
+                      <Lock className="w-2.5 h-2.5" />
+                      <span>+1 PRIVATE</span>
+                    </span>
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
+                    {/* All public album photos are 100% visible and unblurred */}
                     {mediaItems.map((item, idx) => {
                       const isActive = activePhotoIdx === idx;
-                      const isPrivate = idx >= 2 && !hasPremiumAccess; // Photos 3rd, 4th, etc. require Unlimited / XTRA unless unlocked
                       const thumbLabel =
                         item.type === 'video'
                           ? 'Video'
@@ -827,15 +923,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           key={`${item.url}-${idx}`}
                           type="button"
                           onClick={() => {
-                            if (isPrivate && onOpenUnlimited) {
-                              onOpenUnlimited();
-                            } else {
-                              setActivePhotoIdx(idx);
-                            }
+                            setActivePhotoIdx(idx);
                           }}
                           className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden shrink-0 transition-all cursor-pointer ${
                             isActive
-                              ? 'border-2 border-[#ffce00] shadow-[0_0_12px_rgba(255,206,0,0.3)]'
+                              ? 'border-2 border-[#ffce00] shadow-[0_0_12px_rgba(255,206,0,0.3)] ring-1 ring-[#ffce00]'
                               : 'border border-white/15 opacity-75 hover:opacity-100'
                           }`}
                           aria-label={`Select media ${idx + 1}`}
@@ -844,22 +936,46 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                             src={item.type === 'video' ? item.thumbnail || profile.image : item.url}
                             alt={`${profile.name} ${thumbLabel}`}
                             referrerPolicy="no-referrer"
-                            className={`w-full h-full object-cover object-top ${isPrivate ? 'filter blur-[2px] brightness-90' : ''}`}
+                            className="w-full h-full object-cover object-top"
                           />
-                          {isPrivate ? (
-                            <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center">
-                              <Lock className="w-4 h-4 text-[#ffce00] drop-shadow" />
-                            </div>
-                          ) : (
-                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent py-0.5 text-center">
-                              <span className="text-[10px] font-bold text-white leading-none">
-                                {thumbLabel}
-                              </span>
-                            </div>
-                          )}
+                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent py-0.5 text-center">
+                            <span className="text-[10px] font-bold text-white leading-none">
+                              {thumbLabel}
+                            </span>
+                          </div>
                         </button>
                       );
                     })}
+
+                    {/* Private Lock Badge thumbnail directly AFTER the last pic in each profile */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActivePhotoIdx(mediaItems.length);
+                      }}
+                      className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden shrink-0 transition-all cursor-pointer group ${
+                        activePhotoIdx === mediaItems.length
+                          ? 'border-2 border-[#ffce00] shadow-[0_0_14px_rgba(255,206,0,0.45)] ring-2 ring-[#ffce00]/40'
+                          : 'border border-amber-500/40 hover:border-[#ffce00] bg-black/70'
+                      }`}
+                      aria-label="Private Album (Locked)"
+                      title="Private Album · Unlock with Unlimited"
+                    >
+                      <img
+                        src={profile.image}
+                        alt={`${profile.name} Private Album`}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-top filter blur-[3px] brightness-40 group-hover:brightness-50 transition-all"
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/60 flex flex-col items-center justify-center gap-0.5 p-1">
+                        <div className="w-6 h-6 rounded-full bg-[#ffce00]/25 border border-[#ffce00] flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform">
+                          <Lock className="w-3.5 h-3.5 text-[#ffce00]" />
+                        </div>
+                        <span className="text-[9px] font-black uppercase text-[#ffce00] tracking-wider leading-none mt-0.5">
+                          Private
+                        </span>
+                      </div>
+                    </button>
                   </div>
                 </div>
               )}

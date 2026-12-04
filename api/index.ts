@@ -677,6 +677,9 @@ function mergeStoredStates(base: StoredState, incoming: Partial<StoredState> | n
   };
 }
 
+let firestoreReadBackoffUntil = 0;
+let lastRemoteSharedHydrateAt = 0;
+
 async function fetchRemoteSharedState(): Promise<Partial<StoredState> | null> {
   const redis = getRedisRestConfig();
   if (redis) {
@@ -692,6 +695,10 @@ async function fetchRemoteSharedState(): Promise<Partial<StoredState> | null> {
     } catch {
       return null;
     }
+  }
+
+  if (Date.now() < firestoreReadBackoffUntil) {
+    return null;
   }
 
   const sa = getFirebaseServiceAccount();
@@ -711,6 +718,10 @@ async function fetchRemoteSharedState(): Promise<Partial<StoredState> | null> {
           headers: { Authorization: `Bearer ${token}` },
           signal: AbortSignal.timeout(3000),
         });
+        if (res.status === 429) {
+          firestoreReadBackoffUntil = Date.now() + 5 * 60 * 1000;
+          return null;
+        }
         if (res.ok) {
           const doc = (await res.json()) as {
             fields?: { payload?: { stringValue?: string } };
@@ -739,6 +750,10 @@ async function fetchRemoteSharedState(): Promise<Partial<StoredState> | null> {
         signal: AbortSignal.timeout(3500),
         cache: 'no-store',
       });
+      if (res.status === 429) {
+        firestoreReadBackoffUntil = Date.now() + 5 * 60 * 1000;
+        return null;
+      }
       if (res.ok) {
         const doc = (await res.json()) as {
           fields?: { payload?: { stringValue?: string } };
@@ -918,11 +933,24 @@ async function syncMessageToFirestoreRest(
     if (msg.translatedTextEn) fields.translatedTextEn = { stringValue: msg.translatedTextEn.slice(0, 4000) };
     if (msg.translatedLang) fields.translatedLang = { stringValue: msg.translatedLang };
     if (msg.translatedLangName) fields.translatedLangName = { stringValue: msg.translatedLangName };
+    if (msg.tapType) fields.tapType = { stringValue: msg.tapType };
+    if (msg.mediaType) fields.mediaType = { stringValue: msg.mediaType };
     if (msg.imageUrl) fields.imageUrl = { stringValue: msg.imageUrl };
     if (msg.videoUrl) fields.videoUrl = { stringValue: msg.videoUrl };
+    if (msg.videoDuration) fields.videoDuration = { stringValue: msg.videoDuration };
+    if (msg.thumbnailUrl) fields.thumbnailUrl = { stringValue: msg.thumbnailUrl };
+    if (typeof msg.isExpiring === 'boolean') fields.isExpiring = { booleanValue: msg.isExpiring };
+    if (typeof msg.isExpired === 'boolean') fields.isExpired = { booleanValue: msg.isExpired };
+    if (typeof msg.viewOnceSeconds === 'number') {
+      fields.viewOnceSeconds = { integerValue: String(Math.round(msg.viewOnceSeconds)) };
+    }
     if (msg.isAudio) fields.isAudio = { booleanValue: true };
     if (msg.audioUrl) fields.audioUrl = { stringValue: msg.audioUrl };
+    if (msg.audioDuration) fields.audioDuration = { stringValue: msg.audioDuration };
+    if (typeof msg.isLocation === 'boolean') fields.isLocation = { booleanValue: msg.isLocation };
     if (msg.locationName) fields.locationName = { stringValue: msg.locationName };
+    if (msg.readAt) fields.readAt = { stringValue: msg.readAt };
+    if (typeof msg.readByAdmin === 'boolean') fields.readByAdmin = { booleanValue: msg.readByAdmin };
 
     await fetch(msgUrl, {
       method: 'PATCH',
@@ -935,9 +963,15 @@ async function syncMessageToFirestoreRest(
   }
 }
 
-async function hydrateSharedState(): Promise<void> {
+async function hydrateSharedState(maxAgeMs = 0): Promise<void> {
   state = mergeStoredStates(loadState(), state);
+  const now = Date.now();
+  if (maxAgeMs > 0 && lastRemoteSharedHydrateAt > 0 && now - lastRemoteSharedHydrateAt < maxAgeMs) {
+    telegramConfig = loadTelegramConfig();
+    return;
+  }
   const remote = await fetchRemoteSharedState();
+  lastRemoteSharedHydrateAt = Date.now();
   if (remote) {
     state = mergeStoredStates(remote as StoredState, state);
     if (Array.isArray(state.detectedTelegramChats) && state.detectedTelegramChats.length > 0) {
@@ -1246,6 +1280,9 @@ function updateDispatchedTelegramMessageText(
   conv.updatedAt = Date.now();
   state.conversations[conversationId] = conv;
   saveState();
+  void trackFirestoreWrite(
+    syncMessageToFirestoreRest(conversationId, conv.visitorId, conv.profileId, updatedMsg)
+  );
   return updatedMsg;
 }
 
@@ -3380,7 +3417,7 @@ app.get('/api/media/telegram/:fileId', async (req, res) => {
 
 app.get('/api/chat/state', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  await hydrateSharedState();
+  await hydrateSharedState(12_000);
   await ensureVercelTelegramWebhook(req, { maxAgeMs: 45_000 });
   const isAdmin = req.query.admin === 'true';
   const visitorId = typeof req.query.visitorId === 'string' ? req.query.visitorId : '';
@@ -3592,6 +3629,7 @@ app.post('/api/chat/message', async (req, res) => {
     }
     state.conversations[cid] = existing;
     saveState();
+    void trackFirestoreWrite(syncMessageToFirestoreRest(cid, vid, profileId, storedMsg));
 
     if (resolvedRole !== 'escort') {
       const hasAnyEscortReply = existing.messages.some((m) => m.senderId !== 'me');

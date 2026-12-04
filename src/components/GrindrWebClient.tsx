@@ -3,7 +3,7 @@ import {
   Grid, MessageSquare, Star, User, Sparkles, 
   SlidersHorizontal, ArrowLeft, Volume2, 
   Flame, Check, Bell, Shield, LogOut, ChevronRight, Lock,
-  Video, Image as ImageIcon, Plus, ChevronDown, Heart, Clock, Home, MapPin, Globe, Headphones
+  Video, Image as ImageIcon, Camera, Plus, ChevronDown, Heart, Clock, Home, MapPin, Globe, Headphones
 } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
 import { Profile, ChatMessage, Conversation, FilterState, TapType } from '../types';
@@ -578,6 +578,13 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                       <div className="flex items-center gap-1 flex-wrap">
                                         {isProfileVip(p) && <ProfileTierBadge type="vip" compact />}
                                         {isProfileFeatured(p) && <ProfileTierBadge type="featured" compact />}
+                                        {Array.isArray(p.album) && p.album.length > 1 && (
+                                          <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
+                                            <Camera className="w-2.5 h-2.5" />
+                                            <span>{p.album.length}</span>
+                                            <Lock className="w-2 h-2 text-amber-400" />
+                                          </span>
+                                        )}
                                       </div>
                                     </div>
 
@@ -683,6 +690,13 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                       <div className="flex items-center gap-1 flex-wrap">
                                         {isProfileVip(p) && <ProfileTierBadge type="vip" compact />}
                                         {isProfileFeatured(p) && <ProfileTierBadge type="featured" compact />}
+                                        {Array.isArray(p.album) && p.album.length > 1 && (
+                                          <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
+                                            <Camera className="w-2.5 h-2.5" />
+                                            <span>{p.album.length}</span>
+                                            <Lock className="w-2 h-2 text-amber-400" />
+                                          </span>
+                                        )}
                                       </div>
                                     </div>
 
@@ -786,6 +800,13 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                       <div className="flex items-center gap-1 flex-wrap">
                                         {isProfileVip(p) && <ProfileTierBadge type="vip" compact />}
                                         {isProfileFeatured(p) && <ProfileTierBadge type="featured" compact />}
+                                        {Array.isArray(p.album) && p.album.length > 1 && (
+                                          <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
+                                            <Camera className="w-2.5 h-2.5" />
+                                            <span>{p.album.length}</span>
+                                            <Lock className="w-2 h-2 text-amber-400" />
+                                          </span>
+                                        )}
                                       </div>
                                     </div>
 
@@ -889,6 +910,13 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                       <div className="flex items-center gap-1 flex-wrap">
                                         {isProfileVip(p) && <ProfileTierBadge type="vip" compact />}
                                         {isProfileFeatured(p) && <ProfileTierBadge type="featured" compact />}
+                                        {Array.isArray(p.album) && p.album.length > 1 && (
+                                          <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
+                                            <Camera className="w-2.5 h-2.5" />
+                                            <span>{p.album.length}</span>
+                                            <Lock className="w-2 h-2 text-amber-400" />
+                                          </span>
+                                        )}
                                       </div>
                                     </div>
 

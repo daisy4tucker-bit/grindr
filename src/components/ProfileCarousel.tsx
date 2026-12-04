@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Sparkles, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Sparkles, Star, Camera, Lock } from 'lucide-react';
 import { Profile } from '../types';
 import { IdVerifiedBadge, ProfileTierBadge } from './IdVerifiedBadge';
 import { useTranslation } from '../utils/i18n';
@@ -340,6 +340,13 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
                   <div className="flex items-center gap-1 flex-wrap">
                     {isProfileVip(profile) && <ProfileTierBadge type="vip" compact />}
                     {isProfileFeatured(profile) && <ProfileTierBadge type="featured" compact />}
+                    {Array.isArray(profile.album) && profile.album.length > 1 && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
+                        <Camera className="w-2.5 h-2.5" />
+                        <span>{profile.album.length}</span>
+                        <Lock className="w-2 h-2 text-amber-400" />
+                      </span>
+                    )}
                   </div>
                 </div>
 

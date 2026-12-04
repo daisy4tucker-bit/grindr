@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { LandingPage } from './components/LandingPage';
 import { GrindrWebClient } from './components/GrindrWebClient';
 import { LoginFormPage } from './components/LoginFormPage';
@@ -70,6 +70,7 @@ import {
   saveProviderStatusesToFirestore,
   saveMessageToFirestore,
   saveConversationToFirestore,
+  subscribeConversationMessagesFromFirestore,
   saveSignInRecordToFirestore,
   deleteSignInRecordFromFirestore,
   saveReportToFirestore,
@@ -884,11 +885,17 @@ export default function App() {
       }
 
       if (serverState?.conversations && Object.keys(serverState.conversations).length > 0) {
+        const normalizedServerConvs: Record<string, Conversation> = {};
+        for (const [k, c] of Object.entries(serverState.conversations)) {
+          if (!c) continue;
+          const pid = c.profileId || parseConversationId(k).profileId;
+          if (pid) normalizedServerConvs[pid] = c;
+        }
         const currentActiveId =
           activeChatProfileRef.current?.id ||
           (isCustomerServiceOpenRef.current ? CUSTOMER_SERVICE_PROFILE_ID : undefined);
         setVisitorConversations((prev) =>
-          mergeConversationRecords(prev, serverState.conversations, currentActiveId)
+          mergeConversationRecords(prev, normalizedServerConvs, currentActiveId)
         );
       }
     }
@@ -938,16 +945,43 @@ export default function App() {
         if (cancelled || !serverState) return;
 
         if (viewMode === 'web' && serverState.conversations && Object.keys(serverState.conversations).length > 0) {
+          const normalizedServerConvs: Record<string, Conversation> = {};
+          for (const [k, c] of Object.entries(serverState.conversations)) {
+            if (!c) continue;
+            const pid = c.profileId || parseConversationId(k).profileId;
+            if (pid) normalizedServerConvs[pid] = c;
+          }
           const currentActiveId =
             activeChatProfileRef.current?.id ||
             (isCustomerServiceOpenRef.current ? CUSTOMER_SERVICE_PROFILE_ID : undefined);
-          setVisitorConversations((prev) =>
-            mergeConversationRecords(
+          let shouldAutoOpenCs = false;
+          const csIncoming = normalizedServerConvs[CUSTOMER_SERVICE_PROFILE_ID];
+          const nowTs = Date.now();
+          setVisitorConversations((prev) => {
+            if (csIncoming && !isCustomerServiceOpenRef.current) {
+              const prevCsIds = new Set((prev[CUSTOMER_SERVICE_PROFILE_ID]?.messages || []).map((m) => m.id));
+              const hasFreshReply = (csIncoming.messages || []).some(
+                (m) =>
+                  m.id &&
+                  m.senderId !== 'me' &&
+                  !m.read &&
+                  !prevCsIds.has(m.id) &&
+                  typeof m.createdAt === 'number' &&
+                  nowTs - m.createdAt < 120_000
+              );
+              if (hasFreshReply) {
+                shouldAutoOpenCs = true;
+              }
+            }
+            return mergeConversationRecords(
               prev,
-              serverState.conversations,
+              normalizedServerConvs,
               currentActiveId
-            )
-          );
+            );
+          });
+          if (shouldAutoOpenCs) {
+            setIsCustomerServiceOpen(true);
+          }
         }
 
         if (Array.isArray(serverState.deletedProfileIds)) {
@@ -1032,6 +1066,114 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [viewMode, visitorSession.visitorId, activeChatProfile?.id, isCustomerServiceOpen]);
+
+  // Real-time Firestore listener for Customer Service & active visitor conversations
+  // Ensures Telegram bot webhook replies (e.g. from grindr.site) appear instantaneously in the visitor UI
+  const subscribedConversationProfileKey = useMemo(() => {
+    const ids = new Set<string>([CUSTOMER_SERVICE_PROFILE_ID]);
+    if (activeChatProfile?.id) ids.add(activeChatProfile.id);
+    for (const [key, conv] of Object.entries(visitorConversations)) {
+      const pid = conv?.profileId || parseConversationId(key).profileId;
+      if (pid && ids.size < 10) ids.add(pid);
+    }
+    return Array.from(ids).sort().join('|');
+  }, [activeChatProfile?.id, Object.keys(visitorConversations).length]);
+
+  useEffect(() => {
+    if (viewMode === 'login' || !visitorSession.visitorId) return;
+    const pids = subscribedConversationProfileKey.split('|').filter(Boolean);
+    const unsubs: Array<() => void> = [];
+
+    for (const pid of pids) {
+      const cid = buildConversationId(visitorSession.visitorId, pid);
+      let initialized = false;
+      const knownMsgIds = new Set<string>();
+
+      const unsub = subscribeConversationMessagesFromFirestore(cid, (fsMessages) => {
+        if (!Array.isArray(fsMessages) || fsMessages.length === 0) return;
+
+        let hasNewIncomingPartnerReply = false;
+        if (initialized) {
+          hasNewIncomingPartnerReply = fsMessages.some(
+            (m) => m.id && m.senderId !== 'me' && !knownMsgIds.has(m.id)
+          );
+        } else {
+          // If a Telegram reply just arrived right before initial mount (e.g. within 90s), still mark unseen
+          const now = Date.now();
+          hasNewIncomingPartnerReply = fsMessages.some(
+            (m) =>
+              m.id &&
+              m.senderId !== 'me' &&
+              !m.read &&
+              typeof m.createdAt === 'number' &&
+              now - m.createdAt < 90_000
+          );
+        }
+        for (const m of fsMessages) {
+          if (m.id) knownMsgIds.add(m.id);
+        }
+        initialized = true;
+
+        const incomingConv: Conversation = {
+          conversationId: cid,
+          visitorId: visitorSession.visitorId,
+          visitorLabel: visitorSession.visitorLabel,
+          profileId: pid,
+          unreadCount: 0,
+          adminUnreadCount: 0,
+          messages: fsMessages,
+          lastMessage: fsMessages[fsMessages.length - 1],
+          updatedAt: Date.now(),
+        };
+
+        const currentActiveId =
+          activeChatProfileRef.current?.id ||
+          (isCustomerServiceOpenRef.current ? CUSTOMER_SERVICE_PROFILE_ID : undefined);
+
+        setVisitorConversations((prev) => {
+          const existing = prev[pid];
+          const existingIds = new Set((existing?.messages || []).map((m) => m.id));
+          const deletedSet = new Set(existing?.deletedMessageIds || []);
+          const unseenPartnerCount = fsMessages.filter(
+            (m) => m.senderId !== 'me' && !m.read && !existingIds.has(m.id) && !deletedSet.has(m.id)
+          ).length;
+
+          const isViewingThis = currentActiveId === pid;
+          const merged = mergeConversationRecords(
+            prev,
+            {
+              [pid]: {
+                ...incomingConv,
+                unreadCount: isViewingThis
+                  ? 0
+                  : (existing?.unreadCount || 0) + unseenPartnerCount,
+              },
+            },
+            currentActiveId
+          );
+          return merged;
+        });
+
+        setAdminConversations((prev) =>
+          mergeConversationRecords(prev, { [cid]: incomingConv })
+        );
+
+        if (
+          hasNewIncomingPartnerReply &&
+          pid === CUSTOMER_SERVICE_PROFILE_ID &&
+          !isCustomerServiceOpenRef.current
+        ) {
+          setIsCustomerServiceOpen(true);
+        }
+      });
+
+      unsubs.push(unsub);
+    }
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [viewMode, visitorSession.visitorId, visitorSession.visitorLabel, subscribedConversationProfileKey]);
 
   // When Admin Console opens, hydrate ALL visitor threads, sign-in records & reports from server (and keep fresh)
   useEffect(() => {
@@ -1320,6 +1462,9 @@ export default function App() {
               },
             };
           });
+          if (isEscortMsg && pid === CUSTOMER_SERVICE_PROFILE_ID && !isCustomerServiceOpenRef.current) {
+            setIsCustomerServiceOpen(true);
+          }
         }
       } else if (event.type === 'MESSAGE_UPDATED' && event.message && event.profileId) {
         const msg = event.message;
@@ -2424,6 +2569,7 @@ export default function App() {
           onDirectToCustomerService={(selection: CustomerServicePlanSelection) => {
             setIsUnlimitedOpen(false);
             setActiveProfileModal(null);
+            setViewMode('web');
             setCustomerServiceBanner(
               `${selection.tierLabel} · ${selection.planLabel} (${selection.monthlyPrice})`
             );

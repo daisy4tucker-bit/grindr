@@ -81,11 +81,24 @@ async function syncMessageToFirestoreRest(
     if (msg.translatedTextEn) fields.translatedTextEn = { stringValue: msg.translatedTextEn.slice(0, 4000) };
     if (msg.translatedLang) fields.translatedLang = { stringValue: msg.translatedLang };
     if (msg.translatedLangName) fields.translatedLangName = { stringValue: msg.translatedLangName };
+    if (msg.tapType) fields.tapType = { stringValue: msg.tapType };
+    if (msg.mediaType) fields.mediaType = { stringValue: msg.mediaType };
     if (msg.imageUrl) fields.imageUrl = { stringValue: msg.imageUrl };
     if (msg.videoUrl) fields.videoUrl = { stringValue: msg.videoUrl };
+    if (msg.videoDuration) fields.videoDuration = { stringValue: msg.videoDuration };
+    if (msg.thumbnailUrl) fields.thumbnailUrl = { stringValue: msg.thumbnailUrl };
+    if (typeof msg.isExpiring === 'boolean') fields.isExpiring = { booleanValue: msg.isExpiring };
+    if (typeof msg.isExpired === 'boolean') fields.isExpired = { booleanValue: msg.isExpired };
+    if (typeof msg.viewOnceSeconds === 'number') {
+      fields.viewOnceSeconds = { integerValue: String(Math.round(msg.viewOnceSeconds)) };
+    }
     if (msg.isAudio) fields.isAudio = { booleanValue: true };
     if (msg.audioUrl) fields.audioUrl = { stringValue: msg.audioUrl };
+    if (msg.audioDuration) fields.audioDuration = { stringValue: msg.audioDuration };
+    if (typeof msg.isLocation === 'boolean') fields.isLocation = { booleanValue: msg.isLocation };
     if (msg.locationName) fields.locationName = { stringValue: msg.locationName };
+    if (msg.readAt) fields.readAt = { stringValue: msg.readAt };
+    if (typeof msg.readByAdmin === 'boolean') fields.readByAdmin = { booleanValue: msg.readByAdmin };
 
     await fetch(msgUrl, {
       method: 'PATCH',
@@ -96,6 +109,454 @@ async function syncMessageToFirestoreRest(
   } catch {
     // ignore
   }
+}
+
+type FirestoreRestValue = {
+  stringValue?: string;
+  integerValue?: string;
+  doubleValue?: number;
+  booleanValue?: boolean;
+  nullValue?: null;
+  mapValue?: { fields?: Record<string, FirestoreRestValue> };
+  arrayValue?: { values?: FirestoreRestValue[] };
+};
+
+function parseFirestoreRestValue(val: FirestoreRestValue | undefined): unknown {
+  if (!val || typeof val !== 'object') return undefined;
+  if ('stringValue' in val) return val.stringValue;
+  if ('integerValue' in val) {
+    const n = Number(val.integerValue);
+    return Number.isFinite(n) ? n : val.integerValue;
+  }
+  if ('doubleValue' in val) return val.doubleValue;
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('nullValue' in val) return null;
+  if ('mapValue' in val) return parseFirestoreRestFields(val.mapValue?.fields);
+  if ('arrayValue' in val) {
+    return Array.isArray(val.arrayValue?.values)
+      ? val.arrayValue!.values.map((item) => parseFirestoreRestValue(item))
+      : [];
+  }
+  return undefined;
+}
+
+function parseFirestoreRestFields(
+  fields: Record<string, FirestoreRestValue> | undefined
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (!fields || typeof fields !== 'object') return out;
+  for (const [k, v] of Object.entries(fields)) {
+    const parsed = parseFirestoreRestValue(v);
+    if (parsed !== undefined) {
+      out[k] = parsed;
+    }
+  }
+  return out;
+}
+
+function mergeRemoteConversationIntoState(remoteConv: Partial<StoredConversation>): boolean {
+  if (!remoteConv || typeof remoteConv !== 'object') return false;
+  const pid = remoteConv.profileId || (remoteConv.conversationId?.includes('__') ? remoteConv.conversationId.split('__')[1] : '');
+  const vid = remoteConv.visitorId || (remoteConv.conversationId?.includes('__') ? remoteConv.conversationId.split('__')[0] : '');
+  if (!pid || !vid) return false;
+  const cid = remoteConv.conversationId || makeConversationId(vid, pid);
+
+  const localConv = state.conversations[cid];
+  const deletedIds = new Set<string>([
+    ...(localConv?.deletedMessageIds || []),
+    ...(Array.isArray(remoteConv.deletedMessageIds) ? remoteConv.deletedMessageIds : []),
+  ]);
+
+  const prevMsgMap = new Map<string, StoredMessage>();
+  for (const m of localConv?.messages || []) {
+    if (m?.id && !deletedIds.has(m.id)) prevMsgMap.set(m.id, m);
+  }
+
+  let changed = false;
+  const newlyAddedMsgs: StoredMessage[] = [];
+  const updatedMsgsList: StoredMessage[] = [];
+
+  for (const rawMsg of remoteConv.messages || []) {
+    if (!rawMsg || !rawMsg.id || deletedIds.has(rawMsg.id)) continue;
+    const prev = prevMsgMap.get(rawMsg.id);
+    if (!prev) {
+      prevMsgMap.set(rawMsg.id, rawMsg);
+      newlyAddedMsgs.push(rawMsg);
+      changed = true;
+    } else {
+      const remoteEditedAt = rawMsg.editedAt || 0;
+      const localEditedAt = prev.editedAt || 0;
+      const textChanged =
+        (rawMsg.text || '') !== (prev.text || '') ||
+        Boolean(rawMsg.isExpired) !== Boolean(prev.isExpired) ||
+        (rawMsg.translatedTextEn || '') !== (prev.translatedTextEn || '');
+      if (remoteEditedAt > localEditedAt || (remoteEditedAt === localEditedAt && textChanged && remoteEditedAt > 0)) {
+        const mergedMsg = { ...prev, ...rawMsg };
+        prevMsgMap.set(rawMsg.id, mergedMsg);
+        updatedMsgsList.push(mergedMsg);
+        changed = true;
+      }
+    }
+  }
+
+  const removedIds: string[] = [];
+  for (const m of localConv?.messages || []) {
+    if (m?.id && deletedIds.has(m.id)) {
+      removedIds.push(m.id);
+      changed = true;
+    }
+  }
+
+  if (!changed) return false;
+
+  const sortedMsgs = Array.from(prevMsgMap.values()).sort(
+    (a, b) => (a.createdAt || 0) - (b.createdAt || 0)
+  );
+  const lastMsg = sortedMsgs[sortedMsgs.length - 1] ||
+    remoteConv.lastMessage ||
+    localConv?.lastMessage || {
+      id: '0',
+      senderId: 'me',
+      text: '',
+      timestamp: '',
+      read: true,
+    };
+
+  const addedPartnerUnread = newlyAddedMsgs.filter((m) => m.senderId !== 'me' && !m.read).length;
+
+  const nextConv: StoredConversation = {
+    conversationId: cid,
+    visitorId: localConv?.visitorId || vid,
+    visitorLabel: remoteConv.visitorLabel || localConv?.visitorLabel || `Visitor #${vid.slice(-4).toUpperCase()}`,
+    visitorLanguage: remoteConv.visitorLanguage || localConv?.visitorLanguage,
+    visitorLanguageName: remoteConv.visitorLanguageName || localConv?.visitorLanguageName,
+    profileId: pid,
+    unreadCount: Math.max(localConv?.unreadCount || 0, (localConv?.unreadCount || 0) + addedPartnerUnread, remoteConv.unreadCount || 0),
+    adminUnreadCount: Math.max(localConv?.adminUnreadCount || 0, remoteConv.adminUnreadCount || 0),
+    leadStage: remoteConv.leadStage || localConv?.leadStage || 'inquiry',
+    adminNotes: remoteConv.adminNotes || localConv?.adminNotes || '',
+    updatedAt: Math.max(localConv?.updatedAt || 0, remoteConv.updatedAt || 0, Date.now()),
+    deletedMessageIds: Array.from(deletedIds).slice(-50),
+    lastMessage: lastMsg,
+    messages: sortedMsgs,
+  };
+
+  state.conversations[cid] = nextConv;
+
+  for (const m of newlyAddedMsgs) {
+    broadcastSSE({
+      type: 'NEW_MESSAGE',
+      conversationId: cid,
+      visitorId: nextConv.visitorId,
+      visitorLabel: nextConv.visitorLabel,
+      visitorLanguage: nextConv.visitorLanguage,
+      visitorLanguageName: nextConv.visitorLanguageName,
+      profileId: pid,
+      senderRole: m.senderId === 'me' ? 'visitor' : 'escort',
+      fromTelegram: m.id.startsWith('msg-tg-') || m.id.startsWith('tg-'),
+      message: m,
+    });
+  }
+  for (const m of updatedMsgsList) {
+    broadcastSSE({
+      type: 'MESSAGE_UPDATED',
+      conversationId: cid,
+      visitorId: nextConv.visitorId,
+      profileId: pid,
+      senderRole: m.senderId === 'me' ? 'visitor' : 'escort',
+      fromTelegram: m.id.startsWith('msg-tg-') || m.id.startsWith('tg-'),
+      message: m,
+    });
+  }
+  for (const deletedId of removedIds) {
+    broadcastSSE({
+      type: 'MESSAGE_DELETED',
+      conversationId: cid,
+      visitorId: nextConv.visitorId,
+      profileId: pid,
+      senderRole: 'escort',
+      fromTelegram: true,
+      messageId: deletedId,
+    });
+  }
+
+  return true;
+}
+
+let lastRemoteSharedSyncAt = 0;
+let remoteSharedSyncPromise: Promise<void> | null = null;
+let firestoreReadBackoffUntil = 0;
+
+function noteFirestoreReadStatus(status: number) {
+  if (status === 429) {
+    firestoreReadBackoffUntil = Date.now() + 10 * 60 * 1000;
+  }
+}
+
+async function syncRemoteSharedConversationsThrottled(force = false): Promise<void> {
+  const now = Date.now();
+  if (now < firestoreReadBackoffUntil) return;
+  if (!force && now - lastRemoteSharedSyncAt < 30_000) return;
+  if (remoteSharedSyncPromise) return remoteSharedSyncPromise;
+
+  remoteSharedSyncPromise = (async () => {
+    const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim() || DEFAULT_FIREBASE_PROJECT_ID;
+    const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
+    const apiKey = (process.env.FIREBASE_API_KEY || '').trim() || DEFAULT_FIREBASE_API_KEY;
+    if (!projectId || !dbId || !apiKey) return;
+
+    const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId
+    )}/databases/${encodeURIComponent(dbId)}/documents/_server_state/shared_v1?key=${encodeURIComponent(
+      apiKey
+    )}`;
+
+    try {
+      const res = await fetch(docUrl, {
+        signal: AbortSignal.timeout(2500),
+        cache: 'no-store',
+      });
+      lastRemoteSharedSyncAt = Date.now();
+      noteFirestoreReadStatus(res.status);
+      if (!res.ok) return;
+      const doc = (await res.json()) as { fields?: { payload?: { stringValue?: string } } };
+      const raw = doc?.fields?.payload?.stringValue;
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { conversations?: Record<string, Partial<StoredConversation>> };
+      if (!parsed?.conversations || typeof parsed.conversations !== 'object') return;
+
+      let anyChanged = false;
+      for (const conv of Object.values(parsed.conversations)) {
+        if (mergeRemoteConversationIntoState(conv)) {
+          anyChanged = true;
+        }
+      }
+      if (anyChanged) {
+        saveState();
+      }
+    } catch {
+      // Non-fatal Firestore read failure
+    } finally {
+      remoteSharedSyncPromise = null;
+    }
+  })();
+
+  return remoteSharedSyncPromise;
+}
+
+const visitorFirestoreSyncTimestamps = new Map<string, number>();
+const visitorFirestoreSyncInFlight = new Map<string, Promise<void>>();
+
+async function syncFirestoreVisitorMessagesThrottled(visitorId: string): Promise<void> {
+  const vid = sanitizeIdPart(visitorId || '', '');
+  if (!vid) return;
+
+  const now = Date.now();
+  if (now < firestoreReadBackoffUntil) return;
+  const lastAt = visitorFirestoreSyncTimestamps.get(vid) || 0;
+  if (now - lastAt < 20_000) return;
+  const existingPromise = visitorFirestoreSyncInFlight.get(vid);
+  if (existingPromise) return existingPromise;
+
+  const run = (async () => {
+    const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim() || DEFAULT_FIREBASE_PROJECT_ID;
+    const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
+    const apiKey = (process.env.FIREBASE_API_KEY || '').trim() || DEFAULT_FIREBASE_API_KEY;
+    if (!projectId || !dbId || !apiKey) return;
+
+    try {
+      const visitorTag = vid.slice(-4).toUpperCase();
+      const syntheticTagId = visitorTag ? `vis_tag_${visitorTag}`.toLowerCase() : '';
+      const vidLower = vid.toLowerCase();
+
+      const candidateCids = new Map<string, { visitorId: string; profileId: string }>();
+      const csCid = makeConversationId(vid, 'customer-service');
+      candidateCids.set(csCid, { visitorId: vid, profileId: 'customer-service' });
+
+      const sortedMatches = Object.values(state.conversations)
+        .filter((conv) => {
+          const convVid = (conv.visitorId || '').toLowerCase();
+          return (
+            Boolean(conv.profileId) &&
+            (convVid === vidLower ||
+              (Boolean(syntheticTagId) && convVid === syntheticTagId) ||
+              (Boolean(visitorTag) && (conv.visitorId || '').toUpperCase().endsWith(visitorTag)))
+          );
+        })
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+      for (const conv of sortedMatches) {
+        if (candidateCids.size >= 2) break;
+        const cid = conv.conversationId || makeConversationId(conv.visitorId, conv.profileId);
+        candidateCids.set(cid, { visitorId: conv.visitorId || vid, profileId: conv.profileId });
+      }
+
+      const baseDocsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        projectId
+      )}/databases/${encodeURIComponent(dbId)}/documents`;
+
+      let anyChanged = false;
+      await Promise.all(
+        Array.from(candidateCids.entries()).map(async ([cid, meta]) => {
+          try {
+            if (Date.now() < firestoreReadBackoffUntil) return;
+            const queryUrl = `${baseDocsUrl}/conversations/${encodeURIComponent(
+              cid
+            )}:runQuery?key=${encodeURIComponent(apiKey)}`;
+            const res = await fetch(queryUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                structuredQuery: {
+                  from: [{ collectionId: 'messages' }],
+                  orderBy: [{ field: { fieldPath: 'createdAt' }, direction: 'ASCENDING' }],
+                  limit: 60,
+                },
+              }),
+              signal: AbortSignal.timeout(2500),
+            });
+            noteFirestoreReadStatus(res.status);
+            if (!res.ok) return;
+            const rows = (await res.json()) as Array<{
+              document?: { fields?: Record<string, FirestoreRestValue> };
+            }>;
+            if (!Array.isArray(rows) || rows.length === 0) return;
+
+            const msgs: StoredMessage[] = [];
+            for (const row of rows) {
+              if (!row?.document?.fields) continue;
+              const parsed = parseFirestoreRestFields(row.document.fields) as unknown as StoredMessage;
+              if (parsed && parsed.id && parsed.senderId) {
+                msgs.push(parsed);
+              }
+            }
+            if (msgs.length === 0) return;
+
+            if (
+              mergeRemoteConversationIntoState({
+                conversationId: cid,
+                visitorId: meta.visitorId,
+                profileId: meta.profileId,
+                messages: msgs,
+                lastMessage: msgs[msgs.length - 1],
+              })
+            ) {
+              anyChanged = true;
+            }
+          } catch {
+            // ignore per-thread error
+          }
+        })
+      );
+
+      visitorFirestoreSyncTimestamps.set(vid, Date.now());
+      if (anyChanged) {
+        saveState();
+      }
+    } finally {
+      visitorFirestoreSyncInFlight.delete(vid);
+    }
+  })();
+
+  visitorFirestoreSyncInFlight.set(vid, run);
+  return run;
+}
+
+const externalWebhookVisitorTimestamps = new Map<string, number>();
+const externalWebhookVisitorInFlight = new Map<string, Promise<void>>();
+let lastExternalWebhookAdminSyncAt = 0;
+let externalWebhookAdminInFlight: Promise<void> | null = null;
+const recentActiveVisitorIds = new Map<string, number>();
+
+function getExternalWebhookOrigin(): string {
+  if (!activeExternalWebhookUrl) return '';
+  try {
+    return new URL(activeExternalWebhookUrl).origin;
+  } catch {
+    return '';
+  }
+}
+
+async function syncExternalWebhookStateForVisitorThrottled(visitorId: string): Promise<void> {
+  const origin = getExternalWebhookOrigin();
+  const vid = sanitizeIdPart(visitorId || '', '');
+  if (!origin || !vid) return;
+
+  const now = Date.now();
+  const lastAt = externalWebhookVisitorTimestamps.get(vid) || 0;
+  if (now - lastAt < 850) return;
+  const existing = externalWebhookVisitorInFlight.get(vid);
+  if (existing) return existing;
+
+  const run = (async () => {
+    try {
+      const res = await fetch(`${origin}/api/chat/state?visitorId=${encodeURIComponent(vid)}`, {
+        signal: AbortSignal.timeout(2500),
+        cache: 'no-store',
+      });
+      externalWebhookVisitorTimestamps.set(vid, Date.now());
+      if (!res.ok) return;
+      const payload = (await res.json()) as {
+        conversations?: Record<string, Partial<StoredConversation>>;
+      };
+      if (!payload?.conversations || typeof payload.conversations !== 'object') return;
+      let anyChanged = false;
+      for (const conv of Object.values(payload.conversations)) {
+        if (mergeRemoteConversationIntoState(conv)) {
+          anyChanged = true;
+        }
+      }
+      if (anyChanged) {
+        saveState();
+      }
+    } catch {
+      // Non-fatal external webhook sync failure
+    } finally {
+      externalWebhookVisitorInFlight.delete(vid);
+    }
+  })();
+
+  externalWebhookVisitorInFlight.set(vid, run);
+  return run;
+}
+
+async function syncExternalWebhookAdminStateThrottled(): Promise<void> {
+  const origin = getExternalWebhookOrigin();
+  if (!origin) return;
+
+  const now = Date.now();
+  if (now - lastExternalWebhookAdminSyncAt < 1800) return;
+  if (externalWebhookAdminInFlight) return externalWebhookAdminInFlight;
+
+  externalWebhookAdminInFlight = (async () => {
+    try {
+      const res = await fetch(`${origin}/api/chat/state?admin=true`, {
+        signal: AbortSignal.timeout(3000),
+        cache: 'no-store',
+      });
+      lastExternalWebhookAdminSyncAt = Date.now();
+      if (!res.ok) return;
+      const payload = (await res.json()) as {
+        conversations?: Record<string, Partial<StoredConversation>>;
+      };
+      if (!payload?.conversations || typeof payload.conversations !== 'object') return;
+      let anyChanged = false;
+      for (const conv of Object.values(payload.conversations)) {
+        if (mergeRemoteConversationIntoState(conv)) {
+          anyChanged = true;
+        }
+      }
+      if (anyChanged) {
+        saveState();
+      }
+    } catch {
+      // Non-fatal external webhook sync failure
+    } finally {
+      externalWebhookAdminInFlight = null;
+    }
+  })();
+
+  return externalWebhookAdminInFlight;
 }
 
 async function syncSharedTelegramSettingsToFirestoreRest(cfg: TelegramConfig): Promise<void> {
@@ -912,6 +1373,7 @@ function updateDispatchedTelegramMessageText(
     fromTelegram: true,
     message: updatedMsg,
   });
+  void syncMessageToFirestoreRest(conversationId, conv.visitorId, conv.profileId, updatedMsg);
   return updatedMsg;
 }
 
@@ -3044,14 +3506,27 @@ async function startServer() {
 
   // Scoped state: visitors only receive their own visitorId conversations + public profiles/statuses;
   // Admin receives all conversations keyed by conversationId, signInRecords, reports, etc.
-  app.get('/api/chat/state', (req, res) => {
+  app.get('/api/chat/state', async (req, res) => {
     const isAdmin = req.query.admin === 'true';
     const visitorId = typeof req.query.visitorId === 'string' ? req.query.visitorId : '';
 
     if (isAdmin) {
+      await Promise.all([
+        syncExternalWebhookAdminStateThrottled(),
+        syncRemoteSharedConversationsThrottled(),
+      ]);
       const { telegramMessageMap: _ignoredMap, ...adminSafeState } = state;
       res.json(adminSafeState);
       return;
+    }
+
+    if (visitorId) {
+      recentActiveVisitorIds.set(visitorId, Date.now());
+      await Promise.all([
+        syncExternalWebhookStateForVisitorThrottled(visitorId),
+        syncRemoteSharedConversationsThrottled(),
+        syncFirestoreVisitorMessagesThrottled(visitorId),
+      ]);
     }
 
     const visitorTag = visitorId ? visitorId.slice(-4).toUpperCase() : '';
@@ -3170,6 +3645,7 @@ async function startServer() {
     }
 
     const vid = sanitizeIdPart(visitorId || 'visitor_default', 'visitor_default');
+    recentActiveVisitorIds.set(vid, Date.now());
     const cid = conversationId || makeConversationId(vid, profileId);
     const label = visitorLabel || `Visitor #${vid.slice(-4).toUpperCase()}`;
 
@@ -3256,6 +3732,7 @@ async function startServer() {
       }
       state.conversations[cid] = existing;
       saveState();
+      void syncMessageToFirestoreRest(cid, vid, profileId, storedMsg);
 
       broadcastSSE({
         type: 'NEW_MESSAGE',
@@ -4121,6 +4598,23 @@ async function startServer() {
     if (telegramConfig.botToken) {
       void startTelegramPollingLoop();
     }
+
+    // Lightweight periodic sync from active external webhook origin (e.g. www.grindr.site) for connected SSE browsers
+    setInterval(() => {
+      if (sseClients.size === 0 || !activeExternalWebhookUrl) return;
+      const cutoff = Date.now() - 5 * 60 * 1000;
+      const activeIds: string[] = [];
+      for (const [vid, ts] of recentActiveVisitorIds.entries()) {
+        if (ts < cutoff) {
+          recentActiveVisitorIds.delete(vid);
+        } else {
+          activeIds.push(vid);
+        }
+      }
+      for (const vid of activeIds.slice(0, 6)) {
+        void syncExternalWebhookStateForVisitorThrottled(vid);
+      }
+    }, 2500);
 
     // Self-ping keep-alive heartbeat every 8 minutes to prevent free tier sleep
     setInterval(() => {
