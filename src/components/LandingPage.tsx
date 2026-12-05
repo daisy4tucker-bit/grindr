@@ -630,12 +630,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <p>
             © 2026 Grindr LLC. Grindr is a registered trademark of Grindr LLC.
           </p>
-          <a
-            href="https://MyEscort.Network"
-            className="hover:text-[#ffce00] transition-colors underline underline-offset-2"
-          >
-            MyEscort.Network - Free Escort Ads Directory
-          </a>
         </footer>
       </main>
     </div>

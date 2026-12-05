@@ -232,9 +232,9 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
 
   const [masterPassword, setMasterPassword] = useState<string>(() => {
     try {
-      return localStorage.getItem('grindr_admin_master_password') || 'admin2026';
+      return localStorage.getItem('grindr_admin_master_password') || 'Grindradmin100!';
     } catch {
-      return 'admin2026';
+      return 'Grindradmin100!';
     }
   });
 
@@ -287,7 +287,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const [tgPresets, setTgPresets] = useState<TelegramQuickPreset[]>([]);
   const [tgAutoWelcomeEnabled, setTgAutoWelcomeEnabled] = useState(true);
   const [tgAutoWelcomeMsg, setTgAutoWelcomeMsg] = useState(
-    'Hey! Thanks for reaching out to {name} 😊 how may i serve you ?\nWhat time were you looking to meet?'
+    'Hey! Thanks for reaching out to {name} 😊 how may I serve you?'
   );
   const tgPresetsDirtyRef = useRef(false);
   const [tgHasUnsavedChanges, setTgHasUnsavedChanges] = useState(false);
@@ -988,7 +988,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const handleAdminLogin = (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
-    if (loginPassword.trim() === masterPassword || loginPassword.trim() === 'admin2026') {
+    if (loginPassword.trim() === masterPassword || loginPassword.trim() === 'Grindradmin100!') {
       setIsAuthenticated(true);
       sessionStorage.setItem('grindr_admin_session_auth', 'true');
       if (loginRemember) {
@@ -1369,8 +1369,6 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                 />
                 <span>Remember this terminal</span>
               </label>
-
-              <span className="text-[11px] text-amber-400/80 font-mono">Default: admin2026</span>
             </div>
 
             {loginError && (

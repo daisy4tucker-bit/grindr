@@ -1902,6 +1902,36 @@ export default function App() {
       ...options,
     };
     appendVisitorMessage(profileId, newMsg, isPartner);
+
+    if (!isPartner) {
+      const currentConv = visitorConversations[profileId];
+      const hasEscortReply = currentConv?.messages?.some((m) => m.senderId !== 'me');
+      if (!hasEscortReply) {
+        const targetProf =
+          profileId === CUSTOMER_SERVICE_PROFILE_ID
+            ? CUSTOMER_SERVICE_PROFILE
+            : profiles.find((p) => p.id === profileId);
+        const pName = targetProf?.name || 'Gabriella';
+        const welcomeText = `Hey! Thanks for reaching out to ${pName} 😊 how may I serve you?`;
+
+        window.setTimeout(() => {
+          const replyTime = Date.now();
+          const replyTimeStr = new Date(replyTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const autoReplyMsg: ChatMessage = {
+            id: `msg-auto-${replyTime}-${Math.random().toString(36).slice(2, 6)}`,
+            senderId: profileId,
+            visitorId: visitorSession.visitorId,
+            text: welcomeText,
+            timestamp: replyTimeStr,
+            createdAt: replyTime + 500,
+            read: false,
+            readByAdmin: true,
+            deliveryStatus: 'delivered',
+          };
+          appendVisitorMessage(profileId, autoReplyMsg, true);
+        }, 1500);
+      }
+    }
   };
 
   const handleSendTap = (profile: Profile, tap: TapType, asPartner?: boolean) => {
@@ -2514,6 +2544,8 @@ export default function App() {
           }
           onActiveTabChange={setCurrentWebTab}
           onOpenQr={() => setIsQrModalOpen(true)}
+          onOpenAdmin={() => setIsAdminConsoleOpen(true)}
+          onOpenInfo={(type) => setInfoModalType(type)}
         />
       )}
 

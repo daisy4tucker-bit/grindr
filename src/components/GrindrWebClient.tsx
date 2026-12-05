@@ -19,6 +19,7 @@ import {
   isProfileFeatured,
 } from '../utils/profileUtils';
 import { CUSTOMER_SERVICE_PROFILE_ID } from '../data/customerService';
+import { InfoModalType } from './InfoModal';
 
 interface GrindrWebClientProps {
   profiles: Profile[];
@@ -49,6 +50,8 @@ interface GrindrWebClientProps {
   customerServiceUnreadCount?: number;
   onActiveTabChange?: (tab: WebTab) => void;
   onOpenQr?: () => void;
+  onOpenAdmin?: () => void;
+  onOpenInfo?: (type: InfoModalType) => void;
 }
 
 export type WebTab = 'grid' | 'messages' | 'favorites' | 'profile';
@@ -82,6 +85,8 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   customerServiceUnreadCount = 0,
   onActiveTabChange,
   onOpenQr,
+  onOpenAdmin,
+  onOpenInfo,
 }) => {
   const { t, language, langPref, setLangPref, requestTranslations } = useTranslation();
   const [activeTab, setActiveTab] = useState<WebTab>(initialTab || 'grid');
@@ -99,6 +104,33 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   const [showNewChatPicker, setShowNewChatPicker] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
   const langMenuRef = useRef<HTMLDivElement>(null);
+  const secretClickCountRef = useRef(0);
+  const secretResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (secretResetTimerRef.current) {
+        window.clearTimeout(secretResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleSecretAccessClick = () => {
+    if (secretResetTimerRef.current) {
+      window.clearTimeout(secretResetTimerRef.current);
+    }
+    secretClickCountRef.current += 1;
+    if (secretClickCountRef.current >= 3) {
+      secretClickCountRef.current = 0;
+      secretResetTimerRef.current = null;
+      onOpenAdmin?.();
+      return;
+    }
+    secretResetTimerRef.current = window.setTimeout(() => {
+      secretClickCountRef.current = 0;
+      secretResetTimerRef.current = null;
+    }, 2000);
+  };
   const [showLocationBanner, setShowLocationBanner] = useState<boolean>(() => {
     try {
       return localStorage.getItem('grindr_visitor_location_dismissed') !== 'true';
@@ -256,7 +288,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   </span>
                 )}
               </div>
-              <span className="text-[9px] font-extrabold tracking-tight">Private Chat</span>
+              <span className="text-[9px] font-extrabold tracking-tight">Messages</span>
             </button>
 
             <button
@@ -949,15 +981,42 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                         </div>
                       );
                     })()}
-                    {/* Directory Link Footer */}
-                    <footer className="pt-3 pb-2 text-center text-[11px] text-neutral-500">
-                      <a
-                        href="https://MyEscort.Network"
-                        className="hover:text-[#ffce00] transition-colors underline underline-offset-2"
-                      >
-                        MyEscort.Network - Free Escort Ads Directory
-                      </a>
-                    </footer>
+                    {activeTab === 'grid' && (
+                      <footer className="mt-8 pt-5 pb-4 px-2 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-neutral-500">
+                        <button
+                          type="button"
+                          onClick={handleSecretAccessClick}
+                          className="text-center sm:text-left hover:text-neutral-400 transition-colors cursor-default select-none bg-transparent border-0 p-0 text-[11px] text-neutral-500"
+                        >
+                          © 2026 Grindr LLC. All rights reserved.
+                        </button>
+                        {onOpenInfo && (
+                          <div className="flex items-center flex-wrap justify-center gap-4">
+                            <button
+                              type="button"
+                              onClick={() => onOpenInfo('guidelines')}
+                              className="hover:text-[#ffce00] transition-colors cursor-pointer"
+                            >
+                              Guidelines
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onOpenInfo('terms')}
+                              className="hover:text-[#ffce00] transition-colors cursor-pointer"
+                            >
+                              Terms
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onOpenInfo('privacy')}
+                              className="hover:text-[#ffce00] transition-colors cursor-pointer"
+                            >
+                              Privacy
+                            </button>
+                          </div>
+                        )}
+                      </footer>
+                    )}
                   </div>
                 )}
               </div>
@@ -1343,7 +1402,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
               </span>
             )}
           </div>
-          <span className="text-[9px] font-extrabold tracking-tight">Private Chat</span>
+          <span className="text-[9px] font-extrabold tracking-tight">Messages</span>
         </button>
 
         <button

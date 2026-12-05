@@ -694,7 +694,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         {/* Typing Indicator */}
         {isTyping && (
-          <div className="px-2 py-1 text-xs text-neutral-400">{profile.name} is typing...</div>
+          <div className="flex items-center gap-2 px-3 py-2">
+            <div className="w-8 h-8 rounded-full bg-neutral-800 text-[#ffce00] flex items-center justify-center font-black text-xs shrink-0 border border-white/10">
+              {profile.name.charAt(0)}
+            </div>
+            <div className="px-3.5 py-2.5 rounded-2xl bg-[#1c1c22] border border-white/10 flex items-center gap-1.5 shadow-md">
+              <span className="w-2 h-2 rounded-full bg-[#ffce00] animate-bounce [animation-delay:-0.32s]" />
+              <span className="w-2 h-2 rounded-full bg-[#ffce00] animate-bounce [animation-delay:-0.16s]" />
+              <span className="w-2 h-2 rounded-full bg-[#ffce00] animate-bounce" />
+              <span className="text-[11px] text-neutral-400 font-bold ml-1">{profile.name} is typing...</span>
+            </div>
+          </div>
         )}
       </div>
 

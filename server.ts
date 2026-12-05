@@ -776,7 +776,7 @@ interface TelegramQuickPreset {
 const DEFAULT_AUTO_WELCOME_ENABLED = true;
 
 const DEFAULT_AUTO_WELCOME_MESSAGE =
-  'Hey! Thanks for reaching out to {name} 😊 how may i serve you ?\nWhat time were you looking to meet?';
+  'Hey! Thanks for reaching out to {name} 😊 how may I serve you?';
 
 const DEFAULT_TELEGRAM_QUICK_PRESETS: TelegramQuickPreset[] = [
   {
@@ -2633,9 +2633,10 @@ function dispatchProviderReplyFromTelegram(
     profileId: string;
     providerName: string;
   },
-  replyPayload: OutboundTelegramReplyPayload
+  replyPayload: OutboundTelegramReplyPayload,
+  forcedTimestamp?: number
 ): StoredMessage {
-  const now = Date.now();
+  const now = forcedTimestamp || Date.now();
   const timeNow = new Date(now).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const msgId = `msg-tg-${now}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -4062,7 +4063,8 @@ async function startServer() {
                     ? providerName
                     : getProviderName(profileId),
               },
-              localizedWelcome
+              localizedWelcome,
+              Date.now() + 1000
             );
           }
         }
