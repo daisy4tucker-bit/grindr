@@ -236,7 +236,7 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
         >
           <Headphones className="w-4 h-4" />
           <span>
-            Chat with Customer Service — {currentDetails.tierLabel} ({currentDetails.totalAmount})
+            Chat with 24/7 Support — {currentDetails.tierLabel} ({currentDetails.totalAmount})
           </span>
         </button>
       </div>

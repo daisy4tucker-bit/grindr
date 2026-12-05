@@ -3299,6 +3299,18 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                   </div>
                 )}
 
+                {tgStatus?.forwardingBlockedReason && !tgStatus?.requiresServerEnvToken && (
+                  <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-200 font-semibold">
+                    ⚠️ {tgStatus.forwardingBlockedReason}
+                  </div>
+                )}
+
+                {tgStatus?.remoteRelayActive && (
+                  <div className="p-3 bg-sky-500/10 border border-sky-500/30 rounded-xl text-xs text-sky-200 font-semibold">
+                    🔄 Live Relay Active: Forwarding unforwarded visitor messages from {tgStatus.webhookUrl ? new URL(tgStatus.webhookUrl).hostname : 'production site'} to @{tgStatus.botUsername || 'Grindere_bot'}.
+                  </div>
+                )}
+
                 {tgError && (
                   <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-xs text-red-300 font-semibold">
                     {tgError}

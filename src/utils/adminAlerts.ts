@@ -69,6 +69,35 @@ export function playMessageChime(): void {
   }
 }
 
+export function playSupportBeep(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const pulses = [
+      { freq: 1046.5, start: 0, dur: 0.085 }, // C6
+      { freq: 1318.5, start: 0.095, dur: 0.11 }, // E6
+    ];
+
+    pulses.forEach(({ freq, start, dur }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + start);
+      gain.gain.setValueAtTime(0.001, now + start);
+      gain.gain.exponentialRampToValueAtTime(0.09, now + start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + start);
+      osc.stop(now + start + dur + 0.02);
+    });
+  } catch {
+    // Ignore Web Audio autoplay restrictions
+  }
+}
+
 export function playLoginAlertChime(): void {
   try {
     const ctx = getAudioContext();

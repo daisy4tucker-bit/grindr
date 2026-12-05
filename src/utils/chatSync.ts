@@ -159,6 +159,8 @@ export interface TelegramBridgeStatus {
   storageBackend?: string;
   sharedStorageConfigured?: boolean;
   requiresServerEnvToken?: boolean;
+  forwardingBlockedReason?: string;
+  remoteRelayActive?: boolean;
   webhookUrl?: string;
   geminiTranslationReady?: boolean;
 }
@@ -200,16 +202,30 @@ async function safeParseJson<T = Record<string, unknown>>(
 }
 
 async function postJSON(url: string, body: unknown, method: 'POST' | 'PUT' | 'DELETE' = 'POST') {
-  try {
-    const serialized = method === 'DELETE' ? undefined : JSON.stringify(body);
-    await fetch(url, {
+  const serialized = method === 'DELETE' ? undefined : JSON.stringify(body);
+  const sendOnce = (allowKeepalive: boolean) =>
+    fetch(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
       body: serialized,
-      keepalive: Boolean(serialized && serialized.length < 60_000),
+      ...(allowKeepalive && serialized && serialized.length < 60_000 ? { keepalive: true } : {}),
     });
+
+  try {
+    const res = await sendOnce(true);
+    if (!res.ok && res.status >= 500 && method === 'POST') {
+      await new Promise((r) => setTimeout(r, 550));
+      await sendOnce(false);
+    }
   } catch {
-    // Fallback to local sync if network temporarily unavailable
+    if (method === 'POST') {
+      try {
+        await new Promise((r) => setTimeout(r, 550));
+        await sendOnce(false);
+      } catch {
+        // Fallback to local sync if network temporarily unavailable
+      }
+    }
   }
 }
 

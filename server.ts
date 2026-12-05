@@ -520,34 +520,164 @@ async function syncExternalWebhookStateForVisitorThrottled(visitorId: string): P
   return run;
 }
 
+let remoteOriginHasBotToken: boolean | null = null;
+let lastRemoteStatusCheckedAt = 0;
+let externalRelaySeeded = false;
+const externalRelayKnownIds = new Set<string>();
+const SERVER_BOOT_TS = Date.now();
+
+async function refreshRemoteOriginTelegramStatus(origin: string): Promise<boolean | null> {
+  const now = Date.now();
+  if (now - lastRemoteStatusCheckedAt < 20_000 && remoteOriginHasBotToken !== null) {
+    return remoteOriginHasBotToken;
+  }
+  try {
+    const res = await fetch(`${origin}/api/admin/telegram/status`, {
+      signal: AbortSignal.timeout(3000),
+      cache: 'no-store',
+    });
+    lastRemoteStatusCheckedAt = Date.now();
+    if (res.ok) {
+      const statusData = (await res.json()) as {
+        hasBotToken?: boolean;
+        connected?: boolean;
+      };
+      remoteOriginHasBotToken = Boolean(statusData?.hasBotToken && statusData?.connected);
+    }
+  } catch {
+    // keep prior known state
+  }
+  return remoteOriginHasBotToken;
+}
+
 async function syncExternalWebhookAdminStateThrottled(): Promise<void> {
   const origin = getExternalWebhookOrigin();
   if (!origin) return;
 
   const now = Date.now();
-  if (now - lastExternalWebhookAdminSyncAt < 1800) return;
+  if (now - lastExternalWebhookAdminSyncAt < 2500) return;
   if (externalWebhookAdminInFlight) return externalWebhookAdminInFlight;
 
   externalWebhookAdminInFlight = (async () => {
     try {
-      const res = await fetch(`${origin}/api/chat/state?admin=true`, {
-        signal: AbortSignal.timeout(3000),
-        cache: 'no-store',
-      });
+      const [hasRemoteBot, res] = await Promise.all([
+        refreshRemoteOriginTelegramStatus(origin),
+        fetch(`${origin}/api/chat/state?admin=true`, {
+          signal: AbortSignal.timeout(3500),
+          cache: 'no-store',
+        }),
+      ]);
       lastExternalWebhookAdminSyncAt = Date.now();
       if (!res.ok) return;
       const payload = (await res.json()) as {
         conversations?: Record<string, Partial<StoredConversation>>;
+        telegramForwardedMessageIds?: string[];
+        profiles?: Array<Record<string, unknown>>;
       };
+      if (Array.isArray(payload?.profiles) && payload.profiles.length > 0) {
+        const existingIds = new Set(state.profiles.map((p) => String(p.id || '')));
+        let profileAdded = false;
+        for (const p of payload.profiles) {
+          const id = String(p?.id || '');
+          if (id && !existingIds.has(id)) {
+            state.profiles.push(p);
+            existingIds.add(id);
+            profileAdded = true;
+          }
+        }
+        if (profileAdded) {
+          saveState();
+        }
+      }
       if (!payload?.conversations || typeof payload.conversations !== 'object') return;
+
+      for (const fid of state.telegramForwardedMessageIds || []) {
+        externalRelayKnownIds.add(fid);
+      }
+      for (const fid of payload.telegramForwardedMessageIds || []) {
+        if (typeof fid === 'string' && fid) externalRelayKnownIds.add(fid);
+      }
+
+      const newlyRelayedCandidates: Array<{
+        conv: Partial<StoredConversation>;
+        msg: StoredMessage;
+      }> = [];
+
+      if (!externalRelaySeeded) {
+        const recentCutoff = SERVER_BOOT_TS - 90_000;
+        for (const conv of Object.values(state.conversations)) {
+          for (const m of conv?.messages || []) {
+            if (m?.id && (m.createdAt || 0) < recentCutoff) {
+              externalRelayKnownIds.add(m.id);
+            }
+          }
+        }
+        for (const conv of Object.values(payload.conversations)) {
+          for (const m of conv?.messages || []) {
+            if (m?.id && (m.createdAt || 0) < recentCutoff) {
+              externalRelayKnownIds.add(m.id);
+            }
+          }
+        }
+        externalRelaySeeded = true;
+      }
+
       let anyChanged = false;
       for (const conv of Object.values(payload.conversations)) {
         if (mergeRemoteConversationIntoState(conv)) {
           anyChanged = true;
         }
+        if (
+          hasRemoteBot === false &&
+          telegramConfig.enabled &&
+          telegramConfig.forwardMessages &&
+          telegramConfig.botToken &&
+          telegramConfig.adminChatId
+        ) {
+          const cid = conv.conversationId || '';
+          const pid = conv.profileId || '';
+          const vid = conv.visitorId || '';
+          if (cid && pid && vid && Array.isArray(conv.messages)) {
+            for (const m of conv.messages) {
+              if (!m?.id || m.senderId !== 'me') continue;
+              if (externalRelayKnownIds.has(m.id)) continue;
+              if ((m.createdAt || 0) < SERVER_BOOT_TS - 90_000) {
+                externalRelayKnownIds.add(m.id);
+                continue;
+              }
+              newlyRelayedCandidates.push({ conv, msg: m });
+            }
+          }
+        }
       }
+
       if (anyChanged) {
         saveState();
+      }
+
+      for (const item of newlyRelayedCandidates) {
+        const { conv, msg } = item;
+        const cid = conv.conversationId || makeConversationId(conv.visitorId || 'visitor', conv.profileId || 'profile');
+        const vid = conv.visitorId || 'visitor_default';
+        const pid = conv.profileId || 'profile';
+        const vLabel = conv.visitorLabel || `Visitor #${vid.slice(-4).toUpperCase()}`;
+
+        externalRelayKnownIds.add(msg.id);
+        const prevIds = Array.isArray(state.telegramForwardedMessageIds)
+          ? state.telegramForwardedMessageIds
+          : [];
+        if (!prevIds.includes(msg.id)) {
+          state.telegramForwardedMessageIds = [...prevIds, msg.id].slice(-500);
+          saveState();
+        }
+
+        const remoteProf = Array.isArray(payload.profiles)
+          ? payload.profiles.find((p) => String(p?.id || '') === pid)
+          : undefined;
+        await forwardVisitorMessageToTelegram(cid, vid, vLabel, pid, msg, {
+          providerName: remoteProf?.name ? String(remoteProf.name) : undefined,
+          providerImage: remoteProf?.image ? String(remoteProf.image) : undefined,
+        });
       }
     } catch {
       // Non-fatal external webhook sync failure
@@ -808,6 +938,7 @@ interface StoredState {
   deletedProfileTimestamps?: Record<string, number>;
   profileReviews?: Record<string, StoredReview[]>;
   telegramMessageMap?: Record<string, TelegramThreadMapping>;
+  telegramForwardedMessageIds?: string[];
 }
 
 const DEFAULT_STATE: StoredState = {
@@ -820,6 +951,7 @@ const DEFAULT_STATE: StoredState = {
   deletedProfileTimestamps: {},
   profileReviews: {},
   telegramMessageMap: {},
+  telegramForwardedMessageIds: [],
 };
 
 function sanitizeIdPart(raw: string, fallback: string): string {
@@ -905,6 +1037,9 @@ function loadState(): StoredState {
           parsed.telegramMessageMap && typeof parsed.telegramMessageMap === 'object'
             ? parsed.telegramMessageMap
             : {},
+        telegramForwardedMessageIds: Array.isArray(parsed.telegramForwardedMessageIds)
+          ? parsed.telegramForwardedMessageIds.filter((id: unknown): id is string => typeof id === 'string').slice(-500)
+          : [],
       };
     }
   } catch (err) {
@@ -1097,6 +1232,14 @@ function getTelegramPublicStatus() {
     autoWelcomeEnabled: Boolean(telegramConfig.autoWelcomeEnabled),
     autoWelcomeMessage: telegramConfig.autoWelcomeMessage || DEFAULT_AUTO_WELCOME_MESSAGE,
     geminiTranslationReady: hasGeminiTranslationConfigured(),
+    remoteRelayActive: Boolean(
+      activeExternalWebhookUrl &&
+        remoteOriginHasBotToken === false &&
+        telegramConfig.enabled &&
+        telegramConfig.forwardMessages &&
+        telegramConfig.botToken &&
+        telegramConfig.adminChatId
+    ),
   };
 }
 
@@ -1118,6 +1261,38 @@ function getProviderName(profileId: string): string {
     .join(' ');
 }
 
+const KNOWN_PROFILE_ID_TO_IMAGE: Record<string, string> = {
+  'female-escort-1': 'https://img.adultsearch.com/classifieds/3762852_ddxQoDfEEsp9m8MwLmOU.jpg',
+  'female-escort-2': 'https://img.adultsearch.com/classifieds/3893714_zYNfyDTLgh9IPdrVnEYD.jpg',
+  'female-escort-3': 'https://cdn06.hot.com/4/c/2/6/ed6a67fa13de2d5ebd2d40a3c67463de122f572022dc_1280.webp',
+  'female-escort-4': '/src/assets/images/aria_1.webp',
+  'female-escort-5': '/src/assets/images/scarlett_1.jpg',
+  'female-escort-6': '/src/assets/images/nadia_1.webp',
+  'female-escort-7': '/src/assets/images/gabriella_1.webp',
+  'derek-muscular': '/src/assets/images/portrait_alei_main.jpg',
+  'jean-paul': '/src/assets/images/portrait_jean_paul_main.jpg',
+  'brock-huge': '/src/assets/images/portrait_huge_guy_1791694840776.jpg',
+  mateo: '/src/assets/images/mateo_main.jpg',
+  julian: '/src/assets/images/daddy4you_main.jpg',
+  manny: '/src/assets/images/portrait_manny_main.jpg',
+  'lucas-simp': '/src/assets/images/portrait_lucas_main.jpg',
+  nyjah: '/src/assets/images/portrait_nyjah_main.jpg',
+  thomas: '/src/assets/images/portrait_thomas_main.jpg',
+  shota: '/src/assets/images/portrait_shota_main.jpg',
+  'valentina-trans': 'https://cdn06.hot.com/1/f/d/d/7a7b3af273c811c0e9f34fc002bcb9fb5b0ee6cb1007_1280.webp',
+  'chloe-trans': '/src/assets/images/portrait_trans_chloe_1.webp',
+  'sasha-trans': '/src/assets/images/portrait_trans_sasha_1.jpg',
+  'isabella-trans': '/src/assets/images/portrait_trans_isabella_1.webp',
+  'maya-trans': '/src/assets/images/portrait_trans_maya_1.jpg',
+  'nikki-trans': '/src/assets/images/portrait_trans_nikki_1.webp',
+  'elena-trans': '/src/assets/images/portrait_trans_elena_1.webp',
+  'massage-new-1': '/src/assets/images/isabella_1.jpg',
+  'massage-new-2': 'https://pub-d79d1a0128814ffca6ca9804c797d1af.r2.dev/uploads/2026-11-13/vfgM9p01Rbp3p1Z6rLYFhBvUVSgpjjrBAGb9180L.jpg',
+  'massage-new-3': '/src/assets/images/camila_1.webp',
+  'massage-new-8': '/src/assets/images/elena_star_1.jpg',
+  'massage-new-9': 'https://img.adultsearch.com/classifieds/3870455_1WXo4aihY6ok02h2xZxC.jpg',
+};
+
 function getProviderImageCandidates(profileId: string, fallbackImage?: string): string[] {
   const match = state.profiles.find((p) => String(p.id || '') === profileId);
   const rawList: string[] = [];
@@ -1135,6 +1310,10 @@ function getProviderImageCandidates(profileId: string, fallbackImage?: string): 
   }
   if (fallbackImage && fallbackImage.trim()) {
     rawList.push(fallbackImage.trim());
+  }
+  const knownImage = KNOWN_PROFILE_ID_TO_IMAGE[profileId];
+  if (knownImage) {
+    rawList.push(knownImage);
   }
   return Array.from(new Set(rawList));
 }
@@ -1671,6 +1850,31 @@ async function resolvePhotoForTelegram(imageUrl: string): Promise<ResolvedTelegr
     }
   }
 
+  // Fallback to external webhook origin for relative paths uploaded remotely (e.g. /uploads/...)
+  const remoteOrigin = getExternalWebhookOrigin();
+  if (imageUrl.startsWith('/') && remoteOrigin) {
+    const remoteUrl = `${remoteOrigin}${imageUrl}`;
+    try {
+      const resp = await fetch(remoteUrl, {
+        headers: { Accept: 'image/*,*/*;q=0.8' },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (resp.ok) {
+        const arr = await resp.arrayBuffer();
+        const rawBuf = Buffer.from(arr);
+        const headerMime = (resp.headers.get('content-type') || '').split(';')[0].trim();
+        const detected = detectMimeFromBuffer(rawBuf, headerMime || 'image/jpeg');
+        if (rawBuf.length > 200 && detected.startsWith('image/')) {
+          const normalized = await ensureTelegramCompatiblePhotoBuffer(rawBuf, detected, remoteUrl);
+          if (normalized) return { ...normalized };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return { externalUrl: remoteUrl, mime: 'image/jpeg', filename: 'photo.jpg' };
+  }
+
   return null;
 }
 
@@ -1708,9 +1912,13 @@ async function sendTelegramPhoto(
       telegramFileIdCache.delete(imageUrl);
       const fresh = await resolvePhotoForTelegram(imageUrl);
       if (fresh?.buf) {
+        resolved.fileId = undefined;
         resolved.buf = fresh.buf;
         resolved.mime = fresh.mime;
         resolved.filename = fresh.filename;
+      } else if (fresh?.externalUrl) {
+        resolved.fileId = undefined;
+        resolved.externalUrl = fresh.externalUrl;
       } else {
         return null;
       }
@@ -1731,6 +1939,7 @@ async function sendTelegramPhoto(
       const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
         method: 'POST',
         body: form,
+        signal: AbortSignal.timeout(8000),
       });
       const json = (await res.json()) as {
         ok: boolean;
@@ -1848,6 +2057,7 @@ async function sendTelegramMediaGroupWithCaption(
     const res = await fetch(`https://api.telegram.org/bot${token}/sendMediaGroup`, {
       method: 'POST',
       body: form,
+      signal: AbortSignal.timeout(8000),
     });
     const json = (await res.json()) as {
       ok: boolean;
@@ -2037,8 +2247,18 @@ async function forwardVisitorMessageToTelegram(
   let { bodyLine, wasTruncated } = buildBodyLine(650);
   let captionText = formatEnvelope(bodyLine);
   if (captionText.length > 980) {
-    ({ bodyLine, wasTruncated } = buildBodyLine(320));
+    ({ bodyLine, wasTruncated } = buildBodyLine(260));
     captionText = formatEnvelope(bodyLine);
+  }
+  if (captionText.length > 980) {
+    wasTruncated = true;
+    ({ bodyLine } = buildBodyLine(120));
+    captionText = formatEnvelope(bodyLine);
+  }
+  if (captionText.length > 1000) {
+    wasTruncated = true;
+    ({ bodyLine } = buildBodyLine(48));
+    captionText = formatEnvelope(bodyLine).slice(0, 1000);
   }
 
   const mapping: TelegramThreadMapping = {
@@ -2092,11 +2312,35 @@ async function forwardVisitorMessageToTelegram(
       );
       if (visitorPhotoRes?.message_id) {
         sentMessageIds = [visitorPhotoRes.message_id];
+        if (providerCandidates.length > 0) {
+          const escortPicRes = await sendTelegramPhotoFromCandidates(
+            telegramConfig.adminChatId,
+            providerCandidates,
+            `📸 <b>${safeProvider}</b> (escort profile)`,
+            { replyToMessageId: visitorPhotoRes.message_id }
+          );
+          if (escortPicRes?.message_id) {
+            sentMessageIds.push(escortPicRes.message_id);
+          }
+        }
       }
     }
   }
 
-  // Send text-only / tap / audio / location alerts immediately without photo upload latency
+  // Always push the escort's photo alongside visitor chat messages (text, tap, audio, location, video)
+  if (sentMessageIds.length === 0 && providerCandidates.length > 0) {
+    const escortPhotoRes = await sendTelegramPhotoFromCandidates(
+      telegramConfig.adminChatId,
+      providerCandidates,
+      captionText,
+      { replyMarkup }
+    );
+    if (escortPhotoRes?.message_id) {
+      sentMessageIds = [escortPhotoRes.message_id];
+    }
+  }
+
+  // Fallback to text-only if profile has no photo (e.g. Customer Service) or photo upload failed
   if (sentMessageIds.length === 0) {
     const bodyResult = buildBodyLine(isNonEnglish ? 1400 : 3200);
     wasTruncated = wasTruncated || bodyResult.wasTruncated;
@@ -2127,6 +2371,16 @@ async function forwardVisitorMessageToTelegram(
 
   for (const tgMsgId of sentMessageIds) {
     recordTelegramMapping(tgMsgId, mapping);
+  }
+  if (sentMessageIds.length > 0 && msg.id) {
+    externalRelayKnownIds.add(msg.id);
+    const prevIds = Array.isArray(state.telegramForwardedMessageIds)
+      ? state.telegramForwardedMessageIds
+      : [];
+    if (!prevIds.includes(msg.id)) {
+      state.telegramForwardedMessageIds = [...prevIds, msg.id].slice(-500);
+      saveState();
+    }
   }
 }
 
@@ -4599,9 +4853,18 @@ async function startServer() {
       void startTelegramPollingLoop();
     }
 
-    // Lightweight periodic sync from active external webhook origin (e.g. www.grindr.site) for connected SSE browsers
+    // Lightweight periodic sync & live relay fallback from active external webhook origin (e.g. www.grindr.site)
     setInterval(() => {
-      if (sseClients.size === 0 || !activeExternalWebhookUrl) return;
+      if (!activeExternalWebhookUrl) return;
+      if (
+        telegramConfig.enabled &&
+        telegramConfig.forwardMessages &&
+        telegramConfig.botToken &&
+        telegramConfig.adminChatId
+      ) {
+        void syncExternalWebhookAdminStateThrottled();
+      }
+      if (sseClients.size === 0) return;
       const cutoff = Date.now() - 5 * 60 * 1000;
       const activeIds: string[] = [];
       for (const [vid, ts] of recentActiveVisitorIds.entries()) {
@@ -4614,7 +4877,7 @@ async function startServer() {
       for (const vid of activeIds.slice(0, 6)) {
         void syncExternalWebhookStateForVisitorThrottled(vid);
       }
-    }, 2500);
+    }, 3500);
 
     // Self-ping keep-alive heartbeat every 8 minutes to prevent free tier sleep
     setInterval(() => {

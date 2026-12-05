@@ -4,7 +4,7 @@ export const CUSTOMER_SERVICE_PROFILE_ID = 'customer-service';
 
 export const CUSTOMER_SERVICE_PROFILE: Profile = {
   id: CUSTOMER_SERVICE_PROFILE_ID,
-  name: 'Customer Service',
+  name: '24/7 Support',
   age: 24,
   distance: 'Live Support · 24/7',
   distanceMeters: 0,

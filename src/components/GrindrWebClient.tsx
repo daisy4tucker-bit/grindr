@@ -47,6 +47,7 @@ interface GrindrWebClientProps {
   onRequestVisitorLocation?: () => void;
   onOpenCustomerService?: () => void;
   customerServiceUnreadCount?: number;
+  onActiveTabChange?: (tab: WebTab) => void;
   onOpenQr?: () => void;
 }
 
@@ -79,6 +80,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   onRequestVisitorLocation,
   onOpenCustomerService,
   customerServiceUnreadCount = 0,
+  onActiveTabChange,
   onOpenQr,
 }) => {
   const { t, language, langPref, setLangPref, requestTranslations } = useTranslation();
@@ -89,6 +91,10 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
       setActiveTab(initialTab);
     }
   }, [initialTab]);
+
+  useEffect(() => {
+    onActiveTabChange?.(activeTab);
+  }, [activeTab, onActiveTabChange]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewChatPicker, setShowNewChatPicker] = useState(false);
   const [showLangMenu, setShowLangMenu] = useState(false);
@@ -422,24 +428,6 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
               <span className="hidden sm:inline">{t('Filters')}</span>
             </button>
 
-            {onOpenCustomerService && (
-              <button
-                type="button"
-                onClick={onOpenCustomerService}
-                className="relative px-2.5 sm:px-3 py-2 min-h-[40px] bg-white/5 hover:bg-white/10 text-white border border-white/15 hover:border-[#ffce00]/50 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
-                title="Customer Service"
-                aria-label="Customer Service Support Badge"
-              >
-                <Headphones className="w-4 h-4 text-[#ffce00]" />
-                <span className="hidden sm:inline">Support</span>
-                {customerServiceUnreadCount > 0 && (
-                  <span className="min-w-4 h-4 px-1 rounded-full bg-[#ffce00] text-black text-[10px] font-black flex items-center justify-center">
-                    {customerServiceUnreadCount}
-                  </span>
-                )}
-              </button>
-            )}
-
             {onOpenQr && (
               <button
                 type="button"
@@ -472,7 +460,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           {(activeTab === 'grid' || activeTab === 'favorites') && (
             <div className="flex-1 flex overflow-hidden">
               {/* Profile Grid Scroll Area */}
-              <div className="flex-1 overflow-y-auto p-3 sm:p-5 pb-28 md:pb-6">
+              <div className="flex-1 overflow-y-auto p-3 sm:p-5 pb-28 md:pb-20">
                 {/* Live Profiles Carousel (1.7s) - Displayed before Nearby container */}
                 <div className="mb-3.5">
                   <ProfileCarousel
@@ -482,7 +470,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                 </div>
 
                 {/* Status Bar */}
-                <div className="flex items-center justify-between mb-4 px-1 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4 px-1 text-xs">
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-[#00e676]" />
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-white font-extrabold">
@@ -494,7 +482,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     {visitorLocationStatus !== 'granted' && onRequestVisitorLocation && (
                       <button
                         type="button"
@@ -1259,7 +1247,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           {/* TAB 4: MY PROFILE */}
           {/* ============================================================ */}
           {activeTab === 'profile' && (
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-24 md:pb-6 max-w-xl mx-auto w-full">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-28 md:pb-20 max-w-xl mx-auto w-full">
               <div className="bg-[#161618] border border-white/10 rounded-3xl p-6 sm:p-8 space-y-6">
                 <div className="flex items-center gap-4">
                   <div className="w-20 h-20 rounded-2xl bg-neutral-800 border-2 border-[#ffce00] flex items-center justify-center text-3xl font-black text-[#ffce00] overflow-hidden shrink-0">

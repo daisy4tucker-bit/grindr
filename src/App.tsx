@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { LandingPage } from './components/LandingPage';
-import { GrindrWebClient } from './components/GrindrWebClient';
+import { GrindrWebClient, WebTab } from './components/GrindrWebClient';
 import { LoginFormPage } from './components/LoginFormPage';
 import { GrindrLogo } from './components/GrindrLogo';
 import { ProfileModal } from './components/ProfileModal';
@@ -580,9 +580,8 @@ export default function App() {
   // Modal States
   const [activeProfileModal, setActiveProfileModal] = useState<Profile | null>(null);
   const [activeChatProfile, setActiveChatProfile] = useState<Profile | null>(null);
-  const [webInitialTab, setWebInitialTab] = useState<'grid' | 'messages' | 'favorites' | 'profile'>(
-    'grid'
-  );
+  const [webInitialTab, setWebInitialTab] = useState<WebTab>('grid');
+  const [currentWebTab, setCurrentWebTab] = useState<WebTab>('grid');
   const [isGetAppOpen, setIsGetAppOpen] = useState(false);
   const [isUnlimitedOpen, setIsUnlimitedOpen] = useState(false);
   const [isCustomerServiceOpen, setIsCustomerServiceOpen] = useState(false);
@@ -2513,6 +2512,7 @@ export default function App() {
           customerServiceUnreadCount={
             visitorConversations[CUSTOMER_SERVICE_PROFILE_ID]?.unreadCount || 0
           }
+          onActiveTabChange={setCurrentWebTab}
           onOpenQr={() => setIsQrModalOpen(true)}
         />
       )}
@@ -2610,9 +2610,20 @@ export default function App() {
         />
       )}
 
-      {viewMode === 'web' && !isAdminConsoleOpen && (
+      {!isAdminConsoleOpen && (viewMode === 'login' || (viewMode === 'web' && visitorLocationStatus === 'granted')) && (
         <CustomerServiceChatPopup
           isOpen={isCustomerServiceOpen}
+          hasMobileBottomNav={viewMode === 'web'}
+          showFloatingBadge={
+            !activeChatProfile &&
+            !activeProfileModal &&
+            !isUnlimitedOpen &&
+            !isFilterModalOpen &&
+            !isMyProfileModalOpen &&
+            !isQrModalOpen &&
+            !isGetAppOpen &&
+            !infoModalType
+          }
           onOpen={() => {
             setIsCustomerServiceOpen(true);
             handleMarkConversationAsRead(CUSTOMER_SERVICE_PROFILE_ID, 'visitor');
