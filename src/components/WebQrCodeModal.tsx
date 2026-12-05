@@ -1,0 +1,419 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import QRCode from 'qrcode';
+import {
+  X,
+  QrCode,
+  Download,
+  Copy,
+  Check,
+  ExternalLink,
+  Smartphone,
+  Globe,
+} from 'lucide-react';
+import { GrindrLogo } from './GrindrLogo';
+import { Profile } from '../types';
+
+export const LIVE_WEB_URL = 'https://www.grindr.site';
+
+export function getDefaultWebUrl(): string {
+  if (typeof window === 'undefined') return LIVE_WEB_URL;
+  const origin = window.location.origin;
+  if (!origin || /localhost|127\.0\.0\.1/i.test(origin)) {
+    return origin || LIVE_WEB_URL;
+  }
+  return origin;
+}
+
+interface QrCodeGraphicProps {
+  value: string;
+  size?: number;
+  className?: string;
+}
+
+export const QrCodeGraphic: React.FC<QrCodeGraphicProps> = ({
+  value,
+  size = 240,
+  className = '',
+}) => {
+  const [dataUrl, setDataUrl] = useState<string>('');
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const target = (value || '').trim() || LIVE_WEB_URL;
+    QRCode.toDataURL(target, {
+      width: Math.max(256, size * 2),
+      margin: 2,
+      errorCorrectionLevel: 'M',
+      color: {
+        dark: '#09090b',
+        light: '#ffffff',
+      },
+    })
+      .then((url) => {
+        if (!active) return;
+        setDataUrl(url);
+        setError(null);
+      })
+      .catch(() => {
+        if (!active) return;
+        setError('Could not generate QR barcode.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [value, size]);
+
+  if (error) {
+    return (
+      <div
+        className={`flex items-center justify-center bg-neutral-900 text-neutral-400 text-xs rounded-2xl border border-white/10 p-4 ${className}`}
+        style={{ width: size, height: size }}
+      >
+        {error}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`bg-white p-3 rounded-2xl shadow-xl border border-white/20 flex items-center justify-center ${className}`}
+      style={{ width: size + 24, height: size + 24 }}
+    >
+      {dataUrl ? (
+        <img
+          src={dataUrl}
+          alt={`QR Code for ${value}`}
+          width={size}
+          height={size}
+          className="w-full h-full object-contain rounded-lg block"
+        />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center text-neutral-400 text-xs">
+          Generating...
+        </div>
+      )}
+    </div>
+  );
+};
+
+export async function downloadQrPngCard(targetUrl: string, label = 'Grindr Web'): Promise<void> {
+  const cleanUrl = (targetUrl || '').trim() || LIVE_WEB_URL;
+  const qrCanvas = document.createElement('canvas');
+  await QRCode.toCanvas(qrCanvas, cleanUrl, {
+    width: 640,
+    margin: 2,
+    errorCorrectionLevel: 'M',
+    color: {
+      dark: '#09090b',
+      light: '#ffffff',
+    },
+  });
+
+  const width = 760;
+  const height = 920;
+  const card = document.createElement('canvas');
+  card.width = width;
+  card.height = height;
+  const ctx = card.getContext('2d');
+  if (!ctx) return;
+
+  ctx.fillStyle = '#0b0b0c';
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle top accent bar
+  ctx.fillStyle = '#ffce00';
+  ctx.fillRect(0, 0, width, 12);
+
+  // Title
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, width / 2, 74);
+
+  ctx.fillStyle = '#a3a3a3';
+  ctx.font = '500 20px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Scan with your phone camera to open directly', width / 2, 110);
+
+  // White QR backing card
+  const boxSize = 600;
+  const boxX = (width - boxSize) / 2;
+  const boxY = 148;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.roundRect(boxX, boxY, boxSize, boxSize, 28);
+  ctx.fill();
+
+  ctx.drawImage(qrCanvas, boxX + 20, boxY + 20, boxSize - 40, boxSize - 40);
+
+  // URL footer
+  ctx.fillStyle = '#ffce00';
+  ctx.font = 'bold 21px ui-monospace, SFMono-Regular, monospace';
+  const displayUrl = cleanUrl.length > 46 ? `${cleanUrl.slice(0, 43)}...` : cleanUrl;
+  ctx.fillText(displayUrl, width / 2, 816);
+
+  ctx.fillStyle = '#737373';
+  ctx.font = '500 17px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Direct Web Access · Instant Browser Launch', width / 2, 858);
+
+  const link = document.createElement('a');
+  link.href = card.toDataURL('image/png');
+  link.download = 'grindr-web-qrcode.png';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+interface WebQrCodeModalProps {
+  onClose: () => void;
+  profiles?: Profile[];
+  initialProfileId?: string;
+}
+
+export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
+  onClose,
+  profiles = [],
+  initialProfileId = '',
+}) => {
+  const defaultOrigin = useMemo(() => getDefaultWebUrl(), []);
+  const isCustomOriginSameAsLive =
+    defaultOrigin.replace(/\/+$/, '').toLowerCase() === LIVE_WEB_URL.toLowerCase();
+
+  const [presetMode, setPresetMode] = useState<'current' | 'live' | 'profile' | 'custom'>(
+    initialProfileId ? 'profile' : 'current'
+  );
+  const [selectedProfileId, setSelectedProfileId] = useState<string>(
+    initialProfileId || profiles[0]?.id || ''
+  );
+  const [customUrl, setCustomUrl] = useState<string>(defaultOrigin);
+  const [copied, setCopied] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
+
+  const visibleProfiles = useMemo(
+    () => profiles.filter((p) => p && !p.isHidden),
+    [profiles]
+  );
+
+  const targetUrl = useMemo(() => {
+    if (presetMode === 'live') {
+      return LIVE_WEB_URL;
+    }
+    if (presetMode === 'profile' && selectedProfileId) {
+      const base = defaultOrigin.replace(/\/+$/, '');
+      return `${base}/?profile=${encodeURIComponent(selectedProfileId)}`;
+    }
+    if (presetMode === 'custom') {
+      const raw = customUrl.trim();
+      if (!raw) return defaultOrigin;
+      if (/^https?:\/\//i.test(raw)) return raw;
+      return `https://${raw}`;
+    }
+    return defaultOrigin;
+  }, [presetMode, selectedProfileId, customUrl, defaultOrigin]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(targetUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const handleDownload = async () => {
+    try {
+      const selectedProf = visibleProfiles.find((p) => p.id === selectedProfileId);
+      const label =
+        presetMode === 'profile' && selectedProf
+          ? `${selectedProf.name} · Grindr Web`
+          : 'Grindr Web';
+      await downloadQrPngCard(targetUrl, label);
+      setDownloaded(true);
+      setTimeout(() => setDownloaded(false), 2500);
+    } catch {
+      setDownloaded(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-md bg-[#161618] border border-white/10 rounded-3xl shadow-2xl p-6 sm:p-7 overflow-y-auto max-h-[92dvh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute top-4 right-4 min-w-[40px] min-h-[40px] flex items-center justify-center text-neutral-400 hover:text-white rounded-full bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
+          aria-label="Close"
+        >
+          <X className="w-5 h-5" />
+        </button>
+
+        <div className="flex flex-col items-center text-center">
+          <div className="w-12 h-12 rounded-2xl bg-[#ffce00] text-black flex items-center justify-center shadow-lg shadow-[#ffce00]/20 mb-3">
+            <QrCode className="w-6 h-6" />
+          </div>
+
+          <h2 className="text-xl font-black text-white tracking-tight">
+            Direct Web QR Barcode
+          </h2>
+          <p className="text-xs text-neutral-400 mt-1 max-w-xs leading-relaxed">
+            Scan with any phone camera to open the live web app directly in the browser.
+          </p>
+
+          {/* Target Destination Selector */}
+          <div className="w-full mt-4 flex items-center gap-1 p-1 bg-black/50 border border-white/10 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setPresetMode('current')}
+              className={`flex-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                presetMode === 'current'
+                  ? 'bg-[#ffce00] text-black'
+                  : 'text-neutral-300 hover:text-white'
+              }`}
+            >
+              This Web
+            </button>
+            {!isCustomOriginSameAsLive && (
+              <button
+                type="button"
+                onClick={() => setPresetMode('live')}
+                className={`flex-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  presetMode === 'live'
+                    ? 'bg-[#ffce00] text-black'
+                    : 'text-neutral-300 hover:text-white'
+                }`}
+              >
+                grindr.site
+              </button>
+            )}
+            {visibleProfiles.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPresetMode('profile')}
+                className={`flex-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  presetMode === 'profile'
+                    ? 'bg-[#ffce00] text-black'
+                    : 'text-neutral-300 hover:text-white'
+                }`}
+              >
+                Profile
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setPresetMode('custom')}
+              className={`flex-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                presetMode === 'custom'
+                  ? 'bg-[#ffce00] text-black'
+                  : 'text-neutral-300 hover:text-white'
+              }`}
+            >
+              Custom
+            </button>
+          </div>
+
+          {presetMode === 'profile' && visibleProfiles.length > 0 && (
+            <div className="w-full mt-2.5">
+              <select
+                value={selectedProfileId}
+                onChange={(e) => setSelectedProfileId(e.target.value)}
+                className="w-full bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#ffce00]"
+                aria-label="Select profile for direct QR link"
+              >
+                {visibleProfiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}, {p.age} — {p.tribes?.[0] || 'Nearby'}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {presetMode === 'custom' && (
+            <div className="w-full mt-2.5">
+              <input
+                type="url"
+                value={customUrl}
+                onChange={(e) => setCustomUrl(e.target.value)}
+                placeholder="https://www.grindr.site"
+                className="w-full bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
+              />
+            </div>
+          )}
+
+          {/* Scannable QR Code Frame */}
+          <div className="mt-5 flex flex-col items-center">
+            <QrCodeGraphic value={targetUrl} size={210} />
+            <div className="mt-3 flex items-center gap-1.5 text-[11px] text-neutral-400">
+              <Smartphone className="w-3.5 h-3.5 text-[#ffce00]" />
+              <span>Point camera to open instantly</span>
+            </div>
+          </div>
+
+          {/* Encoded URL Readout */}
+          <div className="w-full mt-4 p-2.5 bg-black/50 border border-white/10 rounded-xl flex items-center gap-2">
+            <Globe className="w-4 h-4 text-[#ffce00] shrink-0" />
+            <span className="text-[11px] font-mono text-neutral-200 truncate select-all flex-1 text-left">
+              {targetUrl}
+            </span>
+            <a
+              href={targetUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+              title="Open URL"
+              aria-label="Open target web URL"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+
+          {/* Primary Actions */}
+          <div className="grid grid-cols-2 gap-2.5 w-full mt-4">
+            <button
+              type="button"
+              onClick={handleDownload}
+              className="min-h-[44px] px-4 py-2.5 bg-[#ffce00] hover:bg-[#ebd200] text-black font-black text-xs rounded-xl transition-transform active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              {downloaded ? (
+                <>
+                  <Check className="w-4 h-4" />
+                  <span>Saved PNG</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-4 h-4" />
+                  <span>Download QR</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="min-h-[44px] px-4 py-2.5 bg-white/10 hover:bg-white/15 border border-white/15 text-white font-bold text-xs rounded-xl transition-transform active:scale-95 flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              {copied ? (
+                <>
+                  <Check className="w-4 h-4 text-emerald-400" />
+                  <span className="text-emerald-300">Copied Link</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4" />
+                  <span>Copy Web Link</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

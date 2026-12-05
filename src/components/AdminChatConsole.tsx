@@ -48,6 +48,8 @@ import {
   Zap,
   Globe,
   Headphones,
+  QrCode,
+  Download,
 } from 'lucide-react';
 import {
   Profile,
@@ -90,6 +92,12 @@ import {
 } from '../utils/adminAlerts';
 import { AdminProfileEditor } from './AdminProfileEditor';
 import { FormattedMessageText } from './FormattedMessageText';
+import {
+  QrCodeGraphic,
+  downloadQrPngCard,
+  getDefaultWebUrl,
+  LIVE_WEB_URL,
+} from './WebQrCodeModal';
 import {
   auth,
   ADMIN_EMAIL,
@@ -256,6 +264,9 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const [passwordChangeSuccess, setPasswordChangeSuccess] = useState(false);
   const [passwordChangeError, setPasswordChangeError] = useState<string | null>(null);
   const [copiedAdminLink, setCopiedAdminLink] = useState(false);
+  const [qrDestMode, setQrDestMode] = useState<'live' | 'current'>('live');
+  const [copiedVisitorQrUrl, setCopiedVisitorQrUrl] = useState(false);
+  const [downloadedVisitorQr, setDownloadedVisitorQr] = useState(false);
 
   // Sound & Desktop Alerts state
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => getSoundAlertsEnabled());
@@ -3842,6 +3853,124 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                     </button>
                   </div>
                 </form>
+              </div>
+
+              {/* Direct Web Visitor QR Barcode Card */}
+              <div className="p-4 sm:p-6 bg-[#141419] border border-white/10 rounded-2xl sm:rounded-3xl space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-[#ffce00]/15 border border-[#ffce00]/40 flex items-center justify-center shrink-0">
+                      <QrCode className="w-5 h-5 text-[#ffce00]" />
+                    </div>
+                    <div>
+                      <h3 className="text-base font-black text-white">Visitor Web QR Barcode</h3>
+                      <p className="text-xs text-neutral-400 mt-0.5">
+                        Scannable barcode that sends anyone directly to the live website.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 p-1 bg-black/50 border border-white/10 rounded-xl shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setQrDestMode('live')}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        qrDestMode === 'live'
+                          ? 'bg-[#ffce00] text-black'
+                          : 'text-neutral-300 hover:text-white'
+                      }`}
+                    >
+                      grindr.site
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQrDestMode('current')}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        qrDestMode === 'current'
+                          ? 'bg-[#ffce00] text-black'
+                          : 'text-neutral-300 hover:text-white'
+                      }`}
+                    >
+                      Current Preview
+                    </button>
+                  </div>
+                </div>
+
+                {(() => {
+                  const visitorWebUrl =
+                    qrDestMode === 'live' ? LIVE_WEB_URL : getDefaultWebUrl();
+                  return (
+                    <div className="flex flex-col sm:flex-row items-center gap-5 p-4 bg-black/40 border border-white/10 rounded-2xl">
+                      <QrCodeGraphic value={visitorWebUrl} size={160} className="shrink-0" />
+                      <div className="flex-1 w-full space-y-3 min-w-0">
+                        <div className="p-2.5 bg-black/60 border border-white/10 rounded-xl flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs text-amber-300 truncate select-all">
+                            {visitorWebUrl}
+                          </span>
+                          <a
+                            href={visitorWebUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-neutral-400 hover:text-white shrink-0"
+                            title="Open web destination"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void downloadQrPngCard(visitorWebUrl, 'Grindr Web').then(() => {
+                                setDownloadedVisitorQr(true);
+                                setTimeout(() => setDownloadedVisitorQr(false), 2500);
+                              });
+                            }}
+                            className="px-4 py-2 bg-[#ffce00] hover:bg-[#ebd200] text-black font-black text-xs rounded-xl cursor-pointer flex items-center gap-1.5"
+                          >
+                            {downloadedVisitorQr ? (
+                              <>
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Saved PNG</span>
+                              </>
+                            ) : (
+                              <>
+                                <Download className="w-3.5 h-3.5" />
+                                <span>Download QR PNG</span>
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (navigator?.clipboard) {
+                                void navigator.clipboard.writeText(visitorWebUrl).then(() => {
+                                  setCopiedVisitorQrUrl(true);
+                                  setTimeout(() => setCopiedVisitorQrUrl(false), 2500);
+                                });
+                              }
+                            }}
+                            className="px-4 py-2 bg-white/10 hover:bg-white/15 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center gap-1.5"
+                          >
+                            {copiedVisitorQrUrl ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                <span className="text-emerald-300">Copied URL</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>Copy Web Link</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Direct Access Link Card */}

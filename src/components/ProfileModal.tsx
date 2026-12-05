@@ -184,7 +184,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   if (!profile) return null;
 
-  const albumPhotos = profile.album && profile.album.length > 0 ? profile.album : [profile.image];
+  const rawAlbum = Array.isArray(profile.album)
+    ? profile.album.map((u) => (typeof u === 'string' ? u.trim() : '')).filter(Boolean)
+    : [];
+  const albumPhotos = Array.from(
+    new Set(rawAlbum.length > 0 ? rawAlbum : [profile.image].filter(Boolean))
+  );
   const mediaItems: Array<{
     type: 'image' | 'video';
     url: string;

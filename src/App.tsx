@@ -16,6 +16,7 @@ import { InfoModal, InfoModalType } from './components/InfoModal';
 import { FilterModal } from './components/FilterModal';
 import { MyProfileModal, MyProfileData } from './components/MyProfileModal';
 import { AdminChatConsole } from './components/AdminChatConsole';
+import { WebQrCodeModal } from './components/WebQrCodeModal';
 import {
   Profile,
   ProfileReview,
@@ -589,6 +590,7 @@ export default function App() {
   const [infoModalType, setInfoModalType] = useState<InfoModalType | null>(null);
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
   const [isMyProfileModalOpen, setIsMyProfileModalOpen] = useState(false);
+  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState(() => isAdminRouteActive());
 
   const handleCloseAdminConsole = useCallback(() => {
@@ -625,6 +627,22 @@ export default function App() {
       };
     }
   }, []);
+
+  const appliedDeepLinkProfileRef = useRef(false);
+  useEffect(() => {
+    if (appliedDeepLinkProfileRef.current || typeof window === 'undefined') return;
+    const pid = new URLSearchParams(window.location.search).get('profile')?.trim();
+    if (!pid) {
+      appliedDeepLinkProfileRef.current = true;
+      return;
+    }
+    const match = profiles.find((p) => p.id === pid && !p.isHidden);
+    if (match) {
+      appliedDeepLinkProfileRef.current = true;
+      setViewMode('web');
+      setActiveProfileModal(match);
+    }
+  }, [profiles]);
 
   const [blockedProfileIds, setBlockedProfileIds] = useState<string[]>(() => {
     const saved = localStorage.getItem('grindr_blocked_profiles');
@@ -2495,6 +2513,7 @@ export default function App() {
           customerServiceUnreadCount={
             visitorConversations[CUSTOMER_SERVICE_PROFILE_ID]?.unreadCount || 0
           }
+          onOpenQr={() => setIsQrModalOpen(true)}
         />
       )}
 
@@ -2560,6 +2579,13 @@ export default function App() {
             setIsGetAppOpen(false);
             setViewMode('login');
           }}
+        />
+      )}
+
+      {isQrModalOpen && (
+        <WebQrCodeModal
+          onClose={() => setIsQrModalOpen(false)}
+          profiles={publicVisibleProfiles}
         />
       )}
 

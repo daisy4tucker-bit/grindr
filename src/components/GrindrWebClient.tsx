@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
   Grid, MessageSquare, Star, User, Sparkles, 
   SlidersHorizontal, ArrowLeft, Volume2, 
-  Flame, Check, Bell, Shield, LogOut, ChevronRight, Lock,
+  Flame, Check, Bell, Shield, LogOut, ChevronRight, Lock, QrCode,
   Video, Image as ImageIcon, Camera, Plus, ChevronDown, Heart, Clock, Home, MapPin, Globe, Headphones
 } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
@@ -47,6 +47,7 @@ interface GrindrWebClientProps {
   onRequestVisitorLocation?: () => void;
   onOpenCustomerService?: () => void;
   customerServiceUnreadCount?: number;
+  onOpenQr?: () => void;
 }
 
 export type WebTab = 'grid' | 'messages' | 'favorites' | 'profile';
@@ -78,6 +79,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   onRequestVisitorLocation,
   onOpenCustomerService,
   customerServiceUnreadCount = 0,
+  onOpenQr,
 }) => {
   const { t, language, langPref, setLangPref, requestTranslations } = useTranslation();
   const [activeTab, setActiveTab] = useState<WebTab>(initialTab || 'grid');
@@ -438,6 +440,19 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
               </button>
             )}
 
+            {onOpenQr && (
+              <button
+                type="button"
+                onClick={onOpenQr}
+                className="px-2.5 sm:px-3 py-2 min-h-[40px] bg-white/5 hover:bg-white/10 text-white border border-white/15 hover:border-[#ffce00]/50 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
+                title="Web QR Barcode"
+                aria-label="Generate Web QR Barcode"
+              >
+                <QrCode className="w-4 h-4 text-[#ffce00]" />
+                <span className="hidden sm:inline">QR Code</span>
+              </button>
+            )}
+
             <button
               onClick={onOpenUnlimited}
               className="px-2.5 sm:px-3 py-2 min-h-[40px] bg-[#ffce00]/20 hover:bg-[#ffce00]/30 text-[#ffce00] border border-[#ffce00]/40 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
@@ -578,13 +593,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                       <div className="flex items-center gap-1 flex-wrap">
                                         {isProfileVip(p) && <ProfileTierBadge type="vip" compact />}
                                         {isProfileFeatured(p) && <ProfileTierBadge type="featured" compact />}
-                                        {Array.isArray(p.album) && p.album.length > 1 && (
-                                          <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
-                                            <Camera className="w-2.5 h-2.5" />
-                                            <span>{p.album.length}</span>
-                                            <Lock className="w-2 h-2 text-amber-400" />
-                                          </span>
-                                        )}
+                                        <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
+                                          <Camera className="w-2.5 h-2.5" />
+                                          <span>{Math.max(1, Array.isArray(p.album) ? p.album.filter(Boolean).length : 1)}</span>
+                                          <Lock className="w-2 h-2 text-amber-400" />
+                                        </span>
                                       </div>
                                     </div>
 
@@ -690,13 +703,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                       <div className="flex items-center gap-1 flex-wrap">
                                         {isProfileVip(p) && <ProfileTierBadge type="vip" compact />}
                                         {isProfileFeatured(p) && <ProfileTierBadge type="featured" compact />}
-                                        {Array.isArray(p.album) && p.album.length > 1 && (
-                                          <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
-                                            <Camera className="w-2.5 h-2.5" />
-                                            <span>{p.album.length}</span>
-                                            <Lock className="w-2 h-2 text-amber-400" />
-                                          </span>
-                                        )}
+                                        <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
+                                          <Camera className="w-2.5 h-2.5" />
+                                          <span>{Math.max(1, Array.isArray(p.album) ? p.album.filter(Boolean).length : 1)}</span>
+                                          <Lock className="w-2 h-2 text-amber-400" />
+                                        </span>
                                       </div>
                                     </div>
 
@@ -800,13 +811,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                       <div className="flex items-center gap-1 flex-wrap">
                                         {isProfileVip(p) && <ProfileTierBadge type="vip" compact />}
                                         {isProfileFeatured(p) && <ProfileTierBadge type="featured" compact />}
-                                        {Array.isArray(p.album) && p.album.length > 1 && (
-                                          <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
-                                            <Camera className="w-2.5 h-2.5" />
-                                            <span>{p.album.length}</span>
-                                            <Lock className="w-2 h-2 text-amber-400" />
-                                          </span>
-                                        )}
+                                        <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
+                                          <Camera className="w-2.5 h-2.5" />
+                                          <span>{Math.max(1, Array.isArray(p.album) ? p.album.filter(Boolean).length : 1)}</span>
+                                          <Lock className="w-2 h-2 text-amber-400" />
+                                        </span>
                                       </div>
                                     </div>
 
@@ -910,13 +919,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                       <div className="flex items-center gap-1 flex-wrap">
                                         {isProfileVip(p) && <ProfileTierBadge type="vip" compact />}
                                         {isProfileFeatured(p) && <ProfileTierBadge type="featured" compact />}
-                                        {Array.isArray(p.album) && p.album.length > 1 && (
-                                          <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
-                                            <Camera className="w-2.5 h-2.5" />
-                                            <span>{p.album.length}</span>
-                                            <Lock className="w-2 h-2 text-amber-400" />
-                                          </span>
-                                        )}
+                                        <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
+                                          <Camera className="w-2.5 h-2.5" />
+                                          <span>{Math.max(1, Array.isArray(p.album) ? p.album.filter(Boolean).length : 1)}</span>
+                                          <Lock className="w-2 h-2 text-amber-400" />
+                                        </span>
                                       </div>
                                     </div>
 
@@ -1293,11 +1300,21 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   </button>
                   <button
                     onClick={onOpenUnlimited}
-                    className="w-full py-3 bg-white/10 hover:bg-white/15 text-white font-bold text-sm rounded-2xl transition-colors flex items-center justify-center gap-2"
+                    className="w-full py-3 bg-white/10 hover:bg-white/15 text-white font-bold text-sm rounded-2xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4 text-[#ffce00]" />
                     <span>Manage Grindr Unlimited</span>
                   </button>
+                  {onOpenQr && (
+                    <button
+                      type="button"
+                      onClick={onOpenQr}
+                      className="w-full py-3 bg-white/10 hover:bg-white/15 text-white font-bold text-sm rounded-2xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <QrCode className="w-4 h-4 text-[#ffce00]" />
+                      <span>Direct Web QR Barcode</span>
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
