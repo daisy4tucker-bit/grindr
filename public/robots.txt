@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://grindr.site/sitemap.xml
+Sitemap: https://www.grindr.site/sitemap.xml

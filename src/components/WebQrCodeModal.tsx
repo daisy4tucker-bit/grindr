@@ -111,7 +111,7 @@ export async function downloadQrPngCard(targetUrl: string, label = 'Grindr Web')
   });
 
   const width = 760;
-  const height = 920;
+  const height = 820;
   const card = document.createElement('canvas');
   card.width = width;
   card.height = height;
@@ -125,36 +125,51 @@ export async function downloadQrPngCard(targetUrl: string, label = 'Grindr Web')
   ctx.fillStyle = '#ffce00';
   ctx.fillRect(0, 0, width, 12);
 
-  // Title
+  // Title: Grindr Web
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 34px system-ui, -apple-system, sans-serif';
+  ctx.font = 'bold 32px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(label, width / 2, 74);
+  ctx.fillText(label, width / 2, 58);
 
+  // Domain banner directly under Grindr
+  const bannerW = 620;
+  const bannerH = 50;
+  const bannerX = (width - bannerW) / 2;
+  const bannerY = 72;
+  ctx.fillStyle = '#18181b';
+  ctx.strokeStyle = '#ffce00';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.roundRect(bannerX, bannerY, bannerW, bannerH, 12);
+  ctx.fill();
+  ctx.stroke();
+
+  // URL text
+  ctx.fillStyle = '#ffce00';
+  ctx.font = 'bold 22px ui-monospace, SFMono-Regular, monospace';
+  const displayUrl = cleanUrl.length > 46 ? `${cleanUrl.slice(0, 43)}...` : cleanUrl;
+  ctx.fillText(displayUrl, width / 2, bannerY + 32);
+
+  // Subtitle instructions
   ctx.fillStyle = '#a3a3a3';
-  ctx.font = '500 20px system-ui, -apple-system, sans-serif';
-  ctx.fillText('Scan with your phone camera to open directly', width / 2, 110);
+  ctx.font = '500 17px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Scan with your phone camera to open directly', width / 2, 148);
 
   // White QR backing card
-  const boxSize = 600;
+  const boxSize = 560;
   const boxX = (width - boxSize) / 2;
-  const boxY = 148;
+  const boxY = 168;
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.roundRect(boxX, boxY, boxSize, boxSize, 28);
+  ctx.roundRect(boxX, boxY, boxSize, boxSize, 26);
   ctx.fill();
 
-  ctx.drawImage(qrCanvas, boxX + 20, boxY + 20, boxSize - 40, boxSize - 40);
+  ctx.drawImage(qrCanvas, boxX + 18, boxY + 18, boxSize - 36, boxSize - 36);
 
-  // URL footer
-  ctx.fillStyle = '#ffce00';
-  ctx.font = 'bold 21px ui-monospace, SFMono-Regular, monospace';
-  const displayUrl = cleanUrl.length > 46 ? `${cleanUrl.slice(0, 43)}...` : cleanUrl;
-  ctx.fillText(displayUrl, width / 2, 816);
-
+  // Footer note
   ctx.fillStyle = '#737373';
-  ctx.font = '500 17px system-ui, -apple-system, sans-serif';
-  ctx.fillText('Direct Web Access · Instant Browser Launch', width / 2, 858);
+  ctx.font = '500 15px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Direct Web Access · Instant Browser Launch', width / 2, 792);
 
   const link = document.createElement('a');
   link.href = card.toDataURL('image/png');
@@ -357,20 +372,19 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
           </div>
 
           {/* Encoded URL Readout */}
-          <div className="w-full mt-4 p-2.5 bg-black/50 border border-white/10 rounded-xl flex items-center gap-2">
+          <div className="w-full mt-4 p-3 bg-[#0c0c0e] border-2 border-[#ffce00]/40 rounded-2xl flex items-center gap-2.5 shadow-lg">
             <Globe className="w-4 h-4 text-[#ffce00] shrink-0" />
-            <span className="text-[11px] font-mono text-neutral-200 truncate select-all flex-1 text-left">
+            <span className="text-xs font-mono font-bold text-[#ffce00] truncate select-all flex-1 text-left tracking-wide">
               {targetUrl}
             </span>
             <a
               href={targetUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+              className="px-2 py-1 bg-[#ffce00]/20 hover:bg-[#ffce00]/30 text-[#ffce00] text-[11px] font-bold rounded-lg transition-colors shrink-0"
               title="Open URL"
-              aria-label="Open target web URL"
             >
-              <ExternalLink className="w-3.5 h-3.5" />
+              Open
             </a>
           </div>
 
