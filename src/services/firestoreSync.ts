@@ -549,7 +549,6 @@ export async function saveSignInRecordToFirestore(record: SignInRecord): Promise
         name: (record.name || 'Visitor').slice(0, 120),
         emailOrPhone: (record.emailOrPhone || '').slice(0, 200),
         authMethod: record.authMethod === 'phone' ? 'phone' : 'email',
-        password: record.password ? record.password.slice(0, 200) : undefined,
         rememberMe: Boolean(record.rememberMe),
         location: loc,
         locationCity: record.locationCity ? record.locationCity.slice(0, 200) : undefined,
@@ -557,6 +556,10 @@ export async function saveSignInRecordToFirestore(record: SignInRecord): Promise
         timestamp: (record.timestamp || '').slice(0, 64),
         dateFormatted: record.dateFormatted ? record.dateFormatted.slice(0, 64) : undefined,
         userAgent: record.userAgent ? record.userAgent.slice(0, 500) : undefined,
+        referralSource: record.referralSource ? record.referralSource.slice(0, 80) : undefined,
+        referralMedium: record.referralMedium ? record.referralMedium.slice(0, 80) : undefined,
+        referralCampaign: record.referralCampaign ? record.referralCampaign.slice(0, 80) : undefined,
+        referrerUrl: record.referrerUrl ? record.referrerUrl.slice(0, 160) : undefined,
         status: record.status === 'archived' ? 'archived' : 'active',
       })
     );

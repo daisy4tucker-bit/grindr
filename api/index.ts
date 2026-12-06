@@ -1940,6 +1940,11 @@ async function forwardSignInToTelegram(record: Record<string, unknown>) {
     lines.push(`🆔 <b>Session:</b> <code>${visitorId}</code>`);
   }
 
+  if (record.referralSource) {
+    const campaignNote = record.referralCampaign ? ` (${escapeHtml(String(record.referralCampaign))})` : '';
+    lines.push(`🔗 <b>Partner / Source:</b> ${escapeHtml(String(record.referralSource))}${campaignNote}`);
+  }
+
   const hasExactCoords =
     location &&
     typeof location.lat === 'number' &&
@@ -3066,21 +3071,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     }
     const queued = await localizeOutboundReplyPayload(target.conversationId, pending.payload);
     state.pendingTelegramMedia = null;
-    const dispatched = dispatchProviderReplyFromTelegram(target, queued);
-    const confirm = await sendTelegramText(
-      chatIdStr,
-      `✅ Delivered to <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(
-        target.providerName
-      )}</b>${formatTranslationConfirmNote(queued)}`,
-      { replyMarkup: buildSentConfirmationKeyboard() }
-    );
-    if (confirm?.message_id) {
-      recordTelegramMapping(confirm.message_id, {
-        ...target,
-        sentMessageId: dispatched.id,
-        createdAt: Date.now(),
-      });
-    }
+    dispatchProviderReplyFromTelegram(target, queued);
     return;
   }
 
@@ -3110,26 +3101,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       return;
     }
     const payload = await localizeOutboundReplyPayload(target.conversationId, rawPayload);
-    const dispatched = dispatchProviderReplyFromTelegram(target, payload);
-    recordTelegramMapping(tgMsg.message_id, {
-      ...target,
-      sentMessageId: dispatched.id,
-      createdAt: Date.now(),
-    });
-    const confirm = await sendTelegramText(
-      chatIdStr,
-      `✅ Sent to <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(
-        target.providerName
-      )}</b>${formatTranslationConfirmNote(payload)}`,
-      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
-    );
-    if (confirm?.message_id) {
-      recordTelegramMapping(confirm.message_id, {
-        ...target,
-        sentMessageId: dispatched.id,
-        createdAt: Date.now(),
-      });
-    }
+    dispatchProviderReplyFromTelegram(target, payload);
     return;
   }
 
@@ -3169,21 +3141,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     }
     const rawPayload = renderTelegramPresetPayload(matchedPreset, targetThread.profileId);
     const payload = await localizeOutboundReplyPayload(targetThread.conversationId, rawPayload);
-    const dispatched = dispatchProviderReplyFromTelegram(targetThread, payload);
-    const confirm = await sendTelegramText(
-      chatIdStr,
-      `⚡ <b>Sent "${escapeHtml(matchedPreset.label)}"</b> → <b>${escapeHtml(targetThread.visitorLabel)}</b> as <b>${escapeHtml(
-        targetThread.providerName
-      )}</b>${formatTranslationConfirmNote(payload)}`,
-      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
-    );
-    if (confirm?.message_id) {
-      recordTelegramMapping(confirm.message_id, {
-        ...targetThread,
-        sentMessageId: dispatched.id,
-        createdAt: Date.now(),
-      });
-    }
+    dispatchProviderReplyFromTelegram(targetThread, payload);
     return;
   }
 
@@ -3209,26 +3167,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     }
 
     const payload = await localizeOutboundReplyPayload(mapping.conversationId, rawPayload);
-    const dispatched = dispatchProviderReplyFromTelegram(mapping, payload);
-    recordTelegramMapping(tgMsg.message_id, {
-      ...mapping,
-      sentMessageId: dispatched.id,
-      createdAt: Date.now(),
-    });
-    const confirm = await sendTelegramText(
-      chatIdStr,
-      `✅ Delivered to <b>${escapeHtml(mapping.visitorLabel)}</b> as <b>${escapeHtml(
-        mapping.providerName
-      )}</b>${formatTranslationConfirmNote(payload)}`,
-      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
-    );
-    if (confirm?.message_id) {
-      recordTelegramMapping(confirm.message_id, {
-        ...mapping,
-        sentMessageId: dispatched.id,
-        createdAt: Date.now(),
-      });
-    }
+    dispatchProviderReplyFromTelegram(mapping, payload);
     return;
   }
 
@@ -3238,29 +3177,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     const rawPayload = extractTelegramMediaPayload(tgMsg);
     if (rawPayload) {
       const payload = await localizeOutboundReplyPayload(directTarget.conversationId, rawPayload);
-      const dispatched = dispatchProviderReplyFromTelegram(directTarget, payload);
-      recordTelegramMapping(tgMsg.message_id, {
-        ...directTarget,
-        sentMessageId: dispatched.id,
-        createdAt: Date.now(),
-      });
-      const viaHint = state.pinnedTelegramThread
-        ? ''
-        : '\n<i>(Delivered to latest active thread — swipe/reply or tap 📌 Pin to switch)</i>';
-      const confirm = await sendTelegramText(
-        chatIdStr,
-        `✅ Delivered to <b>${escapeHtml(directTarget.visitorLabel)}</b> as <b>${escapeHtml(
-          directTarget.providerName
-        )}</b>${formatTranslationConfirmNote(payload)}${viaHint}`,
-        { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
-      );
-      if (confirm?.message_id) {
-        recordTelegramMapping(confirm.message_id, {
-          ...directTarget,
-          sentMessageId: dispatched.id,
-          createdAt: Date.now(),
-        });
-      }
+      dispatchProviderReplyFromTelegram(directTarget, payload);
       return;
     }
   }

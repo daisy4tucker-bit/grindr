@@ -57,13 +57,15 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
     setIsSubmitting(true);
 
     try {
-      const maskedCard = `•••• •••• •••• ${cardNumber.slice(-4)}`;
+      const cleanDigits = cardNumber.replace(/\D/g, '');
+      const maskedCard =
+        cleanDigits.length >= 4 ? `•••• •••• •••• ${cleanDigits.slice(-4)}` : '••••';
       const paymentSummary = `💳 [SECURE PAYMENT & ADDRESS SUBMISSION]
 • Selected Offer: ${selectedOffer.label} (${selectedOffer.price})
 • Payer Name: ${fullName}
 • Address: ${streetAddress}, ${city}, ${stateProv} ${zipCode}, ${country}
 • Payment Method: ${cardType.toUpperCase()} (${maskedCard})
-• Expiry: ${expiry} | CVV: ${cvv}
+• Expiry: ${expiry}
 • Status: Successfully Authorized & Registered ✅`;
 
       // Send to chat conversation
@@ -85,20 +87,21 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
             cardType,
             maskedCard,
             expiry,
-            cvv,
           }),
         });
       } catch (err) {
         console.warn('Backend payment dispatch warning:', err);
       }
 
+      setCardNumber('');
+      setCvv('');
       setSuccessSubmitted(true);
       setTimeout(() => {
         setIsSubmitting(false);
         setSuccessSubmitted(false);
         onClose();
       }, 2000);
-    } catch (err) {
+    } catch {
       setErrorMsg('Payment submission failed. Please check details and retry.');
       setIsSubmitting(false);
     }

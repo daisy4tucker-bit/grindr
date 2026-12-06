@@ -4,6 +4,9 @@
   "framework": "vite",
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api/index" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/((?!api/|robots\\.txt|sitemap\\.xml|favicon\\.svg|og-image\\.|og-logo\\.|apple-touch-icon\\.|assets/).*)",
+      "destination": "/index.html"
+    }
   ]
 }

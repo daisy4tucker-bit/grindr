@@ -71,6 +71,13 @@ import {
   syncProviderStatusesToServer,
   parseConversationId,
   buildConversationId,
+  fetchAdminAuthStatus,
+  setupAdminPasscode,
+  loginAdminPasscode,
+  changeAdminPasscode,
+  logoutAdminPasscode,
+  getAdminAuthToken,
+  subscribeAdminAuthChange,
   fetchTelegramBridgeStatus,
   saveTelegramBridgeConfig,
   detectTelegramBridgeChats,
@@ -98,6 +105,8 @@ import {
   getDefaultWebUrl,
   LIVE_WEB_URL,
 } from './WebQrCodeModal';
+import { LinkSharePreview } from './LinkSharePreview';
+import { buildPartnerShareUrl, buildPartnerHtmlSnippet } from '../utils/referralTracking';
 import {
   auth,
   ADMIN_EMAIL,
@@ -217,32 +226,43 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   onSwitchToVisitorView,
 }) => {
   // -------------------------------------------------------------
-  // 1. AUTHENTICATION GATE STATE
+  // 1. SERVER-ENFORCED AUTHENTICATION GATE STATE (In-Memory Token)
   // -------------------------------------------------------------
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
-    try {
-      return (
-        sessionStorage.getItem('grindr_admin_session_auth') === 'true' ||
-        localStorage.getItem('grindr_admin_session_remember') === 'true'
-      );
-    } catch {
-      return false;
-    }
-  });
-
-  const [masterPassword, setMasterPassword] = useState<string>(() => {
-    try {
-      return localStorage.getItem('grindr_admin_master_password') || 'Grindradmin100!';
-    } catch {
-      return 'Grindradmin100!';
-    }
-  });
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() =>
+    Boolean(getAdminAuthToken())
+  );
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [authNeedsSetup, setAuthNeedsSetup] = useState<boolean>(false);
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
 
   const [loginUsername, setLoginUsername] = useState('admin');
   const [loginPassword, setLoginPassword] = useState('');
-  const [loginRemember, setLoginRemember] = useState(true);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [isPasswordRevealed, setIsPasswordRevealed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const unsubAuth = subscribeAdminAuthChange((authed) => {
+      if (!cancelled) {
+        setIsAuthenticated(authed);
+      }
+    });
+    fetchAdminAuthStatus().then((status) => {
+      if (cancelled || !status) {
+        if (!cancelled) setAuthChecking(false);
+        return;
+      }
+      setAuthNeedsSetup(!status.configured);
+      if (status.authenticated && getAdminAuthToken()) {
+        setIsAuthenticated(true);
+      }
+      setAuthChecking(false);
+    });
+    return () => {
+      cancelled = true;
+      unsubAuth();
+    };
+  }, []);
 
   // Firebase Google Admin Cloud Sync state
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(auth.currentUser);
@@ -260,13 +280,19 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const isCloudAdminConnected = isVerifiedAdminUser(firebaseUser);
 
   // Settings: change password & link feedback
+  const [currentPasswordInput, setCurrentPasswordInput] = useState('');
   const [newPasswordInput, setNewPasswordInput] = useState('');
+  const [passwordChangeBusy, setPasswordChangeBusy] = useState(false);
   const [passwordChangeSuccess, setPasswordChangeSuccess] = useState(false);
   const [passwordChangeError, setPasswordChangeError] = useState<string | null>(null);
   const [copiedAdminLink, setCopiedAdminLink] = useState(false);
   const [qrDestMode, setQrDestMode] = useState<'live' | 'current'>('live');
   const [copiedVisitorQrUrl, setCopiedVisitorQrUrl] = useState(false);
   const [downloadedVisitorQr, setDownloadedVisitorQr] = useState(false);
+  const [partnerSource, setPartnerSource] = useState('directory');
+  const [partnerCampaign, setPartnerCampaign] = useState('');
+  const [partnerSponsored, setPartnerSponsored] = useState(false);
+  const [copiedPartnerHtml, setCopiedPartnerHtml] = useState(false);
 
   // Sound & Desktop Alerts state
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => getSoundAlertsEnabled());
@@ -371,7 +397,6 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const [activeMediaTab, setActiveMediaTab] = useState<'none' | 'photo' | 'video' | 'canned'>('none');
   const [isExpiringMedia, setIsExpiringMedia] = useState(false);
   const [mediaCaption, setMediaCaption] = useState('');
-  const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [liveSyncPulse, setLiveSyncPulse] = useState(false);
 
@@ -386,6 +411,27 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const recordingTimerRef = useRef<number | null>(null);
   const recordingSecondsRef = useRef<number>(0);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const createdObjectUrlsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    return () => {
+      if (recordingTimerRef.current) {
+        window.clearInterval(recordingTimerRef.current);
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (audioPlayerRef.current) {
+        audioPlayerRef.current.pause();
+      }
+      createdObjectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+      createdObjectUrlsRef.current = [];
+    };
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
@@ -983,45 +1029,77 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   };
 
   // -------------------------------------------------------------
-  // AUTHENTICATION HANDLERS
+  // AUTHENTICATION HANDLERS (Server-Enforced)
   // -------------------------------------------------------------
-  const handleAdminLogin = (e: React.FormEvent) => {
+  const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
-    if (loginPassword.trim() === masterPassword || loginPassword.trim() === 'Grindradmin100!') {
-      setIsAuthenticated(true);
-      sessionStorage.setItem('grindr_admin_session_auth', 'true');
-      if (loginRemember) {
-        localStorage.setItem('grindr_admin_session_remember', 'true');
+    const trimmed = loginPassword.trim();
+    if (!trimmed) {
+      setLoginError('Please enter your operator passcode.');
+      return;
+    }
+    if (authNeedsSetup && trimmed.length < 8) {
+      setLoginError('New admin passcode must be at least 8 characters long.');
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      const res = authNeedsSetup
+        ? await setupAdminPasscode(trimmed)
+        : await loginAdminPasscode(trimmed);
+
+      if (res.ok && res.token) {
+        setAuthNeedsSetup(false);
+        setIsAuthenticated(true);
+        setLoginPassword('');
       } else {
-        localStorage.removeItem('grindr_admin_session_remember');
+        if ('needsSetup' in res && res.needsSetup) {
+          setAuthNeedsSetup(true);
+        }
+        setLoginError(res.error || 'Invalid Administrator Passcode. Access denied.');
       }
-      setLoginPassword('');
-    } else {
-      setLoginError('Invalid Administrator Passcode. Access denied.');
+    } finally {
+      setAuthBusy(false);
     }
   };
 
   const handleAdminLogout = () => {
+    void logoutAdminPasscode();
     setIsAuthenticated(false);
-    sessionStorage.removeItem('grindr_admin_session_auth');
-    localStorage.removeItem('grindr_admin_session_remember');
     onClose();
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordChangeError(null);
-    if (newPasswordInput.trim().length < 4) {
-      setPasswordChangeError('Password must be at least 4 characters long.');
+    setPasswordChangeSuccess(false);
+    const currentVal = currentPasswordInput.trim();
+    const nextVal = newPasswordInput.trim();
+    if (!currentVal) {
+      setPasswordChangeError('Enter your current passcode first.');
       return;
     }
-    const newPass = newPasswordInput.trim();
-    setMasterPassword(newPass);
-    localStorage.setItem('grindr_admin_master_password', newPass);
-    setNewPasswordInput('');
-    setPasswordChangeSuccess(true);
-    setTimeout(() => setPasswordChangeSuccess(false), 3000);
+    if (nextVal.length < 8 || nextVal.length > 128) {
+      setPasswordChangeError('New passcode must be between 8 and 128 characters.');
+      return;
+    }
+
+    setPasswordChangeBusy(true);
+    try {
+      const res = await changeAdminPasscode(currentVal, nextVal);
+      if (res.ok) {
+        setCurrentPasswordInput('');
+        setNewPasswordInput('');
+        setPasswordChangeSuccess(true);
+        setTimeout(() => setPasswordChangeSuccess(false), 3000);
+      } else {
+        setPasswordChangeError(res.error || 'Could not update passcode.');
+      }
+    } finally {
+      setPasswordChangeBusy(false);
+    }
   };
 
   // -------------------------------------------------------------
@@ -1236,6 +1314,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
       reader.readAsDataURL(file);
     } else {
       const videoUrl = URL.createObjectURL(file);
+      createdObjectUrlsRef.current.push(videoUrl);
       onSendMediaAsEscort(
         selectedProfile.id,
         'video',
@@ -1249,10 +1328,6 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
       setMediaCaption('');
       setIsExpiringMedia(false);
     }
-  };
-
-  const togglePasswordVisibility = (id: string) => {
-    setRevealedPasswords((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const handleCopyCredentials = (text: string, id: string) => {
@@ -1305,10 +1380,12 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
             </div>
 
             <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-              Provider Absence Dispatch Desk
+              {authNeedsSetup ? 'Initialize Admin Passcode' : 'Provider Absence Dispatch Desk'}
             </h2>
             <p className="text-xs text-neutral-400 mt-1 max-w-xs mx-auto leading-relaxed">
-              Authorized admin area to manage live profiles, isolated visitor threads, and provider replies.
+              {authNeedsSetup
+                ? 'Set a strong operator passcode (8+ characters) to claim and secure your Admin Dispatch Desk.'
+                : 'Authorized admin area to manage live profiles, isolated visitor threads, and provider replies.'}
             </p>
           </div>
 
@@ -1332,7 +1409,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
 
             <div>
               <label className="text-[11px] font-black uppercase tracking-wider text-neutral-300 block mb-1.5">
-                Master Security Passcode
+                {authNeedsSetup ? 'Create Security Passcode (8+ chars)' : 'Master Security Passcode'}
               </label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -1359,18 +1436,6 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between text-xs pt-1">
-              <label className="flex items-center gap-2 cursor-pointer text-neutral-300">
-                <input
-                  type="checkbox"
-                  checked={loginRemember}
-                  onChange={(e) => setLoginRemember(e.target.checked)}
-                  className="accent-[#ffce00] w-4 h-4 rounded"
-                />
-                <span>Remember this terminal</span>
-              </label>
-            </div>
-
             {loginError && (
               <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-xs font-semibold flex items-center gap-2 animate-in fade-in">
                 <ShieldAlert className="w-4 h-4 shrink-0" />
@@ -1380,10 +1445,19 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3.5 bg-gradient-to-r from-amber-500 via-[#ffce00] to-amber-500 hover:brightness-110 active:scale-98 text-black font-black text-sm rounded-xl transition-all shadow-lg shadow-amber-500/20 cursor-pointer flex items-center justify-center gap-2 mt-2"
+              disabled={authBusy || authChecking}
+              className="w-full py-3.5 bg-gradient-to-r from-amber-500 via-[#ffce00] to-amber-500 hover:brightness-110 active:scale-98 disabled:opacity-60 text-black font-black text-sm rounded-xl transition-all shadow-lg shadow-amber-500/20 cursor-pointer flex items-center justify-center gap-2 mt-2"
             >
               <ShieldCheck className="w-4 h-4" />
-              <span>Unlock Admin Dispatch Desk</span>
+              <span>
+                {authChecking
+                  ? 'Checking Security Status...'
+                  : authBusy
+                  ? 'Verifying...'
+                  : authNeedsSetup
+                  ? 'Claim & Unlock Dispatch Desk'
+                  : 'Unlock Admin Dispatch Desk'}
+              </span>
             </button>
           </form>
 
@@ -2583,11 +2657,6 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                         </div>
                         <p className="font-extrabold text-white text-sm">{matchedSignInRecord.name}</p>
                         <p className="font-mono text-xs text-white break-all">{matchedSignInRecord.emailOrPhone}</p>
-                        {matchedSignInRecord.password && (
-                          <p className="font-mono text-xs text-[#ffce00] break-all">
-                            Pass: {matchedSignInRecord.password}
-                          </p>
-                        )}
                       </div>
                     )}
                   </div>
@@ -2710,25 +2779,6 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                         {matchedSignInRecord.emailOrPhone}
                       </span>
                     </div>
-
-                    {matchedSignInRecord.password && (
-                      <div className="pt-1 border-t border-white/5">
-                        <div className="flex items-center justify-between text-[10px] text-neutral-400">
-                          <span>Password:</span>
-                          <button
-                            onClick={() => togglePasswordVisibility('col3-quick')}
-                            className="text-amber-400 hover:underline cursor-pointer"
-                          >
-                            {revealedPasswords['col3-quick'] ? 'Hide' : 'Show'}
-                          </button>
-                        </div>
-                        <span className="font-mono text-xs text-[#ffce00] font-bold block select-all">
-                          {revealedPasswords['col3-quick']
-                            ? matchedSignInRecord.password
-                            : '••••••••••••'}
-                        </span>
-                      </div>
-                    )}
                   </div>
                 ) : (
                   <div className="p-3 bg-white/3 rounded-2xl border border-white/5 text-center text-neutral-400 text-xs py-4">
@@ -2936,9 +2986,6 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {signInRecords.map((rec) => {
-                    const isRevealed = !!revealedPasswords[rec.id];
-                    const isCopied = copiedId === rec.id;
-
                     return (
                       <div
                         key={rec.id}
@@ -2992,36 +3039,6 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                             </button>
                           </div>
                         </div>
-
-                        {rec.password && (
-                          <div className="p-2.5 bg-amber-500/10 border border-amber-500/30 rounded-xl space-y-1">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] text-amber-300 font-black uppercase flex items-center gap-1">
-                                <Lock className="w-3 h-3 text-amber-400" />
-                                <span>Password</span>
-                              </span>
-                              <div className="flex items-center gap-1">
-                                <button
-                                  onClick={() => togglePasswordVisibility(rec.id)}
-                                  className="text-[10px] text-amber-300 hover:text-white flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/40 cursor-pointer"
-                                >
-                                  {isRevealed ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                                  <span>{isRevealed ? 'Hide' : 'Reveal'}</span>
-                                </button>
-                                <button
-                                  onClick={() => handleCopyCredentials(rec.password || '', rec.id)}
-                                  className="text-[10px] text-amber-300 hover:text-white flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/40 cursor-pointer"
-                                >
-                                  {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                                  <span>{isCopied ? 'Copied' : 'Copy'}</span>
-                                </button>
-                              </div>
-                            </div>
-                            <div className="text-xs font-mono font-bold text-amber-200 tracking-wider break-all select-all pt-0.5">
-                              {isRevealed ? rec.password : '••••••••••••'}
-                            </div>
-                          </div>
-                        )}
 
                         {rec.location &&
                         typeof rec.location.lat === 'number' &&
@@ -3090,14 +3107,21 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                           </div>
                         )}
 
-                        <div className="flex items-center justify-between text-[11px] text-neutral-500 pt-1 border-t border-white/5">
+                        <div className="flex items-center justify-between text-[11px] text-neutral-500 pt-1 border-t border-white/5 gap-2 flex-wrap">
                           <span className="flex items-center gap-1">
                             <Clock className="w-3 h-3" />
                             <span>
                               {rec.timestamp} ({rec.dateFormatted})
                             </span>
                           </span>
-                          <span className="text-emerald-400 font-bold">Saved in DB</span>
+                          <div className="flex items-center gap-2">
+                            {rec.referralSource && (
+                              <span className="text-[11px] font-mono text-neutral-300">
+                                Via {rec.referralSource}
+                              </span>
+                            )}
+                            <span className="text-emerald-400 font-bold">Saved in DB</span>
+                          </div>
                         </div>
                       </div>
                     );
@@ -3829,11 +3853,20 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
 
                 <form onSubmit={handleChangePassword} className="space-y-3 pt-2">
                   <input
-                    type="text"
+                    type="password"
+                    value={currentPasswordInput}
+                    onChange={(e) => setCurrentPasswordInput(e.target.value)}
+                    placeholder="Current operator passcode"
+                    className="w-full bg-black/60 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-[#ffce00]"
+                    autoComplete="current-password"
+                  />
+                  <input
+                    type="password"
                     value={newPasswordInput}
                     onChange={(e) => setNewPasswordInput(e.target.value)}
-                    placeholder="Enter new master passcode (min 4 chars)"
+                    placeholder="Enter new master passcode (min 8 chars)"
                     className="w-full bg-black/60 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-[#ffce00]"
+                    autoComplete="new-password"
                   />
 
                   {passwordChangeError && (
@@ -3851,15 +3884,15 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                   )}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <span className="text-[11px] text-neutral-500 font-mono">
-                      Current Passcode: {masterPassword}
+                    <span className="text-[11px] text-neutral-500">
+                      Protected server-side (passcode is never shown)
                     </span>
                     <button
                       type="submit"
-                      disabled={!newPasswordInput.trim()}
+                      disabled={passwordChangeBusy || !currentPasswordInput.trim() || !newPasswordInput.trim()}
                       className="px-4 py-2 bg-[#ffce00] disabled:opacity-40 text-black font-black text-xs rounded-xl cursor-pointer"
                     >
-                      Save New Passcode
+                      {passwordChangeBusy ? 'Updating...' : 'Save New Passcode'}
                     </button>
                   </div>
                 </form>
@@ -3890,7 +3923,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                           : 'text-neutral-300 hover:text-white'
                       }`}
                     >
-                      grindr.site
+                      www.grindr.site
                     </button>
                     <button
                       type="button"
@@ -3907,75 +3940,203 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                 </div>
 
                 {(() => {
-                  const visitorWebUrl =
+                  const baseWebUrl =
                     qrDestMode === 'live' ? LIVE_WEB_URL : getDefaultWebUrl();
+                  const visitorWebUrl = buildPartnerShareUrl({
+                    baseUrl: baseWebUrl,
+                    utmSource: partnerSource.trim() || undefined,
+                    utmMedium: partnerSource.trim() ? 'partner_listing' : undefined,
+                    utmCampaign: partnerCampaign.trim() || undefined,
+                  });
+                  const partnerHtml = buildPartnerHtmlSnippet({
+                    url: visitorWebUrl,
+                    anchorText: 'Grindr.site – Live Radar & Verified Profiles',
+                    isSponsored: partnerSponsored,
+                  });
+
+                  const referralCounts = new Map<string, number>();
+                  for (const rec of signInRecords) {
+                    if (rec.referralSource) {
+                      referralCounts.set(
+                        rec.referralSource,
+                        (referralCounts.get(rec.referralSource) || 0) + 1
+                      );
+                    }
+                  }
+                  const referralRows = Array.from(referralCounts.entries()).sort(
+                    (a, b) => b[1] - a[1]
+                  );
+
                   return (
-                    <div className="flex flex-col sm:flex-row items-center gap-5 p-4 bg-black/40 border border-white/10 rounded-2xl">
-                      <QrCodeGraphic value={visitorWebUrl} size={160} className="shrink-0" />
-                      <div className="flex-1 w-full space-y-3 min-w-0">
-                        <div className="p-2.5 bg-black/60 border border-white/10 rounded-xl flex items-center justify-between gap-2">
-                          <span className="font-mono text-xs text-amber-300 truncate select-all">
-                            {visitorWebUrl}
-                          </span>
-                          <a
-                            href={visitorWebUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-neutral-400 hover:text-white shrink-0"
-                            title="Open web destination"
+                    <div className="space-y-5">
+                      <div className="flex flex-col sm:flex-row items-center gap-5 p-4 bg-black/40 border border-white/10 rounded-2xl">
+                        <QrCodeGraphic value={visitorWebUrl} size={160} className="shrink-0" />
+                        <div className="flex-1 w-full space-y-3 min-w-0">
+                          <div className="p-2.5 bg-black/60 border border-white/10 rounded-xl flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs text-amber-300 truncate select-all">
+                              {visitorWebUrl}
+                            </span>
+                            <a
+                              href={visitorWebUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-neutral-400 hover:text-white shrink-0"
+                              title="Open web destination"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          </div>
+
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void downloadQrPngCard(visitorWebUrl, 'Grindr Web').then(() => {
+                                  setDownloadedVisitorQr(true);
+                                  window.setTimeout(() => setDownloadedVisitorQr(false), 2500);
+                                });
+                              }}
+                              className="px-4 py-2 bg-[#ffce00] hover:bg-[#ebd200] text-black font-black text-xs rounded-xl cursor-pointer flex items-center gap-1.5"
+                            >
+                              {downloadedVisitorQr ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Saved PNG</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>Download QR PNG</span>
+                                </>
+                              )}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (navigator?.clipboard) {
+                                  void navigator.clipboard.writeText(visitorWebUrl).then(() => {
+                                    setCopiedVisitorQrUrl(true);
+                                    window.setTimeout(() => setCopiedVisitorQrUrl(false), 2500);
+                                  });
+                                }
+                              }}
+                              className="px-4 py-2 bg-white/10 hover:bg-white/15 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center gap-1.5"
+                            >
+                              {copiedVisitorQrUrl ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  <span className="text-emerald-300">Copied URL</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span>Copy Web Link</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* WhatsApp, SMS & OpenGraph Share Preview */}
+                      <div className="pt-4 border-t border-white/10">
+                        <LinkSharePreview url={visitorWebUrl} />
+                      </div>
+
+                      {/* Partner Directory Listing & Referral Builder */}
+                      <div className="pt-4 border-t border-white/10 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h4 className="text-sm font-black text-white">
+                              Partner Listings &amp; Referral Tracking
+                            </h4>
+                            <p className="text-xs text-neutral-400">
+                              Tag directory links cleanly and monitor which partner sources bring visitors.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setPartnerSponsored((v) => !v)}
+                            className="text-[11px] font-mono text-[#ffce00] hover:underline cursor-pointer"
                           >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
+                            {partnerSponsored ? 'Paid / Sponsored (rel="sponsored")' : 'Organic Directory Link'}
+                          </button>
                         </div>
 
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void downloadQrPngCard(visitorWebUrl, 'Grindr Web').then(() => {
-                                setDownloadedVisitorQr(true);
-                                setTimeout(() => setDownloadedVisitorQr(false), 2500);
-                              });
-                            }}
-                            className="px-4 py-2 bg-[#ffce00] hover:bg-[#ebd200] text-black font-black text-xs rounded-xl cursor-pointer flex items-center gap-1.5"
-                          >
-                            {downloadedVisitorQr ? (
-                              <>
-                                <Check className="w-3.5 h-3.5" />
-                                <span>Saved PNG</span>
-                              </>
-                            ) : (
-                              <>
-                                <Download className="w-3.5 h-3.5" />
-                                <span>Download QR PNG</span>
-                              </>
-                            )}
-                          </button>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <div>
+                            <label className="block text-[11px] text-neutral-400 mb-1">
+                              Partner Source (utm_source)
+                            </label>
+                            <input
+                              type="text"
+                              value={partnerSource}
+                              onChange={(e) => setPartnerSource(e.target.value)}
+                              placeholder="directory, partner, instagram..."
+                              className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-[#ffce00]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-neutral-400 mb-1">
+                              Campaign Tag (utm_campaign)
+                            </label>
+                            <input
+                              type="text"
+                              value={partnerCampaign}
+                              onChange={(e) => setPartnerCampaign(e.target.value)}
+                              placeholder="optional campaign name"
+                              className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-[#ffce00]"
+                            />
+                          </div>
+                        </div>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (navigator?.clipboard) {
-                                void navigator.clipboard.writeText(visitorWebUrl).then(() => {
-                                  setCopiedVisitorQrUrl(true);
-                                  setTimeout(() => setCopiedVisitorQrUrl(false), 2500);
-                                });
-                              }
-                            }}
-                            className="px-4 py-2 bg-white/10 hover:bg-white/15 text-white font-bold text-xs rounded-xl cursor-pointer flex items-center gap-1.5"
-                          >
-                            {copiedVisitorQrUrl ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                <span className="text-emerald-300">Copied URL</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Copy Web Link</span>
-                              </>
-                            )}
-                          </button>
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] text-neutral-400">
+                            <span>HTML Embed Snippet for Partner Directories</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (navigator?.clipboard) {
+                                  void navigator.clipboard.writeText(partnerHtml).then(() => {
+                                    setCopiedPartnerHtml(true);
+                                    window.setTimeout(() => setCopiedPartnerHtml(false), 2200);
+                                  });
+                                }
+                              }}
+                              className="text-[#ffce00] hover:underline font-bold cursor-pointer"
+                            >
+                              {copiedPartnerHtml ? 'Copied HTML' : 'Copy HTML'}
+                            </button>
+                          </div>
+                          <pre className="p-2.5 bg-black/60 border border-white/10 rounded-xl text-[11px] font-mono text-neutral-200 whitespace-pre-wrap break-all">
+                            {partnerHtml}
+                          </pre>
+                        </div>
+
+                        <div className="pt-2 space-y-1.5">
+                          <span className="text-[11px] font-bold text-neutral-300 block">
+                            Tracked Partner Arrivals ({referralRows.reduce((s, [, n]) => s + n, 0)})
+                          </span>
+                          {referralRows.length === 0 ? (
+                            <p className="text-xs text-neutral-500">
+                              No partner-tagged arrivals recorded yet. Share a tagged link above to measure incoming traffic by source.
+                            </p>
+                          ) : (
+                            <div className="divide-y divide-white/5 border border-white/10 rounded-xl bg-black/40">
+                              {referralRows.map(([src, count]) => (
+                                <div
+                                  key={src}
+                                  className="px-3 py-2 flex items-center justify-between text-xs"
+                                >
+                                  <span className="font-mono text-neutral-200">{src}</span>
+                                  <span className="font-mono tabular-nums font-bold text-[#ffce00]">
+                                    {count} {count === 1 ? 'visit' : 'visits'}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -3999,13 +4160,13 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
 
                 <div className="p-3 bg-black/50 border border-white/10 rounded-xl flex items-center justify-between gap-2">
                   <span className="font-mono text-xs text-amber-300 truncate select-all">
-                    https://grindr.site/admin
+                    https://www.grindr.site/admin
                   </span>
                   <button
                     onClick={() => {
                       if (navigator?.clipboard) {
                         void navigator.clipboard
-                          .writeText('https://grindr.site/admin')
+                          .writeText('https://www.grindr.site/admin')
                           .then(() => {
                             setCopiedAdminLink(true);
                             setTimeout(() => setCopiedAdminLink(false), 2500);

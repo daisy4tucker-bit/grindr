@@ -1,9 +1,9 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { 
-  Grid, MessageSquare, Star, Sparkles, 
-  SlidersHorizontal, ArrowLeft, Volume2, 
-  Flame, Check, Bell, Shield, LogOut, ChevronRight, Lock, QrCode,
-  Video, Image as ImageIcon, Camera, Plus, ChevronDown, Heart, Clock, Home, MapPin, Globe, Headphones
+import {
+  Grid, MessageSquare, Star, Sparkles,
+  SlidersHorizontal, Volume2,
+  Flame, Lock, QrCode,
+  Video, Image as ImageIcon, Plus, Home, MapPin, Globe
 } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
 import { Profile, ChatMessage, Conversation, FilterState, TapType } from '../types';
@@ -138,12 +138,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
       return true;
     }
   });
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({
-    female: false,
-    gay: false,
-    massage: false,
-    trans: false,
-  });
+  const [selectedCategory, setSelectedCategory] = useState<'all' | 'female' | 'gay' | 'massage' | 'trans'>('all');
 
   useEffect(() => {
     if (language !== 'en') {
@@ -165,13 +160,6 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
     document.addEventListener('mousedown', onOutsideClick);
     return () => document.removeEventListener('mousedown', onOutsideClick);
   }, [showLangMenu]);
-
-  const toggleSection = (key: 'female' | 'gay' | 'massage' | 'trans') => {
-    setOpenSections((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
-  };
 
   // Calculate unread message count across dating profile chats
   const totalUnread = Object.values(conversations).reduce(
@@ -236,6 +224,87 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
 
     return true;
   });
+
+  const categoryCounts = useMemo(() => {
+    let female = 0;
+    let gay = 0;
+    let massage = 0;
+    let trans = 0;
+    for (const p of visibleProfiles) {
+      if (p.tribes.includes('Female Escort')) {
+        female += 1;
+      } else if (p.tribes.includes('Trans')) {
+        trans += 1;
+      } else if (p.tribes.includes('Massage Therapist')) {
+        massage += 1;
+      } else {
+        gay += 1;
+      }
+    }
+    return {
+      all: visibleProfiles.length,
+      female,
+      gay,
+      massage,
+      trans,
+    };
+  }, [visibleProfiles]);
+
+  const categorizedProfiles = useMemo(() => {
+    if (selectedCategory === 'all') return visibleProfiles;
+    if (selectedCategory === 'female') {
+      return visibleProfiles.filter((p) => p.tribes.includes('Female Escort'));
+    }
+    if (selectedCategory === 'trans') {
+      return visibleProfiles.filter((p) => p.tribes.includes('Trans'));
+    }
+    if (selectedCategory === 'massage') {
+      return visibleProfiles.filter((p) => p.tribes.includes('Massage Therapist'));
+    }
+    return visibleProfiles.filter(
+      (p) =>
+        !p.tribes.includes('Female Escort') &&
+        !p.tribes.includes('Trans') &&
+        !p.tribes.includes('Massage Therapist')
+    );
+  }, [visibleProfiles, selectedCategory]);
+
+  const { spotlightProfiles, nearbyGridProfiles } = useMemo(() => {
+    if (activeTab !== 'grid' || categorizedProfiles.length <= 3) {
+      return {
+        spotlightProfiles: [] as Profile[],
+        nearbyGridProfiles: categorizedProfiles,
+      };
+    }
+
+    const vipAndFeatured = categorizedProfiles.filter(
+      (p) => isProfileVip(p) || isProfileFeatured(p)
+    );
+
+    let chosenSpotlight: Profile[];
+    if (vipAndFeatured.length > 0 && vipAndFeatured.length < categorizedProfiles.length) {
+      chosenSpotlight = vipAndFeatured;
+    } else if (vipAndFeatured.length === categorizedProfiles.length) {
+      chosenSpotlight = vipAndFeatured.slice(0, Math.max(1, Math.floor(vipAndFeatured.length / 2)));
+    } else {
+      chosenSpotlight = categorizedProfiles
+        .filter((p) => (p.rating || 0) >= 4.9)
+        .slice(0, Math.min(4, categorizedProfiles.length - 2));
+    }
+
+    if (chosenSpotlight.length === 0) {
+      return {
+        spotlightProfiles: [] as Profile[],
+        nearbyGridProfiles: categorizedProfiles,
+      };
+    }
+
+    const spotlightIds = new Set(chosenSpotlight.map((p) => p.id));
+    return {
+      spotlightProfiles: chosenSpotlight,
+      nearbyGridProfiles: categorizedProfiles.filter((p) => !spotlightIds.has(p.id)),
+    };
+  }, [activeTab, categorizedProfiles]);
 
   return (
     <div className="flex h-[100dvh] w-full max-w-full bg-[#0d0d0f] text-white overflow-hidden select-none">
@@ -318,13 +387,8 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           <button
             onClick={() => {
               setActiveTab('grid');
+              setSelectedCategory('all');
               setSearchQuery('');
-              setOpenSections({
-                female: false,
-                gay: false,
-                massage: false,
-                trans: false,
-              });
               onCloseChat();
             }}
             className="w-10 h-10 rounded-xl text-neutral-400 hover:text-white hover:bg-white/5 flex items-center justify-center transition-colors"
@@ -340,32 +404,25 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
       {/* ============================================================ */}
       <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
         {/* Top App Bar */}
-        <header className="px-3 sm:px-6 py-2.5 sm:py-3 bg-[#141416] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 relative z-30">
-          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+        <header className="px-3 sm:px-6 py-2.5 sm:py-3 bg-[#141416] border-b border-white/10 flex items-center justify-between gap-3 shrink-0 relative z-30">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               onClick={() => {
                 setActiveTab('grid');
+                setSelectedCategory('all');
                 setSearchQuery('');
-                setOpenSections({
-                  female: false,
-                  gay: false,
-                  massage: false,
-                  trans: false,
-                });
                 onCloseChat();
               }}
-              className="px-2.5 sm:px-3 py-1.5 min-h-[40px] bg-white/10 hover:bg-[#ffce00] hover:text-black text-white border border-white/20 rounded-full transition-colors flex items-center gap-1.5 text-xs font-extrabold cursor-pointer shrink-0"
+              className="px-2 py-1.5 min-h-[40px] rounded-xl text-white hover:text-[#ffce00] transition-colors flex items-center gap-2 text-sm font-bold cursor-pointer shrink-0 whitespace-nowrap"
               title={t('Home')}
             >
-              <Home className="w-4 h-4 shrink-0" />
+              <Home className="w-4 h-4 text-[#ffce00] shrink-0" />
               <span>{t('Home')}</span>
             </button>
-
-            {/* Live Radar status */}
-            <div className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 min-h-[36px] bg-white/5 border border-white/10 rounded-full text-xs truncate">
-              <span className="w-2 h-2 rounded-full bg-[#00e676] animate-pulse shrink-0" />
-              <span className="font-extrabold text-white truncate">{t('Live Radar')}</span>
-            </div>
+            <span className="hidden sm:inline text-neutral-600 select-none" aria-hidden="true">·</span>
+            <span className="hidden sm:inline text-xs font-medium text-neutral-400 truncate">
+              {t('Live Radar')}
+            </span>
           </div>
 
           {/* Filter, Language & Unlimited tools */}
@@ -460,10 +517,10 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
 
             <button
               onClick={onOpenUnlimited}
-              className="px-2.5 sm:px-3 py-2 min-h-[40px] bg-[#ffce00]/20 hover:bg-[#ffce00]/30 text-[#ffce00] border border-[#ffce00]/40 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
+              className="px-3 sm:px-3.5 py-2 min-h-[40px] bg-[#ffce00] hover:bg-[#ebd200] text-black rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               title={t('UNLIMITED')}
             >
-              <Sparkles className="w-4 h-4" />
+              <Sparkles className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{t('UNLIMITED')}</span>
             </button>
           </div>
@@ -477,532 +534,249 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           {(activeTab === 'grid' || activeTab === 'favorites') && (
             <div className="flex-1 flex overflow-hidden">
               {/* Profile Grid Scroll Area */}
-              <div className="flex-1 overflow-y-auto p-3 sm:p-5 pb-28 md:pb-20">
-                {/* Live Profiles Carousel (1.7s) - Displayed before Nearby container */}
-                <div className="mb-3.5">
+              <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 pb-32 md:pb-24 space-y-6">
+                {/* VIP & Featured Spotlight Strip (never duplicated in Nearby grid below) */}
+                {activeTab === 'grid' && spotlightProfiles.length > 0 && (
                   <ProfileCarousel
-                    profiles={visibleProfiles}
+                    profiles={spotlightProfiles}
                     onSelectProfile={onSelectProfile}
+                    title="VIP & Featured"
                   />
-                </div>
+                )}
 
-                {/* Status Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-4 px-1 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-[#00e676]" />
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-white font-extrabold">
-                      <MapPin className="w-3.5 h-3.5 text-[#ffce00] shrink-0" />
-                      <span>{t('Nearby')}</span>
-                      <span className="text-[11px] font-bold text-[#ffce00] tabular-nums">
-                        {visibleProfiles.length}
+                {/* Unified Nearby Header + Category Filter Tabs */}
+                <section
+                  aria-label={t('Nearby')}
+                  className={`space-y-4 ${
+                    activeTab === 'grid' && spotlightProfiles.length > 0
+                      ? 'border-t border-white/10 pt-5'
+                      : ''
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-baseline gap-2.5">
+                      <h1 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                        {activeTab === 'favorites' ? 'Starred' : t('Nearby')}
+                      </h1>
+                      <span className="text-xs text-neutral-400 tabular-nums">
+                        {nearbyGridProfiles.length} {nearbyGridProfiles.length === 1 ? 'profile' : 'profiles'}
                       </span>
-                    </span>
-                  </div>
+                    </div>
 
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {visitorLocationStatus !== 'granted' && onRequestVisitorLocation && (
-                      <button
-                        type="button"
-                        onClick={onRequestVisitorLocation}
-                        className="px-2.5 py-1.5 min-h-[34px] rounded-full bg-[#ffce00]/15 hover:bg-[#ffce00]/25 text-[#ffce00] border border-[#ffce00]/30 text-[10px] font-extrabold flex items-center gap-1 cursor-pointer transition-colors"
-                        title={t('Enable GPS')}
-                      >
-                        <MapPin className="w-3 h-3 text-[#ffce00]" />
-                        <span>{t('Enable GPS')}</span>
-                      </button>
-                    )}
-
-                    {myProfile.incognito && (
-                      <span className="px-2 py-0.5 bg-amber-950/40 border border-amber-500/30 text-amber-400 font-bold text-[10px] rounded-md">
-                        👻 {t('Ghost Mode Active')}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Profiles Grid */}
-                {visibleProfiles.length === 0 ? (
-                  <div className="text-center py-20 bg-white/3 rounded-3xl border border-white/5 p-8">
-                    <p className="text-neutral-400 text-sm">No profiles match your current filter settings.</p>
-                    <button
-                      onClick={onOpenFilters}
-                      className="mt-3 px-4 py-2 bg-[#ffce00] text-black font-bold text-xs rounded-xl"
-                    >
-                      Adjust Filters
-                    </button>
-                  </div>
-                ) : (
-                  <div className="w-full space-y-4 pb-6">
-                    {/* Female Escorts Section */}
-                    {(() => {
-                      const femaleProfiles = profiles.filter(p => p.tribes.includes('Female Escort'));
-                      const isExpanded = !!openSections.female;
-                      return (
-                        <div className="w-full bg-[#141417]/90 border border-white/10 rounded-2xl overflow-hidden shadow-lg transition-all">
-                          <button
-                            type="button"
-                            onClick={() => toggleSection('female')}
-                            className="w-full px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between text-left hover:bg-white/5 transition-colors cursor-pointer group"
-                            aria-expanded={isExpanded}
-                          >
-                            <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0">
-                                <Sparkles className="w-5 h-5 fill-purple-400" />
-                              </div>
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-sm sm:text-base font-black text-white tracking-wide uppercase">
-                                    {t('FEMALE ESCORTS')}
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 text-[10px] font-black tabular-nums">
-                                    {femaleProfiles.length}
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-neutral-400 font-medium">
-                                  {isExpanded ? t('Click to collapse section') : t('Click to drop down and view profiles')}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-neutral-400 group-hover:text-white transition-colors hidden sm:inline">
-                                {isExpanded ? t('Collapse') : t('Expand')}
-                              </span>
-                              <div className={`w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center transition-transform duration-300 ${isExpanded ? 'rotate-180 bg-purple-500/20 border-purple-400/40 text-purple-300' : 'text-neutral-300'}`}>
-                                <ChevronDown className="w-4 h-4 stroke-[2.5]" />
-                              </div>
-                            </div>
-                          </button>
-
-                          {isExpanded && (
-                            <div className="p-3 sm:p-5 pt-0 border-t border-white/5 animate-in fade-in duration-200">
-                              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3 mt-3.5">
-                                {femaleProfiles.map(p => (
-                                  <div
-                                    key={p.id}
-                                    onClick={() => onSelectProfile(p)}
-                                    className="group relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 hover:border-purple-400 transition-all duration-200 cursor-pointer shadow-md hover:scale-102 hover:shadow-xl hover:shadow-purple-500/15"
-                                  >
-                                    <img
-                                      src={p.image}
-                                      alt={p.name}
-                                      referrerPolicy="no-referrer"
-                                      className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
-                                    />
-                                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent pointer-events-none" />
-
-                                    <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-1 max-w-[55%] pointer-events-none">
-                                      <span className="px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-white/10 text-[9px] font-bold text-neutral-200 truncate max-w-full">
-                                        {p.distance}
-                                      </span>
-                                      <div className="flex items-center gap-1 flex-wrap">
-                                        {isProfileVip(p) && <ProfileTierBadge type="vip" compact />}
-                                        {isProfileFeatured(p) && <ProfileTierBadge type="featured" compact />}
-                                        <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
-                                          <Camera className="w-2.5 h-2.5" />
-                                          <span>{Math.max(1, Array.isArray(p.album) ? p.album.filter(Boolean).length : 1)}</span>
-                                          <Lock className="w-2 h-2 text-amber-400" />
-                                        </span>
-                                      </div>
-                                    </div>
-
-                                    {isProfilePhotoVerified(p) && (
-                                      <IdVerifiedBadge variant="overlay" className="absolute top-2 right-2 z-10" />
-                                    )}
-
-                                    <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 pointer-events-none">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className={`w-2 h-2 rounded-full shrink-0 ${p.availabilityStatus === 'in_session' ? 'bg-amber-400' : p.availabilityStatus === 'offline' || !p.isOnline ? 'bg-neutral-500' : 'bg-[#00e676]'}`} />
-                                        <span className="text-white font-extrabold text-xs sm:text-sm truncate drop-shadow-sm">
-                                          {p.name}, {p.age}
-                                        </span>
-                                        {isProfilePhotoVerified(p) && <IdVerifiedBadge variant="icon" />}
-                                      </div>
-                                      <div className="flex items-center justify-between gap-1.5 mt-0.5">
-                                        {p.headline ? (
-                                          <p className="text-[10px] text-neutral-300 truncate font-medium opacity-90">
-                                            {t(p.headline)}
-                                          </p>
-                                        ) : <span />}
-                                        {typeof p.rating === 'number' && (
-                                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#ffce00] shrink-0 tabular-nums">
-                                            <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
-                                            <span>{p.rating.toFixed(1)}</span>
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {/* Gay Section */}
-                    {(() => {
-                      const gayProfiles = profiles
-                        .filter(p => !p.tribes.includes('Trans') && !p.tribes.includes('Massage Therapist') && !p.tribes.includes('Female Escort'))
-                        .filter((p, index, self) => index === self.findIndex((t) => t.id === p.id));
-                      const isExpanded = !!openSections.gay;
-                      return (
-                        <div className="w-full bg-[#141417]/90 border border-white/10 rounded-2xl overflow-hidden shadow-lg transition-all">
-                          <button
-                            type="button"
-                            onClick={() => toggleSection('gay')}
-                            className="w-full px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between text-left hover:bg-white/5 transition-colors cursor-pointer group"
-                            aria-expanded={isExpanded}
-                          >
-                            <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-xl bg-[#ffce00]/15 text-[#ffce00] flex items-center justify-center shrink-0">
-                                <Flame className="w-5 h-5 fill-[#ffce00]" />
-                              </div>
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-sm sm:text-base font-black text-white tracking-wide uppercase">
-                                    {t('GAY PROFILES')}
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded-full bg-[#ffce00]/20 text-[#ffce00] text-[10px] font-black tabular-nums">
-                                    {gayProfiles.length}
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-neutral-400 font-medium">
-                                  {isExpanded ? t('Click to collapse section') : t('Click to drop down and view profiles')}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-neutral-400 group-hover:text-white transition-colors hidden sm:inline">
-                                {isExpanded ? t('Collapse') : t('Expand')}
-                              </span>
-                              <div className={`w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center transition-transform duration-300 ${isExpanded ? 'rotate-180 bg-[#ffce00]/20 border-[#ffce00]/40 text-[#ffce00]' : 'text-neutral-300'}`}>
-                                <ChevronDown className="w-4 h-4 stroke-[2.5]" />
-                              </div>
-                            </div>
-                          </button>
-
-                          {isExpanded && (
-                            <div className="p-3 sm:p-5 pt-0 border-t border-white/5 animate-in fade-in duration-200">
-                              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3 mt-3.5">
-                                {gayProfiles.map(p => (
-                                  <div
-                                    key={p.id}
-                                    onClick={() => onSelectProfile(p)}
-                                    className="group relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 hover:border-[#ffce00] transition-all duration-200 cursor-pointer shadow-md hover:scale-102 hover:shadow-xl hover:shadow-[#ffce00]/15"
-                                  >
-                                    <img
-                                      src={p.image}
-                                      alt={p.name}
-                                      referrerPolicy="no-referrer"
-                                      className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
-                                    />
-                                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent pointer-events-none" />
-
-                                    <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-1 max-w-[55%] pointer-events-none">
-                                      <span className="px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-white/10 text-[9px] font-bold text-neutral-200 truncate max-w-full">
-                                        {p.distance}
-                                      </span>
-                                      <div className="flex items-center gap-1 flex-wrap">
-                                        {isProfileVip(p) && <ProfileTierBadge type="vip" compact />}
-                                        {isProfileFeatured(p) && <ProfileTierBadge type="featured" compact />}
-                                        <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
-                                          <Camera className="w-2.5 h-2.5" />
-                                          <span>{Math.max(1, Array.isArray(p.album) ? p.album.filter(Boolean).length : 1)}</span>
-                                          <Lock className="w-2 h-2 text-amber-400" />
-                                        </span>
-                                      </div>
-                                    </div>
-
-                                    {isProfilePhotoVerified(p) && (
-                                      <IdVerifiedBadge variant="overlay" className="absolute top-2 right-2 z-10" />
-                                    )}
-
-                                    <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 pointer-events-none">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className={`w-2 h-2 rounded-full shrink-0 ${p.availabilityStatus === 'in_session' ? 'bg-amber-400' : p.availabilityStatus === 'offline' || !p.isOnline ? 'bg-neutral-500' : 'bg-[#00e676]'}`} />
-                                        <span className="text-white font-extrabold text-xs sm:text-sm truncate drop-shadow-sm">
-                                          {p.name}, {p.age}
-                                        </span>
-                                        {isProfilePhotoVerified(p) && <IdVerifiedBadge variant="icon" />}
-                                      </div>
-                                      <div className="flex items-center justify-between gap-1.5 mt-0.5">
-                                        {p.headline ? (
-                                          <p className="text-[10px] text-neutral-300 truncate font-medium opacity-90">
-                                            {t(p.headline)}
-                                          </p>
-                                        ) : <span />}
-                                        {typeof p.rating === 'number' && (
-                                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#ffce00] shrink-0 tabular-nums">
-                                            <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
-                                            <span>{p.rating.toFixed(1)}</span>
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {/* Massage Therapist Section */}
-                    {(() => {
-                      const massageProfiles = profiles.filter(p => p.tribes.includes('Massage Therapist'));
-                      const isExpanded = !!openSections.massage;
-                      return (
-                        <div className="w-full bg-[#141417]/90 border border-white/10 rounded-2xl overflow-hidden shadow-lg transition-all">
-                          <button
-                            type="button"
-                            onClick={() => toggleSection('massage')}
-                            className="w-full px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between text-left hover:bg-white/5 transition-colors cursor-pointer group"
-                            aria-expanded={isExpanded}
-                          >
-                            <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-                                <Heart className="w-5 h-5 fill-emerald-400" />
-                              </div>
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-sm sm:text-base font-black text-white tracking-wide uppercase">
-                                    {t('MASSAGE THERAPISTS')}
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black tabular-nums">
-                                    {massageProfiles.length}
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-neutral-400 font-medium">
-                                  {isExpanded ? t('Click to collapse section') : t('Click to drop down and view profiles')}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-neutral-400 group-hover:text-white transition-colors hidden sm:inline">
-                                {isExpanded ? t('Collapse') : t('Expand')}
-                              </span>
-                              <div className={`w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center transition-transform duration-300 ${isExpanded ? 'rotate-180 bg-emerald-500/20 border-emerald-400/40 text-emerald-300' : 'text-neutral-300'}`}>
-                                <ChevronDown className="w-4 h-4 stroke-[2.5]" />
-                              </div>
-                            </div>
-                          </button>
-
-                          {isExpanded && (
-                            <div className="p-3 sm:p-5 pt-0 border-t border-white/5 animate-in fade-in duration-200">
-                              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3 mt-3.5">
-                                {massageProfiles.map(p => (
-                                  <div
-                                    key={p.id}
-                                    onClick={() => onSelectProfile(p)}
-                                    className="group relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 hover:border-emerald-400 transition-all duration-200 cursor-pointer shadow-md hover:scale-102 hover:shadow-xl hover:shadow-emerald-500/15"
-                                  >
-                                    <img
-                                      src={p.image}
-                                      alt={p.name}
-                                      referrerPolicy="no-referrer"
-                                      className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
-                                    />
-                                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent pointer-events-none" />
-
-                                    <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-1 max-w-[55%] pointer-events-none">
-                                      <span className="px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-white/10 text-[9px] font-bold text-neutral-200 truncate max-w-full">
-                                        {p.distance}
-                                      </span>
-                                      <div className="flex items-center gap-1 flex-wrap">
-                                        {isProfileVip(p) && <ProfileTierBadge type="vip" compact />}
-                                        {isProfileFeatured(p) && <ProfileTierBadge type="featured" compact />}
-                                        <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
-                                          <Camera className="w-2.5 h-2.5" />
-                                          <span>{Math.max(1, Array.isArray(p.album) ? p.album.filter(Boolean).length : 1)}</span>
-                                          <Lock className="w-2 h-2 text-amber-400" />
-                                        </span>
-                                      </div>
-                                    </div>
-
-                                    {isProfilePhotoVerified(p) && (
-                                      <IdVerifiedBadge variant="overlay" className="absolute top-2 right-2 z-10" />
-                                    )}
-
-                                    <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 pointer-events-none">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className={`w-2 h-2 rounded-full shrink-0 ${p.availabilityStatus === 'in_session' ? 'bg-amber-400' : p.availabilityStatus === 'offline' || !p.isOnline ? 'bg-neutral-500' : 'bg-[#00e676]'}`} />
-                                        <span className="text-white font-extrabold text-xs sm:text-sm truncate drop-shadow-sm">
-                                          {p.name}, {p.age}
-                                        </span>
-                                        {isProfilePhotoVerified(p) && <IdVerifiedBadge variant="icon" />}
-                                      </div>
-                                      <div className="flex items-center justify-between gap-1.5 mt-0.5">
-                                        {p.headline ? (
-                                          <p className="text-[10px] text-neutral-300 truncate font-medium opacity-90">
-                                            {t(p.headline)}
-                                          </p>
-                                        ) : <span />}
-                                        {typeof p.rating === 'number' && (
-                                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#ffce00] shrink-0 tabular-nums">
-                                            <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
-                                            <span>{p.rating.toFixed(1)}</span>
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
-
-                    {/* Trans Section */}
-                    {(() => {
-                      const transProfiles = profiles.filter(p => p.tribes.includes('Trans'));
-                      const isExpanded = !!openSections.trans;
-                      return (
-                        <div className="w-full bg-[#141417]/90 border border-white/10 rounded-2xl overflow-hidden shadow-lg transition-all">
-                          <button
-                            type="button"
-                            onClick={() => toggleSection('trans')}
-                            className="w-full px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between text-left hover:bg-white/5 transition-colors cursor-pointer group"
-                            aria-expanded={isExpanded}
-                          >
-                            <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-xl bg-pink-500/15 text-pink-400 flex items-center justify-center shrink-0">
-                                <Sparkles className="w-5 h-5 fill-pink-400" />
-                              </div>
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <span className="text-sm sm:text-base font-black text-white tracking-wide uppercase">
-                                    {t('TRANS ESCORTS & PROFILES')}
-                                  </span>
-                                  <span className="px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-300 text-[10px] font-black tabular-nums">
-                                    {transProfiles.length}
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-neutral-400 font-medium">
-                                  {isExpanded ? t('Click to collapse section') : t('Click to drop down and view profiles')}
-                                </p>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              <span className="text-xs font-bold text-neutral-400 group-hover:text-white transition-colors hidden sm:inline">
-                                {isExpanded ? t('Collapse') : t('Expand')}
-                              </span>
-                              <div className={`w-8 h-8 rounded-full bg-white/5 border border-white/10 flex items-center justify-center transition-transform duration-300 ${isExpanded ? 'rotate-180 bg-pink-500/20 border-pink-400/40 text-pink-300' : 'text-neutral-300'}`}>
-                                <ChevronDown className="w-4 h-4 stroke-[2.5]" />
-                              </div>
-                            </div>
-                          </button>
-
-                          {isExpanded && (
-                            <div className="p-3 sm:p-5 pt-0 border-t border-white/5 animate-in fade-in duration-200">
-                              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3 mt-3.5">
-                                {transProfiles.map(p => (
-                                  <div
-                                    key={p.id}
-                                    onClick={() => onSelectProfile(p)}
-                                    className="group relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/15 hover:border-pink-400 transition-all duration-200 cursor-pointer shadow-md hover:scale-102 hover:shadow-xl hover:shadow-pink-500/15"
-                                  >
-                                    <img
-                                      src={p.image}
-                                      alt={p.name}
-                                      referrerPolicy="no-referrer"
-                                      className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
-                                    />
-                                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent pointer-events-none" />
-
-                                    <div className="absolute top-2 left-2 z-10 flex flex-col items-start gap-1 max-w-[55%] pointer-events-none">
-                                      <span className="px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-white/10 text-[9px] font-bold text-neutral-200 truncate max-w-full">
-                                        {p.distance}
-                                      </span>
-                                      <div className="flex items-center gap-1 flex-wrap">
-                                        {isProfileVip(p) && <ProfileTierBadge type="vip" compact />}
-                                        {isProfileFeatured(p) && <ProfileTierBadge type="featured" compact />}
-                                        <span className="px-1.5 py-0.5 rounded-md bg-black/80 backdrop-blur-sm border border-amber-500/35 text-[9px] font-black text-[#ffce00] flex items-center gap-1 shadow-sm">
-                                          <Camera className="w-2.5 h-2.5" />
-                                          <span>{Math.max(1, Array.isArray(p.album) ? p.album.filter(Boolean).length : 1)}</span>
-                                          <Lock className="w-2 h-2 text-amber-400" />
-                                        </span>
-                                      </div>
-                                    </div>
-
-                                    {isProfilePhotoVerified(p) && (
-                                      <IdVerifiedBadge variant="overlay" className="absolute top-2 right-2 z-10" />
-                                    )}
-
-                                    <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 pointer-events-none">
-                                      <div className="flex items-center gap-1.5">
-                                        <span className={`w-2 h-2 rounded-full shrink-0 ${p.availabilityStatus === 'in_session' ? 'bg-amber-400' : p.availabilityStatus === 'offline' || !p.isOnline ? 'bg-neutral-500' : 'bg-[#00e676]'}`} />
-                                        <span className="text-white font-extrabold text-xs sm:text-sm truncate drop-shadow-sm">
-                                          {p.name}, {p.age}
-                                        </span>
-                                        {isProfilePhotoVerified(p) && <IdVerifiedBadge variant="icon" />}
-                                      </div>
-                                      <div className="flex items-center justify-between gap-1.5 mt-0.5">
-                                        {p.headline ? (
-                                          <p className="text-[10px] text-neutral-300 truncate font-medium opacity-90">
-                                            {t(p.headline)}
-                                          </p>
-                                        ) : <span />}
-                                        {typeof p.rating === 'number' && (
-                                          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#ffce00] shrink-0 tabular-nums">
-                                            <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
-                                            <span>{p.rating.toFixed(1)}</span>
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })()}
-                    {activeTab === 'grid' && (
-                      <footer className="mt-8 pt-5 pb-4 px-2 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-neutral-500">
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      {visitorLocationStatus !== 'granted' && onRequestVisitorLocation && (
                         <button
                           type="button"
-                          onClick={handleSecretAccessClick}
-                          className="text-center sm:text-left hover:text-neutral-400 transition-colors cursor-default select-none bg-transparent border-0 p-0 text-[11px] text-neutral-500"
+                          onClick={onRequestVisitorLocation}
+                          className="px-3 py-1.5 min-h-[36px] rounded-xl bg-[#ffce00]/15 hover:bg-[#ffce00]/25 text-[#ffce00] border border-[#ffce00]/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                          title={t('Enable GPS')}
                         >
-                          © 2026 Grindr LLC. All rights reserved.
+                          <MapPin className="w-3.5 h-3.5 text-[#ffce00]" />
+                          <span>{t('Enable GPS')}</span>
                         </button>
-                        {onOpenInfo && (
-                          <div className="flex items-center flex-wrap justify-center gap-4">
-                            <button
-                              type="button"
-                              onClick={() => onOpenInfo('guidelines')}
-                              className="hover:text-[#ffce00] transition-colors cursor-pointer"
-                            >
-                              Guidelines
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onOpenInfo('terms')}
-                              className="hover:text-[#ffce00] transition-colors cursor-pointer"
-                            >
-                              Terms
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onOpenInfo('privacy')}
-                              className="hover:text-[#ffce00] transition-colors cursor-pointer"
-                            >
-                              Privacy
-                            </button>
-                          </div>
-                        )}
-                      </footer>
-                    )}
+                      )}
+
+                      {myProfile.incognito && (
+                        <span className="text-xs font-semibold text-amber-400">
+                          {t('Ghost Mode Active')}
+                        </span>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Single Clean Category Filter Bar */}
+                  <div
+                    role="tablist"
+                    aria-label="Profile categories"
+                    className="flex items-center gap-1 p-1 rounded-xl bg-[#161619] border border-white/10 overflow-x-auto no-scrollbar w-full sm:w-fit"
+                  >
+                    {(
+                      [
+                        { id: 'all', label: t('All'), count: categoryCounts.all },
+                        { id: 'female', label: t('Female'), count: categoryCounts.female },
+                        { id: 'gay', label: t('Gay'), count: categoryCounts.gay },
+                        { id: 'massage', label: t('Massage'), count: categoryCounts.massage },
+                        { id: 'trans', label: t('Trans'), count: categoryCounts.trans },
+                      ] as const
+                    ).map((cat) => {
+                      const isActive = selectedCategory === cat.id;
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => setSelectedCategory(cat.id)}
+                          className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                            isActive
+                              ? 'bg-[#ffce00] text-black font-bold'
+                              : 'text-neutral-300 hover:text-white hover:bg-white/5'
+                          }`}
+                        >
+                          <span>{cat.label}</span>
+                          <span
+                            className={`text-[11px] tabular-nums ${
+                              isActive ? 'text-black/75 font-bold' : 'text-neutral-500'
+                            }`}
+                          >
+                            {cat.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Direct Nearby Profile Grid */}
+                  {nearbyGridProfiles.length === 0 ? (
+                    <div className="text-center py-16 rounded-2xl border border-white/10 bg-[#141417] p-6 space-y-3">
+                      <p className="text-neutral-400 text-sm">
+                        {activeTab === 'favorites'
+                          ? 'No starred profiles in this category yet.'
+                          : 'No profiles match your current filter settings.'}
+                      </p>
+                      <div className="flex items-center justify-center gap-2">
+                        {selectedCategory !== 'all' && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedCategory('all')}
+                            className="px-4 py-2 min-h-[40px] bg-white/10 hover:bg-white/15 text-white font-semibold text-xs rounded-xl cursor-pointer transition-colors"
+                          >
+                            Show All Categories
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={onOpenFilters}
+                          className="px-4 py-2 min-h-[40px] bg-[#ffce00] hover:bg-[#ebd200] text-black font-bold text-xs rounded-xl cursor-pointer transition-colors"
+                        >
+                          Adjust Filters
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+                      {nearbyGridProfiles.map((p) => {
+                        const isOnlineNow =
+                          p.isOnline &&
+                          p.availabilityStatus !== 'offline' &&
+                          p.availabilityStatus !== 'in_session';
+                        const isInSession = p.availabilityStatus === 'in_session';
+
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => onSelectProfile(p)}
+                            className="group relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-[#ffce00]/75 transition-colors duration-200 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffce00]"
+                          >
+                            <img
+                              src={p.image}
+                              alt={p.name}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).src = '/assets/images/portrait_alei_main.jpg';
+                              }}
+                              className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
+                            />
+                            <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
+
+                            <div className="absolute top-2.5 left-2.5 right-2.5 z-10 flex items-center justify-between gap-1 pointer-events-none">
+                              {isOnlineNow ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-emerald-400/35 text-[9px] font-bold text-[#00e676] whitespace-nowrap">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#00e676] shrink-0" />
+                                  <span>Online Now</span>
+                                </span>
+                              ) : isInSession ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-amber-400/35 text-[9px] font-bold text-amber-300 whitespace-nowrap">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                                  <span>Busy</span>
+                                </span>
+                              ) : (
+                                <span />
+                              )}
+
+                              {(isProfileVip(p) || isProfileFeatured(p)) && (
+                                <div className="shrink-0">
+                                  {isProfileVip(p) ? (
+                                    <ProfileTierBadge type="vip" compact />
+                                  ) : (
+                                    <ProfileTierBadge type="featured" compact />
+                                  )}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="absolute bottom-2.5 left-3 right-3 z-10 pointer-events-none">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-white font-bold text-xs sm:text-sm truncate">
+                                  {p.name}, {p.age}
+                                </span>
+                                {isProfilePhotoVerified(p) && <IdVerifiedBadge variant="icon" />}
+                              </div>
+                              <div className="flex items-center justify-between gap-1.5 mt-0.5 text-[11px] text-neutral-300">
+                                <span className="truncate">{p.distance}</span>
+                                {typeof p.rating === 'number' && (
+                                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#ffce00] shrink-0 tabular-nums">
+                                    <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
+                                    <span>{p.rating.toFixed(1)}</span>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                {activeTab === 'grid' && (
+                  <footer className="mt-8 pt-6 pb-4 border-t border-white/10 space-y-4 text-[11px] text-neutral-500">
+                    <section aria-label="About Grindr Web on www.grindr.site" className="space-y-1.5 text-left max-w-3xl">
+                      <h2 className="text-xs font-semibold text-neutral-300">
+                        www.grindr.site · Live Radar, Verified Profiles &amp; Private Web Chat
+                      </h2>
+                      <p className="text-[11px] text-neutral-400 leading-relaxed">
+                        Browse photo-verified nearby profiles on <strong className="text-neutral-200">www.grindr.site</strong> with real-time proximity radar, live availability updates, verified member reviews, and instant private messaging across mobile and desktop browsers.
+                      </p>
+                    </section>
+
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={handleSecretAccessClick}
+                        className="text-center sm:text-left hover:text-neutral-400 transition-colors cursor-default select-none bg-transparent border-0 p-0 text-[11px] text-neutral-500"
+                      >
+                        © 2026 Grindr LLC · www.grindr.site. All rights reserved.
+                      </button>
+                      {onOpenInfo && (
+                        <div className="flex items-center flex-wrap justify-center gap-4">
+                          <button
+                            type="button"
+                            onClick={() => onOpenInfo('guidelines')}
+                            className="hover:text-[#ffce00] transition-colors cursor-pointer"
+                          >
+                            Guidelines
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenInfo('terms')}
+                            className="hover:text-[#ffce00] transition-colors cursor-pointer"
+                          >
+                            Terms
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenInfo('privacy')}
+                            className="hover:text-[#ffce00] transition-colors cursor-pointer"
+                          >
+                            Privacy
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </footer>
                 )}
               </div>
 

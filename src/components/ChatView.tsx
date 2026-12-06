@@ -92,6 +92,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const recordingTimerRef = useRef<number | null>(null);
   const recordingSecondsRef = useRef<number>(0);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const createdObjectUrlsRef = useRef<string[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
@@ -115,6 +116,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
       }
+      for (const url of createdObjectUrlsRef.current) {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // ignore
+        }
+      }
+      createdObjectUrlsRef.current = [];
     };
   }, []);
 
@@ -214,7 +223,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
       };
       reader.readAsDataURL(file);
     } else {
-      sendVideo(URL.createObjectURL(file));
+      const objUrl = URL.createObjectURL(file);
+      createdObjectUrlsRef.current.push(objUrl);
+      sendVideo(objUrl);
     }
     e.target.value = '';
   };

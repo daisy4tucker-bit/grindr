@@ -57,6 +57,8 @@ import {
   seedServerProfilesIfEmpty,
   syncConversationMetaToServer,
   submitProfileReviewToServer,
+  getAdminAuthToken,
+  subscribeAdminAuthChange,
   VisitorSession,
 } from './utils/chatSync';
 import { sortMessagesByTime } from './utils/timeUtils';
@@ -79,6 +81,10 @@ import {
   saveReviewToFirestore,
 } from './services/firestoreSync';
 import { useTranslation } from './utils/i18n';
+import {
+  captureReferralAttributionFromLocation,
+  getStoredReferralAttribution,
+} from './utils/referralTracking';
 
 const DEFAULT_FILTERS: FilterState = {
   onlineOnly: false,
@@ -563,6 +569,8 @@ export default function App() {
     }
     return {};
   });
+  const adminConversationsRef = useRef(adminConversations);
+  adminConversationsRef.current = adminConversations;
 
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [myProfile, setMyProfile] = useState<MyProfileData>(() => {
@@ -591,6 +599,16 @@ export default function App() {
   const [isMyProfileModalOpen, setIsMyProfileModalOpen] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState(() => isAdminRouteActive());
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() =>
+    Boolean(getAdminAuthToken())
+  );
+
+  useEffect(() => {
+    setIsAdminAuthenticated(Boolean(getAdminAuthToken()));
+    return subscribeAdminAuthChange((authed) => {
+      setIsAdminAuthenticated(authed);
+    });
+  }, []);
 
   const handleCloseAdminConsole = useCallback(() => {
     setIsAdminConsoleOpen(false);
@@ -668,29 +686,34 @@ export default function App() {
   });
 
   const [signInRecords, setSignInRecords] = useState<SignInRecord[]>(() => {
-    const saved = localStorage.getItem('grindr_admin_signin_records');
-    if (saved) {
-      try {
+    try {
+      const saved = localStorage.getItem('grindr_admin_signin_records');
+      if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed.filter(
-            (r) => r && r.id !== 'rec-init-01' && r.emailOrPhone !== 'alex.demo@web.app'
-          );
+          return parsed
+            .filter(
+              (r) => r && r.id !== 'rec-init-01' && r.emailOrPhone !== 'alex.demo@web.app'
+            )
+            .map((r) => {
+              const { password: _drop, ...safeRec } = r as SignInRecord & { password?: string };
+              return safeRec;
+            });
         }
-      } catch {
-        /* ignore */
       }
+    } catch {
+      /* ignore */
     }
     return [];
   });
+  const signInRecordsRef = useRef(signInRecords);
+  signInRecordsRef.current = signInRecords;
 
   const [isTyping, setIsTyping] = useState<Record<string, boolean>>({});
   const activeChatProfileRef = useRef(activeChatProfile);
   activeChatProfileRef.current = activeChatProfile;
   const isCustomerServiceOpenRef = useRef(isCustomerServiceOpen);
   isCustomerServiceOpenRef.current = isCustomerServiceOpen;
-
-
 
   // Visitor Location Access - Prompt on website visitation
   const [visitorLocationStatus, setVisitorLocationStatus] = useState<
@@ -705,140 +728,164 @@ export default function App() {
     return 'prompt';
   });
 
+  const locationCaptureInFlightRef = useRef(false);
+  const gpsSignInSentRef = useRef(false);
+
   const handleRequestVisitorLocation = useCallback(() => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setVisitorLocationStatus('unavailable');
+    setVisitorLocationStatus('granted');
+    try {
+      localStorage.setItem('grindr_visitor_location_status', 'granted');
+    } catch {
+      /* ignore */
+    }
+
+    if (
+      locationCaptureInFlightRef.current ||
+      typeof navigator === 'undefined' ||
+      !navigator.geolocation
+    ) {
       return;
     }
 
-    setVisitorLocationStatus('requesting');
-
+    locationCaptureInFlightRef.current = true;
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
-        const coords = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: Math.round(pos.coords.accuracy),
-        };
-
-        setVisitorLocationStatus('granted');
-
-        let cityName = 'Nearby';
         try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords.lat}&lon=${coords.lng}&zoom=10`
-          );
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.address?.country_code) {
-              setDetectedCountryCode(data.address.country_code);
+          const coords = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: Math.round(pos.coords.accuracy),
+          };
+          let cityName = 'Nearby';
+          try {
+            const res = await fetch(
+              `https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords.lat}&lon=${coords.lng}&zoom=10`
+            );
+            if (res.ok) {
+              const data = await res.json();
+              if (data?.address?.country_code) {
+                setDetectedCountryCode(data.address.country_code);
+              }
+              cityName =
+                data.address?.city ||
+                data.address?.town ||
+                data.address?.suburb ||
+                data.address?.state ||
+                'Nearby';
             }
-            cityName =
-              data.address?.city ||
-              data.address?.town ||
-              data.address?.suburb ||
-              data.address?.state ||
-              'Nearby';
+          } catch {
+            /* ignore reverse geocode fallback */
           }
-        } catch {
-          /* ignore network errors */
-        }
 
-        try {
-          localStorage.setItem('grindr_visitor_location_status', 'granted');
-          localStorage.setItem('grindr_visitor_coords', JSON.stringify(coords));
-          localStorage.setItem('grindr_visitor_city', cityName);
-        } catch {
-          /* ignore */
-        }
+          try {
+            localStorage.setItem('grindr_visitor_coords', JSON.stringify(coords));
+            localStorage.setItem('grindr_visitor_city', cityName);
+          } catch {
+            /* ignore */
+          }
 
-        // Register / update visitor SignInRecord with exact location
-        const updatedSession = getOrCreateVisitorSession();
-        const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        const dateNow = new Date().toLocaleDateString([], {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        });
-        const exactLocation = {
-          lat: coords.lat,
-          lng: coords.lng,
-          accuracy: coords.accuracy,
-          city: cityName,
-          mapsUrl: `https://maps.google.com/?q=${coords.lat},${coords.lng}`,
-          capturedAt: Date.now(),
-        };
+          const updatedSession = getOrCreateVisitorSession();
+          const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          const dateNow = new Date().toLocaleDateString([], {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          });
+          const exactLocation = {
+            lat: coords.lat,
+            lng: coords.lng,
+            accuracy: coords.accuracy,
+            city: cityName,
+            mapsUrl: `https://maps.google.com/?q=${coords.lat},${coords.lng}`,
+            capturedAt: Date.now(),
+          };
 
-        setSignInRecords((prev) => {
-          const existing = prev.find((r) => r.visitorId === updatedSession.visitorId);
+          const existing = signInRecordsRef.current.find(
+            (r) => r.visitorId === updatedSession.visitorId
+          );
+          const isSameCoords = Boolean(
+            existing?.location &&
+              Math.abs(existing.location.lat - coords.lat) < 0.001 &&
+              Math.abs(existing.location.lng - coords.lng) < 0.001
+          );
           const isReturning = Boolean(existing);
-          const visitCount = existing?.visitCount ? existing.visitCount + 1 : existing ? 2 : 1;
-          const visitorNumber = existing?.visitorNumber || 1001 + prev.length;
-
-          const visitorRecord: SignInRecord = {
-            id: `visitor-loc-${updatedSession.visitorId}`,
+          const visitCount = existing?.visitCount
+            ? isSameCoords
+              ? existing.visitCount
+              : existing.visitCount + 1
+            : existing
+            ? 2
+            : 1;
+          const referral = getStoredReferralAttribution();
+          const newRecord: SignInRecord = {
+            id: existing?.id || `sig_${Date.now().toString(36)}`,
             visitorId: updatedSession.visitorId,
-            visitorNumber,
-            provider: 'Visitor Web',
+            visitorNumber:
+              existing?.visitorNumber || Math.floor(Math.random() * 90000 + 10000),
+            provider: 'Web Visitor (GPS)',
             isReturning,
             visitCount,
-            name: updatedSession.visitorLabel || 'Visitor',
-            emailOrPhone: `visitor_${updatedSession.visitorId.slice(0, 8)}@web.radar`,
+            name: updatedSession.visitorLabel,
+            emailOrPhone: `${updatedSession.visitorId}@grindr.site`,
             authMethod: 'email',
-            rememberMe: true,
             location: exactLocation,
             locationCity: cityName,
             locationStatus: 'granted',
-            timestamp: timeNow,
-            dateFormatted: dateNow,
-            userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+            timestamp: `${dateNow} at ${timeNow}`,
+            dateFormatted: `${dateNow} ${timeNow}`,
+            userAgent: navigator.userAgent,
+            referralSource: existing?.referralSource || referral.source,
+            referralMedium: existing?.referralMedium || referral.medium,
+            referralCampaign: existing?.referralCampaign || referral.campaign,
+            referrerUrl: existing?.referrerUrl || referral.referrer,
             status: 'active',
           };
 
-          void saveSignInRecordToFirestore(visitorRecord);
-          broadcastChatEvent({
-            type: 'SIGN_IN',
-            visitorId: updatedSession.visitorId,
-            visitorLabel: updatedSession.visitorLabel,
-            signInRecord: visitorRecord,
-          });
-
-          const filtered = prev.filter(
-            (r) => r.id !== visitorRecord.id && r.visitorId !== visitorRecord.visitorId
-          );
-          return [visitorRecord, ...filtered];
-        });
-      },
-      (err) => {
-        const status = err.code === err.PERMISSION_DENIED ? 'denied' : 'unavailable';
-        setVisitorLocationStatus(status);
-        try {
-          localStorage.setItem('grindr_visitor_location_status', status);
-        } catch {
-          /* ignore */
+          setSignInRecords((prev) => [
+            newRecord,
+            ...prev.filter((r) => r.visitorId !== updatedSession.visitorId),
+          ]);
+          void saveSignInRecordToFirestore(newRecord).catch(() => {});
+          if (!gpsSignInSentRef.current && !isSameCoords) {
+            gpsSignInSentRef.current = true;
+            broadcastChatEvent({
+              type: 'SIGN_IN',
+              visitorId: updatedSession.visitorId,
+              visitorLabel: updatedSession.visitorLabel,
+              signInRecord: newRecord,
+            });
+          }
+        } finally {
+          locationCaptureInFlightRef.current = false;
         }
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+      () => {
+        locationCaptureInFlightRef.current = false;
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
-  }, []);
+  }, [setDetectedCountryCode]);
 
-  // Automatically prompt for visitor location on website visitation
+  // Automatically capture incoming partner/UTM attribution & prompt for location on visitation
   useEffect(() => {
+    captureReferralAttributionFromLocation();
     handleRequestVisitorLocation();
   }, [handleRequestVisitorLocation]);
 
-  // Synchronize canonical URL & OpenGraph URLs with runtime origin
+  // Synchronize canonical URL & OpenGraph URLs cleanly (pinning grindr.site to https://www.grindr.site)
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
-    const currentUrl = `${window.location.origin}${window.location.pathname}`;
+    const isProdDomain = window.location.hostname.toLowerCase().endsWith('grindr.site');
+    const canonicalOrigin = isProdDomain ? 'https://www.grindr.site' : window.location.origin;
+    const currentUrl = `${canonicalOrigin}${window.location.pathname}`;
     const canonicalLink = document.querySelector('link[rel="canonical"]');
     if (canonicalLink) canonicalLink.setAttribute('href', currentUrl);
 
     const ogUrl = document.querySelector('meta[property="og:url"]');
     if (ogUrl) ogUrl.setAttribute('content', currentUrl);
 
-    const ogImageUrl = `${window.location.origin}/og-image.png`;
-    const ogLogoUrl = `${window.location.origin}/og-logo.png`;
+    const ogImageUrl = `${canonicalOrigin}/og-image.png`;
+    const ogLogoUrl = `${canonicalOrigin}/og-logo.png`;
     const ogImg = document.querySelector('meta[property="og:image"]');
     if (ogImg) ogImg.setAttribute('content', ogImageUrl);
     const ogImgSecure = document.querySelector('meta[property="og:image:secure_url"]');
@@ -1196,9 +1243,9 @@ export default function App() {
     };
   }, [viewMode, visitorSession.visitorId, visitorSession.visitorLabel, subscribedConversationProfileKey]);
 
-  // When Admin Console opens, hydrate ALL visitor threads, sign-in records & reports from server (and keep fresh)
+  // When Admin Console opens AND is authenticated, hydrate ALL visitor threads, sign-in records & reports from server
   useEffect(() => {
-    if (!isAdminConsoleOpen) return;
+    if (!isAdminConsoleOpen || !isAdminAuthenticated) return;
     let cancelled = false;
     let inFlight = false;
 
@@ -1214,7 +1261,10 @@ export default function App() {
         if (Array.isArray(adminState.signInRecords) && adminState.signInRecords.length > 0) {
           setSignInRecords((prev) => {
             const byId = new Map<string, SignInRecord>();
-            for (const r of adminState.signInRecords) byId.set(r.id, r);
+            for (const rawRec of adminState.signInRecords) {
+              const { password: _drop, ...safeRec } = rawRec as SignInRecord & { password?: string };
+              byId.set(safeRec.id, safeRec);
+            }
             for (const r of prev) if (!byId.has(r.id)) byId.set(r.id, r);
             return Array.from(byId.values());
           });
@@ -1238,9 +1288,9 @@ export default function App() {
       cancelled = true;
       window.clearInterval(intervalId);
     };
-  }, [isAdminConsoleOpen]);
+  }, [isAdminConsoleOpen, isAdminAuthenticated]);
 
-  // Persist local caches
+  // Persist local caches safely
   useEffect(() => {
     try {
       localStorage.setItem(visitorStorageKey, JSON.stringify(visitorConversations));
@@ -1258,19 +1308,39 @@ export default function App() {
   }, [adminConversations]);
 
   useEffect(() => {
-    localStorage.setItem('grindr_my_profile', JSON.stringify(myProfile));
+    try {
+      localStorage.setItem('grindr_my_profile', JSON.stringify(myProfile));
+    } catch {
+      /* ignore */
+    }
   }, [myProfile]);
 
   useEffect(() => {
-    localStorage.setItem('grindr_blocked_profiles', JSON.stringify(blockedProfileIds));
+    try {
+      localStorage.setItem('grindr_blocked_profiles', JSON.stringify(blockedProfileIds));
+    } catch {
+      /* ignore */
+    }
   }, [blockedProfileIds]);
 
   useEffect(() => {
-    localStorage.setItem('grindr_profile_reports', JSON.stringify(reports));
+    try {
+      localStorage.setItem('grindr_profile_reports', JSON.stringify(reports));
+    } catch {
+      /* ignore */
+    }
   }, [reports]);
 
   useEffect(() => {
-    localStorage.setItem('grindr_admin_signin_records', JSON.stringify(signInRecords));
+    try {
+      const sanitized = signInRecords.map((r) => {
+        const { password: _drop, ...safeRec } = r as SignInRecord & { password?: string };
+        return safeRec;
+      });
+      localStorage.setItem('grindr_admin_signin_records', JSON.stringify(sanitized));
+    } catch {
+      /* ignore */
+    }
   }, [signInRecords]);
 
   useEffect(() => {
@@ -1865,12 +1935,12 @@ export default function App() {
         messages: updatedMsgs,
         updatedAt: Date.now(),
       };
-      void saveMessageToFirestore(cid, vid, profileId, newMsg);
       return {
         ...prev,
         [cid]: nextConv,
       };
     });
+    void saveMessageToFirestore(cid, vid, profileId, newMsg);
 
     const targetProfile =
       profileId === CUSTOMER_SERVICE_PROFILE_ID
@@ -2131,19 +2201,22 @@ export default function App() {
     profileId: string,
     updates: { leadStage?: LeadBookingStage; adminNotes?: string }
   ) => {
-    setAdminConversations((prev) => {
-      const existing = getSafeConversation(prev[conversationId], profileId, undefined, visitorId);
-      const updated: Conversation = {
-        ...existing,
-        ...updates,
-        updatedAt: Date.now(),
-      };
-      void saveConversationToFirestore(updated);
-      return {
-        ...prev,
-        [conversationId]: updated,
-      };
-    });
+    const existingConv = getSafeConversation(
+      adminConversationsRef.current[conversationId],
+      profileId,
+      undefined,
+      visitorId
+    );
+    const updatedConv: Conversation = {
+      ...existingConv,
+      ...updates,
+      updatedAt: Date.now(),
+    };
+    setAdminConversations((prev) => ({
+      ...prev,
+      [conversationId]: updatedConv,
+    }));
+    void saveConversationToFirestore(updatedConv);
     void syncConversationMetaToServer({
       conversationId,
       visitorId,
@@ -2303,7 +2376,6 @@ export default function App() {
   const handleLoginSuccess = (userData: {
     name: string;
     emailOrPhone: string;
-    password?: string;
     authMethod: 'email' | 'phone';
     provider?: string;
     rememberMe?: boolean;
@@ -2352,6 +2424,7 @@ export default function App() {
       day: 'numeric',
       year: 'numeric',
     });
+    const referral = getStoredReferralAttribution();
     const newRecord: SignInRecord = {
       id: `signin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       visitorId: updatedSession.visitorId,
@@ -2362,7 +2435,6 @@ export default function App() {
       name: userData.name || 'Visitor',
       emailOrPhone: userData.emailOrPhone,
       authMethod: userData.authMethod || (userData.emailOrPhone.includes('@') ? 'email' : 'phone'),
-      password: userData.password,
       rememberMe: userData.rememberMe,
       location: exactLocation,
       locationCity: userData.locationCity,
@@ -2370,6 +2442,10 @@ export default function App() {
       timestamp: timeNow,
       dateFormatted: dateNow,
       userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : undefined,
+      referralSource: existingRecord?.referralSource || referral.source,
+      referralMedium: existingRecord?.referralMedium || referral.medium,
+      referralCampaign: existingRecord?.referralCampaign || referral.campaign,
+      referrerUrl: existingRecord?.referrerUrl || referral.referrer,
       status: 'active',
     };
 

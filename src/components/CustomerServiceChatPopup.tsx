@@ -73,14 +73,12 @@ export const CustomerServiceChatPopup: React.FC<CustomerServiceChatPopupProps> =
         onClick={handleOpenWithBeep}
         aria-label="Open 24/7 Support live chat"
         title="24/7 Support"
-        className={`fixed ${positionClass} z-40 group w-14 h-14 rounded-full bg-white p-0.5 border-2 border-[#0fb4c3] shadow-[0_8px_24px_rgba(0,0,0,0.82)] transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center justify-center`}
+        className={`fixed ${positionClass} z-40 group w-12 h-12 rounded-full bg-white p-0.5 border-2 border-[#0fb4c3] shadow-[0_8px_24px_rgba(0,0,0,0.75)] transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center justify-center`}
       >
-        {/* Visual beep radar pulse ring */}
-        <span
-          className={`pointer-events-none absolute inset-0 rounded-full border-2 border-[#0fb4c3] animate-ping ${
-            beepFlash ? 'opacity-80' : 'opacity-35'
-          }`}
-        />
+        {/* Show pulse ring only on incoming unread support message */}
+        {(beepFlash || unreadCount > 0) && (
+          <span className="pointer-events-none absolute inset-0 rounded-full border-2 border-[#0fb4c3] animate-ping opacity-75" />
+        )}
 
         {/* Crisp SVG replication of 24/7 Support headset + turquoise speech bubble */}
         <svg

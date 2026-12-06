@@ -81,7 +81,27 @@ export function getMessageTimestampScore(msg?: ChatMessage | null): number {
  */
 export function sortMessagesByTime(messages: ChatMessage[]): ChatMessage[] {
   if (!Array.isArray(messages) || messages.length <= 1) return messages || [];
-  return [...messages].sort((a, b) => {
+
+  const uniqueMap = new Map<string, ChatMessage>();
+  for (const m of messages) {
+    const textNorm = (m.text || '').trim().toLowerCase();
+    const sender = m.senderId || 'unknown';
+    const mediaKey = m.imageUrl || m.videoUrl || m.audioUrl || m.tapType || m.isLocation ? 'media' : '';
+    const timeScore = Math.round(getMessageTimestampScore(m) / 20000); // 20-second window buckets
+    const key = `${sender}__${textNorm}__${mediaKey}__${timeScore}`;
+
+    if (!uniqueMap.has(key)) {
+      uniqueMap.set(key, m);
+    } else {
+      const existing = uniqueMap.get(key)!;
+      if ((m.createdAt || 0) > (existing.createdAt || 0)) {
+        uniqueMap.set(key, m);
+      }
+    }
+  }
+
+  const deduped = Array.from(uniqueMap.values());
+  return deduped.sort((a, b) => {
     const diff = getMessageTimestampScore(a) - getMessageTimestampScore(b);
     return diff;
   });

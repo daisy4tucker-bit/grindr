@@ -266,12 +266,119 @@ async function postJSON(url: string, body: unknown, method: 'POST' | 'PUT' | 'DE
   }
 }
 
+export async function fetchAdminAuthStatus(): Promise<{
+  configured: boolean;
+  authenticated: boolean;
+} | null> {
+  try {
+    const res = await fetch('/api/admin/auth/status', {
+      cache: 'no-store',
+      headers: getAdminHeaders(),
+    });
+    if (!res.ok) return null;
+    const { data } = await safeParseJson<{ configured: boolean; authenticated: boolean }>(res);
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function setupAdminPasscode(
+  passcode: string
+): Promise<{ ok: boolean; token?: string; error?: string }> {
+  try {
+    const res = await fetch('/api/admin/auth/setup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode }),
+    });
+    const { data } = await safeParseJson<{ ok?: boolean; token?: string; error?: string }>(res);
+    if (!res.ok || !data?.token) {
+      return { ok: false, error: data?.error || `Setup failed (HTTP ${res.status})` };
+    }
+    setAdminAuthToken(data.token);
+    return { ok: true, token: data.token };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function loginAdminPasscode(
+  passcode: string
+): Promise<{ ok: boolean; token?: string; needsSetup?: boolean; error?: string }> {
+  try {
+    const res = await fetch('/api/admin/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode }),
+    });
+    const { data } = await safeParseJson<{
+      ok?: boolean;
+      token?: string;
+      needsSetup?: boolean;
+      error?: string;
+    }>(res);
+    if (!res.ok || !data?.token) {
+      return {
+        ok: false,
+        needsSetup: Boolean(data?.needsSetup),
+        error: data?.error || 'Invalid Administrator Passcode. Access denied.',
+      };
+    }
+    setAdminAuthToken(data.token);
+    return { ok: true, token: data.token };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function changeAdminPasscode(
+  currentPasscode: string,
+  newPasscode: string
+): Promise<{ ok: boolean; token?: string; error?: string }> {
+  try {
+    const res = await fetch('/api/admin/auth/change-passcode', {
+      method: 'POST',
+      headers: getAdminHeaders(),
+      body: JSON.stringify({ currentPasscode, newPasscode }),
+    });
+    if (res.status === 401 && adminAuthToken) {
+      const { data } = await safeParseJson<{ error?: string }>(res);
+      return { ok: false, error: data?.error || 'Current passcode is incorrect.' };
+    }
+    const { data } = await safeParseJson<{ ok?: boolean; token?: string; error?: string }>(res);
+    if (!res.ok || !data?.token) {
+      return { ok: false, error: data?.error || `Update failed (HTTP ${res.status})` };
+    }
+    setAdminAuthToken(data.token);
+    return { ok: true, token: data.token };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+export async function logoutAdminPasscode(): Promise<void> {
+  try {
+    await fetch('/api/admin/auth/logout', {
+      method: 'POST',
+      headers: getAdminHeaders(),
+    });
+  } catch {
+    // Ignore
+  } finally {
+    setAdminAuthToken('');
+  }
+}
+
 export async function fetchServerChatState(options?: {
   visitorId?: string;
   admin?: boolean;
   realtime?: boolean;
 }): Promise<ServerChatState | null> {
   try {
+    if (options?.admin && !adminAuthToken) {
+      return null;
+    }
     const params = new URLSearchParams();
     if (options?.admin) {
       params.set('admin', 'true');
@@ -285,7 +392,12 @@ export async function fetchServerChatState(options?: {
     const qs = params.toString();
     const res = await fetch(`/api/chat/state?${qs}`, {
       cache: 'no-store',
+      headers: options?.admin ? getAdminHeaders() : undefined,
     });
+    if (res.status === 401 && options?.admin && adminAuthToken) {
+      setAdminAuthToken('');
+      return null;
+    }
     if (!res.ok) return null;
     const { data } = await safeParseJson<ServerChatState>(res);
     return data;
@@ -348,7 +460,14 @@ export async function syncProviderStatusesToServer(
 
 export async function fetchTelegramBridgeStatus(): Promise<TelegramBridgeStatus | null> {
   try {
-    const res = await fetch('/api/admin/telegram/status');
+    const res = await fetch('/api/admin/telegram/status', {
+      cache: 'no-store',
+      headers: getAdminHeaders(),
+    });
+    if (res.status === 401 && adminAuthToken) {
+      setAdminAuthToken('');
+      return null;
+    }
     if (!res.ok) return null;
     const { data } = await safeParseJson<TelegramBridgeStatus>(res);
     return data;
@@ -372,9 +491,12 @@ export async function saveTelegramBridgeConfig(payload: {
   try {
     const res = await fetch('/api/admin/telegram/config', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminHeaders(),
       body: JSON.stringify(payload),
     });
+    if (res.status === 401 && adminAuthToken) {
+      setAdminAuthToken('');
+    }
     const { data } = await safeParseJson<{ status?: TelegramBridgeStatus; error?: string }>(res);
     if (!res.ok || !data) {
       return {
@@ -396,7 +518,13 @@ export async function detectTelegramBridgeChats(): Promise<{
   error?: string;
 }> {
   try {
-    const res = await fetch('/api/admin/telegram/detect', { method: 'POST' });
+    const res = await fetch('/api/admin/telegram/detect', {
+      method: 'POST',
+      headers: getAdminHeaders(),
+    });
+    if (res.status === 401 && adminAuthToken) {
+      setAdminAuthToken('');
+    }
     const { data } = await safeParseJson<{ status?: TelegramBridgeStatus; error?: string }>(res);
     if (!res.ok || !data) {
       return {
@@ -418,7 +546,13 @@ export async function sendTelegramBridgeTest(): Promise<{
   error?: string;
 }> {
   try {
-    const res = await fetch('/api/admin/telegram/test', { method: 'POST' });
+    const res = await fetch('/api/admin/telegram/test', {
+      method: 'POST',
+      headers: getAdminHeaders(),
+    });
+    if (res.status === 401 && adminAuthToken) {
+      setAdminAuthToken('');
+    }
     const { data } = await safeParseJson<{ status?: TelegramBridgeStatus; error?: string }>(res);
     if (!res.ok || !data) {
       return {
@@ -462,9 +596,12 @@ export async function testTelegramTranslationBridge(
   try {
     const res = await fetch('/api/admin/telegram/test-translation', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminHeaders(),
       body: JSON.stringify({ sampleText, replyEnglish }),
     });
+    if (res.status === 401 && adminAuthToken) {
+      setAdminAuthToken('');
+    }
     const { data } = await safeParseJson<TranslationBridgeTestResult>(res);
     if (!res.ok || !data) {
       return {
@@ -581,9 +718,28 @@ export function subscribeToChatEvents(callback: (event: ChatSyncEvent) => void):
 
   // Subscribe to Server-Sent Events for cross-browser / cross-device sync
   let eventSource: EventSource | null = null;
-  if (typeof window !== 'undefined' && 'EventSource' in window) {
+  let closed = false;
+
+  const connectSse = () => {
+    if (closed || typeof window === 'undefined' || !('EventSource' in window)) return;
+    if (eventSource) {
+      try {
+        eventSource.close();
+      } catch {
+        // ignore
+      }
+      eventSource = null;
+    }
     try {
-      eventSource = new EventSource('/api/chat/events');
+      const session = getOrCreateVisitorSession();
+      const params = new URLSearchParams();
+      if (session.visitorId) {
+        params.set('visitorId', session.visitorId);
+      }
+      if (adminAuthToken) {
+        params.set('token', adminAuthToken);
+      }
+      eventSource = new EventSource(`/api/chat/events?${params.toString()}`);
       eventSource.onmessage = (e) => {
         try {
           const data: ChatSyncEvent = JSON.parse(e.data);
@@ -597,15 +753,23 @@ export function subscribeToChatEvents(callback: (event: ChatSyncEvent) => void):
     } catch {
       // ignore SSE fallback failure
     }
-  }
+  };
+
+  connectSse();
+  const unsubAuth = subscribeAdminAuthChange(() => {
+    connectSse();
+  });
 
   return () => {
+    closed = true;
+    unsubAuth();
     if (channel) {
       channel.removeEventListener('message', onBroadcastMessage);
     }
     window.removeEventListener('storage', onStorage);
     if (eventSource) {
       eventSource.close();
+      eventSource = null;
     }
   };
 }

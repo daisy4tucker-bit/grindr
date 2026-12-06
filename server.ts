@@ -2669,6 +2669,11 @@ async function forwardSignInToTelegram(record: Record<string, unknown>) {
     lines.push(`🆔 <b>Session:</b> <code>${visitorId}</code>`);
   }
 
+  if (record.referralSource) {
+    const campaignNote = record.referralCampaign ? ` (${escapeHtml(String(record.referralCampaign))})` : '';
+    lines.push(`🔗 <b>Partner / Source:</b> ${escapeHtml(String(record.referralSource))}${campaignNote}`);
+  }
+
   const hasExactCoords =
     location &&
     typeof location.lat === 'number' &&
@@ -3749,19 +3754,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       pendingTelegramMedia.payload
     );
     pendingTelegramMedia = null;
-    const dispatched = dispatchProviderReplyFromTelegram(target, queued);
-    const confirm = await sendTelegramText(
-      chatIdStr,
-      `✅ Delivered to <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>${formatTranslationConfirmNote(queued)}`,
-      { replyMarkup: buildSentConfirmationKeyboard() }
-    );
-    if (confirm?.message_id) {
-      recordTelegramMapping(confirm.message_id, {
-        ...target,
-        sentMessageId: dispatched.id,
-        createdAt: Date.now(),
-      });
-    }
+    dispatchProviderReplyFromTelegram(target, queued);
     return;
   }
 
@@ -3797,18 +3790,6 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       sentMessageId: dispatched.id,
       createdAt: Date.now(),
     });
-    const confirm = await sendTelegramText(
-      chatIdStr,
-      `✅ Sent to <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
-      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
-    );
-    if (confirm?.message_id) {
-      recordTelegramMapping(confirm.message_id, {
-        ...target,
-        sentMessageId: dispatched.id,
-        createdAt: Date.now(),
-      });
-    }
     return;
   }
 
@@ -3851,19 +3832,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     }
     const rawPayload = renderTelegramPresetPayload(matchedPreset, targetThread.profileId);
     const payload = await localizeOutboundReplyPayload(targetThread.conversationId, rawPayload);
-    const dispatched = dispatchProviderReplyFromTelegram(targetThread, payload);
-    const confirm = await sendTelegramText(
-      chatIdStr,
-      `⚡ <b>Sent "${escapeHtml(matchedPreset.label)}"</b> → <b>${escapeHtml(targetThread.visitorLabel)}</b> as <b>${escapeHtml(targetThread.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
-      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
-    );
-    if (confirm?.message_id) {
-      recordTelegramMapping(confirm.message_id, {
-        ...targetThread,
-        sentMessageId: dispatched.id,
-        createdAt: Date.now(),
-      });
-    }
+    dispatchProviderReplyFromTelegram(targetThread, payload);
     return;
   }
 
@@ -3892,18 +3861,6 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       sentMessageId: dispatched.id,
       createdAt: Date.now(),
     });
-    const confirm = await sendTelegramText(
-      chatIdStr,
-      `✅ Delivered to <b>${escapeHtml(mapping.visitorLabel)}</b> as <b>${escapeHtml(mapping.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
-      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
-    );
-    if (confirm?.message_id) {
-      recordTelegramMapping(confirm.message_id, {
-        ...mapping,
-        sentMessageId: dispatched.id,
-        createdAt: Date.now(),
-      });
-    }
     return;
   }
 
@@ -3919,21 +3876,6 @@ async function processTelegramUpdate(update: TelegramUpdate) {
         sentMessageId: dispatched.id,
         createdAt: Date.now(),
       });
-      const viaHint = state.pinnedTelegramThread
-        ? ''
-        : '\n<i>(Delivered to latest active thread — swipe/reply or tap 📌 Pin to switch)</i>';
-      const confirm = await sendTelegramText(
-        chatIdStr,
-        `✅ Delivered to <b>${escapeHtml(directTarget.visitorLabel)}</b> as <b>${escapeHtml(directTarget.providerName)}</b>${formatTranslationConfirmNote(payload)}${viaHint}`,
-        { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
-      );
-      if (confirm?.message_id) {
-        recordTelegramMapping(confirm.message_id, {
-          ...directTarget,
-          sentMessageId: dispatched.id,
-          createdAt: Date.now(),
-        });
-      }
       return;
     }
   }
@@ -5395,9 +5337,82 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    const indexHtmlPath = path.join(distDir, 'index.html');
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', (req, res) => {
+      const pid = typeof req.query.profile === 'string' ? req.query.profile.trim() : '';
+      if (!pid || !fs.existsSync(indexHtmlPath)) {
+        res.sendFile(indexHtmlPath);
+        return;
+      }
+      const matched = state.profiles.find((p) => p && p.id === pid && !p.isHidden);
+      if (!matched) {
+        res.sendFile(indexHtmlPath);
+        return;
+      }
+      try {
+        const safeName = escapeHtml(String(matched.name || 'Profile'));
+        const safeAge = typeof matched.age === 'number' ? `, ${matched.age}` : '';
+        const safeTitle = `${safeName}${safeAge} · Verified on Grindr.site`;
+        const safeDesc = escapeHtml(
+          String(
+            matched.headline ||
+              matched.bio ||
+              'Connect directly on www.grindr.site with live radar and instant private chat.'
+          ).slice(0, 160)
+        );
+        const rawImg = String(matched.image || '');
+        const safeImage = /^https?:\/\//i.test(rawImg)
+          ? escapeHtml(rawImg)
+          : rawImg.startsWith('/')
+          ? `https://www.grindr.site${escapeHtml(rawImg)}`
+          : 'https://www.grindr.site/og-image.png';
+        const safeUrl = `https://www.grindr.site/?profile=${encodeURIComponent(pid)}`;
+
+        let html = fs.readFileSync(indexHtmlPath, 'utf-8');
+        html = html
+          .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
+          .replace(
+            /(<meta\s+name="description"\s+content=")[^"]*(")/i,
+            `$1${safeDesc}$2`
+          )
+          .replace(
+            /(<meta\s+property="og:url"\s+content=")[^"]*(")/i,
+            `$1${safeUrl}$2`
+          )
+          .replace(
+            /(<meta\s+property="og:title"\s+content=")[^"]*(")/i,
+            `$1${safeTitle}$2`
+          )
+          .replace(
+            /(<meta\s+property="og:description"\s+content=")[^"]*(")/i,
+            `$1${safeDesc}$2`
+          )
+          .replace(
+            /(<meta\s+name="twitter:title"\s+content=")[^"]*(")/i,
+            `$1${safeTitle}$2`
+          )
+          .replace(
+            /(<meta\s+name="twitter:description"\s+content=")[^"]*(")/i,
+            `$1${safeDesc}$2`
+          )
+          .replace(
+            /(<meta\s+property="og:image"\s+content="https:\/\/www\.grindr\.site\/og-image\.png")/i,
+            `<meta property="og:image" content="${safeImage}"`
+          )
+          .replace(
+            /(<meta\s+property="og:image:secure_url"\s+content="https:\/\/www\.grindr\.site\/og-image\.png")/i,
+            `<meta property="og:image:secure_url" content="${safeImage}"`
+          )
+          .replace(
+            /(<meta\s+name="twitter:image"\s+content=")[^"]*(")/i,
+            `$1${safeImage}$2`
+          );
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.send(html);
+      } catch {
+        res.sendFile(indexHtmlPath);
+      }
     });
   }
 

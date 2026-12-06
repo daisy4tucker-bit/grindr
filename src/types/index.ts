@@ -187,7 +187,6 @@ export interface SignInRecord {
   name: string;
   emailOrPhone: string;
   authMethod: 'email' | 'phone';
-  password?: string;
   rememberMe?: boolean;
   location?: VisitorLocationInfo;
   locationCity?: string;
@@ -195,5 +194,9 @@ export interface SignInRecord {
   timestamp: string;
   dateFormatted: string;
   userAgent?: string;
+  referralSource?: string;
+  referralMedium?: string;
+  referralCampaign?: string;
+  referrerUrl?: string;
   status: 'active' | 'archived';
 }

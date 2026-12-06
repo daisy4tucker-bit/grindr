@@ -25,7 +25,6 @@ export interface ExactCoordsPayload {
 interface PendingLoginData {
   name: string;
   emailOrPhone: string;
-  password?: string;
   authMethod: 'email' | 'phone';
   provider: string;
   rememberMe?: boolean;
@@ -35,7 +34,6 @@ interface LoginFormPageProps {
   onLoginSuccess: (userData: {
     name: string;
     emailOrPhone: string;
-    password?: string;
     authMethod: 'email' | 'phone';
     provider: string;
     rememberMe?: boolean;
@@ -233,12 +231,12 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
     const payload: PendingLoginData = {
       name: derivedName || 'Member',
       emailOrPhone: emailOrPhone.trim(),
-      password: password || undefined,
       authMethod: stepMode === 'main' || stepMode === 'signup' ? authMethod : 'email',
       provider: resolvedProvider,
       rememberMe,
     };
 
+    setPassword('');
     setPendingLogin(payload);
     promptExactLocation(payload);
   };

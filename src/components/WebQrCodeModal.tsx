@@ -6,12 +6,14 @@ import {
   Download,
   Copy,
   Check,
-  ExternalLink,
   Smartphone,
   Globe,
+  Share2,
+  Link2,
 } from 'lucide-react';
-import { GrindrLogo } from './GrindrLogo';
 import { Profile } from '../types';
+import { LinkSharePreview } from './LinkSharePreview';
+import { buildPartnerShareUrl, buildPartnerHtmlSnippet } from '../utils/referralTracking';
 
 export const LIVE_WEB_URL = 'https://www.grindr.site';
 
@@ -194,14 +196,19 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
   const isCustomOriginSameAsLive =
     defaultOrigin.replace(/\/+$/, '').toLowerCase() === LIVE_WEB_URL.toLowerCase();
 
-  const [presetMode, setPresetMode] = useState<'current' | 'live' | 'profile' | 'custom'>(
-    initialProfileId ? 'profile' : 'current'
+  const [activePanel, setActivePanel] = useState<'qr' | 'preview' | 'partner'>('qr');
+  const [presetMode, setPresetMode] = useState<'live' | 'current' | 'profile' | 'custom'>(
+    initialProfileId ? 'profile' : 'live'
   );
   const [selectedProfileId, setSelectedProfileId] = useState<string>(
     initialProfileId || profiles[0]?.id || ''
   );
-  const [customUrl, setCustomUrl] = useState<string>(defaultOrigin);
+  const [customUrl, setCustomUrl] = useState<string>(LIVE_WEB_URL);
+  const [utmSource, setUtmSource] = useState<string>('');
+  const [utmCampaign, setUtmCampaign] = useState<string>('');
+  const [isSponsoredLink, setIsSponsoredLink] = useState<boolean>(false);
   const [copied, setCopied] = useState(false);
+  const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [downloaded, setDownloaded] = useState(false);
 
   const visibleProfiles = useMemo(
@@ -209,43 +216,93 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
     [profiles]
   );
 
+  const selectedProfile = useMemo(
+    () => visibleProfiles.find((p) => p.id === selectedProfileId),
+    [visibleProfiles, selectedProfileId]
+  );
+
   const targetUrl = useMemo(() => {
-    if (presetMode === 'live') {
-      return LIVE_WEB_URL;
-    }
-    if (presetMode === 'profile' && selectedProfileId) {
-      const base = defaultOrigin.replace(/\/+$/, '');
-      return `${base}/?profile=${encodeURIComponent(selectedProfileId)}`;
-    }
-    if (presetMode === 'custom') {
+    let base = LIVE_WEB_URL;
+    let profileParam: string | undefined;
+
+    if (presetMode === 'current') {
+      base = defaultOrigin;
+    } else if (presetMode === 'profile' && selectedProfileId) {
+      base = LIVE_WEB_URL;
+      profileParam = selectedProfileId;
+    } else if (presetMode === 'custom') {
       const raw = customUrl.trim();
-      if (!raw) return defaultOrigin;
-      if (/^https?:\/\//i.test(raw)) return raw;
-      return `https://${raw}`;
+      base = !raw ? LIVE_WEB_URL : /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
     }
-    return defaultOrigin;
-  }, [presetMode, selectedProfileId, customUrl, defaultOrigin]);
+
+    return buildPartnerShareUrl({
+      baseUrl: base,
+      profileId: profileParam,
+      utmSource: utmSource.trim() || undefined,
+      utmMedium: utmSource.trim() ? 'partner_listing' : undefined,
+      utmCampaign: utmCampaign.trim() || undefined,
+    });
+  }, [presetMode, selectedProfileId, customUrl, defaultOrigin, utmSource, utmCampaign]);
+
+  const partnerHtmlSnippet = useMemo(
+    () =>
+      buildPartnerHtmlSnippet({
+        url: targetUrl,
+        anchorText:
+          presetMode === 'profile' && selectedProfile
+            ? `${selectedProfile.name} on Grindr.site`
+            : 'Grindr.site – Live Radar & Verified Profiles',
+        isSponsored: isSponsoredLink,
+      }),
+    [targetUrl, presetMode, selectedProfile, isSponsoredLink]
+  );
+
+  const previewTitle =
+    presetMode === 'profile' && selectedProfile
+      ? `${selectedProfile.name}, ${selectedProfile.age} · Verified on Grindr.site`
+      : 'Grindr.site – Live Radar, Nearby Profiles & Private Chat';
+
+  const previewDescription =
+    presetMode === 'profile' && selectedProfile
+      ? selectedProfile.headline ||
+        selectedProfile.bio ||
+        'Connect directly on www.grindr.site with live radar and private browser chat.'
+      : 'Discover verified nearby profiles on www.grindr.site with live radar, instant private chat, expiring media, and local listings worldwide.';
+
+  const previewImage =
+    presetMode === 'profile' && selectedProfile?.image
+      ? selectedProfile.image
+      : '/og-image.png';
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(targetUrl);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
+      window.setTimeout(() => setCopied(false), 2500);
     } catch {
       setCopied(false);
     }
   };
 
+  const handleCopySnippet = async () => {
+    try {
+      await navigator.clipboard.writeText(partnerHtmlSnippet);
+      setCopiedSnippet(true);
+      window.setTimeout(() => setCopiedSnippet(false), 2400);
+    } catch {
+      setCopiedSnippet(false);
+    }
+  };
+
   const handleDownload = async () => {
     try {
-      const selectedProf = visibleProfiles.find((p) => p.id === selectedProfileId);
       const label =
-        presetMode === 'profile' && selectedProf
-          ? `${selectedProf.name} · Grindr Web`
+        presetMode === 'profile' && selectedProfile
+          ? `${selectedProfile.name} · Grindr Web`
           : 'Grindr Web';
       await downloadQrPngCard(targetUrl, label);
       setDownloaded(true);
-      setTimeout(() => setDownloaded(false), 2500);
+      window.setTimeout(() => setDownloaded(false), 2500);
     } catch {
       setDownloaded(false);
     }
@@ -257,7 +314,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-md bg-[#161618] border border-white/10 rounded-3xl shadow-2xl p-6 sm:p-7 overflow-y-auto max-h-[92dvh]"
+        className="relative w-full max-w-lg bg-[#161618] border border-white/10 rounded-3xl shadow-2xl p-5 sm:p-6 overflow-y-auto max-h-[92dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -270,51 +327,107 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
         </button>
 
         <div className="flex flex-col items-center text-center">
-          <div className="w-12 h-12 rounded-2xl bg-[#ffce00] text-black flex items-center justify-center shadow-lg shadow-[#ffce00]/20 mb-3">
-            <QrCode className="w-6 h-6" />
+          <div className="w-11 h-11 rounded-2xl bg-[#ffce00] text-black flex items-center justify-center shadow-lg shadow-[#ffce00]/20 mb-2.5">
+            {activePanel === 'qr' ? (
+              <QrCode className="w-5 h-5" />
+            ) : activePanel === 'preview' ? (
+              <Share2 className="w-5 h-5" />
+            ) : (
+              <Link2 className="w-5 h-5" />
+            )}
           </div>
 
-          <h2 className="text-xl font-black text-white tracking-tight">
-            Direct Web QR Barcode
+          <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">
+            Share, Preview &amp; Partner Links
           </h2>
-          <p className="text-xs text-neutral-400 mt-1 max-w-xs leading-relaxed">
-            Scan with any phone camera to open the live web app directly in the browser.
+          <p className="text-xs text-neutral-400 mt-1 max-w-sm leading-relaxed">
+            Generate QR cards, preview WhatsApp &amp; SMS OpenGraph cards, and create tracked links for www.grindr.site.
           </p>
 
-          {/* Target Destination Selector */}
-          <div className="w-full mt-4 flex items-center gap-1 p-1 bg-black/50 border border-white/10 rounded-xl">
+          {/* Main View Mode Tabs */}
+          <div
+            role="tablist"
+            aria-label="Share modal views"
+            className="w-full mt-4 grid grid-cols-3 gap-1 p-1 bg-black/60 border border-white/10 rounded-xl"
+          >
             <button
               type="button"
-              onClick={() => setPresetMode('current')}
-              className={`flex-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                presetMode === 'current'
+              role="tab"
+              aria-selected={activePanel === 'qr'}
+              onClick={() => setActivePanel('qr')}
+              className={`py-2 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 ${
+                activePanel === 'qr'
                   ? 'bg-[#ffce00] text-black'
                   : 'text-neutral-300 hover:text-white'
               }`}
             >
-              This Web
+              <QrCode className="w-3.5 h-3.5" />
+              <span>QR Card</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activePanel === 'preview'}
+              onClick={() => setActivePanel('preview')}
+              className={`py-2 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 ${
+                activePanel === 'preview'
+                  ? 'bg-[#ffce00] text-black'
+                  : 'text-neutral-300 hover:text-white'
+              }`}
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>WhatsApp &amp; SMS</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activePanel === 'partner'}
+              onClick={() => setActivePanel('partner')}
+              className={`py-2 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 ${
+                activePanel === 'partner'
+                  ? 'bg-[#ffce00] text-black'
+                  : 'text-neutral-300 hover:text-white'
+              }`}
+            >
+              <Link2 className="w-3.5 h-3.5" />
+              <span>Partner Kit</span>
+            </button>
+          </div>
+
+          {/* Target Destination Selector */}
+          <div className="w-full mt-3 flex items-center gap-1 p-1 bg-black/40 border border-white/10 rounded-xl">
+            <button
+              type="button"
+              onClick={() => setPresetMode('live')}
+              className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                presetMode === 'live'
+                  ? 'bg-white/15 text-[#ffce00]'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              www.grindr.site
             </button>
             {!isCustomOriginSameAsLive && (
               <button
                 type="button"
-                onClick={() => setPresetMode('live')}
-                className={`flex-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  presetMode === 'live'
-                    ? 'bg-[#ffce00] text-black'
-                    : 'text-neutral-300 hover:text-white'
+                onClick={() => setPresetMode('current')}
+                className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  presetMode === 'current'
+                    ? 'bg-white/15 text-[#ffce00]'
+                    : 'text-neutral-400 hover:text-white'
                 }`}
               >
-                grindr.site
+                This Preview
               </button>
             )}
             {visibleProfiles.length > 0 && (
               <button
                 type="button"
                 onClick={() => setPresetMode('profile')}
-                className={`flex-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   presetMode === 'profile'
-                    ? 'bg-[#ffce00] text-black'
-                    : 'text-neutral-300 hover:text-white'
+                    ? 'bg-white/15 text-[#ffce00]'
+                    : 'text-neutral-400 hover:text-white'
                 }`}
               >
                 Profile
@@ -323,10 +436,10 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
             <button
               type="button"
               onClick={() => setPresetMode('custom')}
-              className={`flex-1 py-2 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 presetMode === 'custom'
-                  ? 'bg-[#ffce00] text-black'
-                  : 'text-neutral-300 hover:text-white'
+                  ? 'bg-white/15 text-[#ffce00]'
+                  : 'text-neutral-400 hover:text-white'
               }`}
             >
               Custom
@@ -362,17 +475,112 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
             </div>
           )}
 
-          {/* Scannable QR Code Frame */}
-          <div className="mt-5 flex flex-col items-center">
-            <QrCodeGraphic value={targetUrl} size={210} />
-            <div className="mt-3 flex items-center gap-1.5 text-[11px] text-neutral-400">
-              <Smartphone className="w-3.5 h-3.5 text-[#ffce00]" />
-              <span>Point camera to open instantly</span>
+          {/* Panel 1: QR Card */}
+          {activePanel === 'qr' && (
+            <div className="w-full mt-4 flex flex-col items-center">
+              <QrCodeGraphic value={targetUrl} size={200} />
+              <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-neutral-400">
+                <Smartphone className="w-3.5 h-3.5 text-[#ffce00]" />
+                <span>Point phone camera to open directly</span>
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* Panel 2: WhatsApp & SMS & OpenGraph Preview */}
+          {activePanel === 'preview' && (
+            <div className="w-full mt-4">
+              <LinkSharePreview
+                url={targetUrl}
+                title={previewTitle}
+                description={previewDescription}
+                imageUrl={previewImage}
+                compact
+              />
+            </div>
+          )}
+
+          {/* Panel 3: Partner Directory & UTM Tracking Kit */}
+          {activePanel === 'partner' && (
+            <div className="w-full mt-4 space-y-3 text-left">
+              <div className="space-y-2">
+                <label className="block text-[11px] font-bold text-neutral-300">
+                  Partner / Directory Source Tag (<span className="font-mono text-[#ffce00]">utm_source</span>)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {['directory', 'partner', 'instagram', 'qr_flyer', 'newsletter'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setUtmSource(utmSource === preset ? '' : preset)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-mono border transition-colors cursor-pointer ${
+                        utmSource === preset
+                          ? 'bg-[#ffce00] text-black border-[#ffce00] font-bold'
+                          : 'bg-black/40 text-neutral-300 border-white/10 hover:border-white/25'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={utmSource}
+                    onChange={(e) => setUtmSource(e.target.value)}
+                    placeholder="Custom source (e.g. cityguide)"
+                    aria-label="Partner source name"
+                    className="bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
+                  />
+                  <input
+                    type="text"
+                    value={utmCampaign}
+                    onChange={(e) => setUtmCampaign(e.target.value)}
+                    placeholder="Campaign (optional)"
+                    aria-label="Campaign name"
+                    className="bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-1 border-t border-white/10">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-neutral-300">
+                    Partner HTML Backlink Snippet
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsSponsoredLink((v) => !v)}
+                    className="text-[11px] font-mono text-[#ffce00] hover:underline cursor-pointer"
+                  >
+                    {isSponsoredLink ? 'Paid Ad (rel="sponsored")' : 'Organic Listing'}
+                  </button>
+                </div>
+                <pre className="p-2.5 rounded-xl bg-black/70 border border-white/10 text-[10px] font-mono text-neutral-200 overflow-x-auto whitespace-pre-wrap break-all">
+                  {partnerHtmlSnippet}
+                </pre>
+                <button
+                  type="button"
+                  onClick={handleCopySnippet}
+                  className="w-full py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-bold text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {copiedSnippet ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span className="text-emerald-300">Copied Listing HTML</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy HTML Listing Code</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Encoded URL Readout */}
-          <div className="w-full mt-4 p-3 bg-[#0c0c0e] border-2 border-[#ffce00]/40 rounded-2xl flex items-center gap-2.5 shadow-lg">
+          <div className="w-full mt-4 p-3 bg-[#0c0c0e] border border-[#ffce00]/40 rounded-2xl flex items-center gap-2.5 shadow-lg">
             <Globe className="w-4 h-4 text-[#ffce00] shrink-0" />
             <span className="text-xs font-mono font-bold text-[#ffce00] truncate select-all flex-1 text-left tracking-wide">
               {targetUrl}
@@ -389,7 +597,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
           </div>
 
           {/* Primary Actions */}
-          <div className="grid grid-cols-2 gap-2.5 w-full mt-4">
+          <div className="grid grid-cols-2 gap-2.5 w-full mt-3.5">
             <button
               type="button"
               onClick={handleDownload}
