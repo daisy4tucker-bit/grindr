@@ -1744,7 +1744,10 @@ async function sendTelegramText(
 function buildWebhookUrlFromRequest(req: express.Request): string | null {
   const envAppUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (envAppUrl && /^https:\/\//i.test(envAppUrl) && !/localhost|127\.0\.0\.1/i.test(envAppUrl)) {
-    const canonicalEnv = envAppUrl.replace(/^https:\/\/grindr\.site$/i, 'https://www.grindr.site');
+    const canonicalEnv = envAppUrl.replace(
+      /^https:\/\/(grindr\.site|grindr-lac\.vercel\.app)$/i,
+      'https://www.grindr.site'
+    );
     return `${canonicalEnv}/api/telegram/webhook`;
   }
   const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
@@ -1757,8 +1760,8 @@ function buildWebhookUrlFromRequest(req: express.Request): string | null {
   if (!rawHost || /^localhost(?::|$)|^127\.0\.0\.1(?::|$)/i.test(rawHost)) {
     return null;
   }
-  const canonicalHost = /^grindr\.site(?::\d+)?$/i.test(rawHost)
-    ? rawHost.replace(/^grindr\.site/i, 'www.grindr.site')
+  const canonicalHost = /^(grindr\.site|grindr-lac\.vercel\.app)(?::\d+)?$/i.test(rawHost)
+    ? rawHost.replace(/^(grindr\.site|grindr-lac\.vercel\.app)/i, 'www.grindr.site')
     : rawHost;
   const proto = rawProto === 'http' ? 'https' : rawProto || 'https';
   return `${proto}://${canonicalHost}/api/telegram/webhook`;

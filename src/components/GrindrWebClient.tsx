@@ -270,7 +270,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   }, [visibleProfiles, selectedCategory]);
 
   const { spotlightProfiles, nearbyGridProfiles } = useMemo(() => {
-    if (activeTab !== 'grid' || categorizedProfiles.length <= 3) {
+    if (activeTab !== 'grid' || categorizedProfiles.length === 0) {
       return {
         spotlightProfiles: [] as Profile[],
         nearbyGridProfiles: categorizedProfiles,
@@ -281,28 +281,14 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
       (p) => isProfileVip(p) || isProfileFeatured(p)
     );
 
-    let chosenSpotlight: Profile[];
-    if (vipAndFeatured.length > 0 && vipAndFeatured.length < categorizedProfiles.length) {
-      chosenSpotlight = vipAndFeatured;
-    } else if (vipAndFeatured.length === categorizedProfiles.length) {
-      chosenSpotlight = vipAndFeatured.slice(0, Math.max(1, Math.floor(vipAndFeatured.length / 2)));
-    } else {
-      chosenSpotlight = categorizedProfiles
-        .filter((p) => (p.rating || 0) >= 4.9)
-        .slice(0, Math.min(4, categorizedProfiles.length - 2));
-    }
+    const chosenSpotlight =
+      vipAndFeatured.length > 0
+        ? vipAndFeatured
+        : categorizedProfiles.filter((p) => (p.rating || 0) >= 4.9).slice(0, 6);
 
-    if (chosenSpotlight.length === 0) {
-      return {
-        spotlightProfiles: [] as Profile[],
-        nearbyGridProfiles: categorizedProfiles,
-      };
-    }
-
-    const spotlightIds = new Set(chosenSpotlight.map((p) => p.id));
     return {
       spotlightProfiles: chosenSpotlight,
-      nearbyGridProfiles: categorizedProfiles.filter((p) => !spotlightIds.has(p.id)),
+      nearbyGridProfiles: categorizedProfiles,
     };
   }, [activeTab, categorizedProfiles]);
 
