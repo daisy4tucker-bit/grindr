@@ -5,6 +5,7 @@
   body {
     max-width: 100%;
     overflow-x: clip;
+    overscroll-behavior-y: contain;
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
   }
@@ -14,6 +15,12 @@
   h1, h2, h3, .font-display {
     font-family: 'Outfit', 'Plus Jakarta Sans', system-ui, sans-serif;
   }
+  button,
+  a,
+  [role="button"],
+  [role="tab"] {
+    touch-action: manipulation;
+  }
   @media (max-width: 767px) {
     input,
     textarea,
@@ -21,6 +28,10 @@
       font-size: 16px !important;
     }
   }
+}
+
+.card-contain {
+  contain: layout style paint;
 }
 
 .no-scrollbar::-webkit-scrollbar {

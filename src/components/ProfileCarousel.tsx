@@ -73,12 +73,18 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
     return () => el.removeEventListener('scroll', checkScroll);
   }, [uniqueVisibleProfiles]);
 
-  // Subtle auto-glide paused on hover/drag
+  // Subtle auto-glide paused on hover/drag/hidden tab or reduced motion
   useEffect(() => {
     if (isHovered || uniqueVisibleProfiles.length <= 2) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
 
     const interval = setInterval(() => {
-      if (!scrollContainerRef.current || isDragging.current) return;
+      if (document.hidden || !scrollContainerRef.current || isDragging.current) return;
       const { scrollLeft, scrollWidth, clientWidth } = scrollContainerRef.current;
       if (scrollWidth <= clientWidth + 4) return;
 
@@ -86,10 +92,10 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
         scrollContainerRef.current.scrollTo({ left: 0, behavior: 'smooth' });
       } else {
         const firstCard = scrollContainerRef.current.firstElementChild as HTMLElement | null;
-        const cardStep = firstCard ? firstCard.offsetWidth + 12 : 164;
+        const cardStep = firstCard ? firstCard.offsetWidth + 10 : 134;
         scrollContainerRef.current.scrollBy({ left: cardStep, behavior: 'smooth' });
       }
-    }, 3200);
+    }, 3400);
 
     return () => clearInterval(interval);
   }, [isHovered, uniqueVisibleProfiles.length]);
@@ -144,7 +150,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
       }}
     >
       {/* Clean Header Row with Unobstructed Navigation Controls */}
-      <div className="flex items-center justify-between gap-3 mb-3 px-0.5">
+      <div className="flex items-center justify-between gap-2 mb-2 sm:mb-3 px-0.5">
         <div className="flex items-baseline gap-2 min-w-0">
           <h2 className="text-sm sm:text-base font-bold tracking-tight text-white truncate">
             {title || t('Live Profiles')}
@@ -160,7 +166,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
             onClick={() => scroll('left')}
             disabled={!canScrollLeft}
             aria-label="Scroll left"
-            className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors ${
+            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-colors ${
               canScrollLeft
                 ? 'bg-white/5 border-white/10 text-neutral-200 hover:bg-white/10 hover:text-white cursor-pointer'
                 : 'bg-transparent border-white/5 text-neutral-700 cursor-default'
@@ -173,7 +179,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
             onClick={() => scroll('right')}
             disabled={!canScrollRight}
             aria-label="Scroll right"
-            className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-colors ${
+            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center transition-colors ${
               canScrollRight
                 ? 'bg-white/5 border-white/10 text-neutral-200 hover:bg-white/10 hover:text-white cursor-pointer'
                 : 'bg-transparent border-white/5 text-neutral-700 cursor-default'
@@ -190,7 +196,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
-        className="flex gap-3 overflow-x-auto pb-1 scroll-smooth snap-x snap-mandatory cursor-grab active:cursor-grabbing focus:outline-none"
+        className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-0.5 scroll-smooth snap-x snap-mandatory touch-pan-x cursor-grab active:cursor-grabbing focus:outline-none"
         style={{
           scrollbarWidth: 'none',
           msOverflowStyle: 'none',
@@ -220,14 +226,15 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
                 }
               }}
               aria-label={`View ${profile.name}'s profile`}
-              className="group/card relative shrink-0 w-32 sm:w-36 md:w-40 aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-[#ffce00]/70 transition-colors duration-200 select-none snap-start cursor-pointer"
+              className="group/card card-contain relative shrink-0 w-[124px] sm:w-36 md:w-40 aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-[#ffce00]/70 transition-colors duration-150 select-none snap-start cursor-pointer"
             >
               <img
                 src={profile.image}
                 alt={profile.name}
+                decoding="async"
                 referrerPolicy="no-referrer"
                 draggable={false}
-                className="w-full h-full object-cover object-top transition-transform duration-300 group-hover/card:scale-105 pointer-events-none"
+                className="w-full h-full object-cover object-top transition-transform duration-200 sm:group-hover/card:scale-105 pointer-events-none"
                 onError={(e) => {
                   (e.target as HTMLImageElement).src = '/assets/images/portrait_alei_main.jpg';
                 }}
@@ -238,12 +245,12 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
               {/* Top status & tier badges */}
               <div className="absolute top-2 left-2 right-2 z-10 flex items-center justify-between gap-1 pointer-events-none">
                 {isOnlineNow ? (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-emerald-400/35 text-[9px] font-bold text-[#00e676] whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/80 border border-emerald-400/35 text-[9px] font-bold text-[#00e676] whitespace-nowrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#00e676] shrink-0" />
                     <span>Online Now</span>
                   </span>
                 ) : isInSession ? (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-amber-400/35 text-[9px] font-bold text-amber-300 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/80 border border-amber-400/35 text-[9px] font-bold text-amber-300 whitespace-nowrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
                     <span>Busy</span>
                   </span>

@@ -390,7 +390,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
       {/* ============================================================ */}
       <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
         {/* Top App Bar */}
-        <header className="px-3 sm:px-6 py-2.5 sm:py-3 bg-[#141416] border-b border-white/10 flex items-center justify-between gap-3 shrink-0 relative z-30">
+        <header className="px-3 sm:px-6 py-2 sm:py-3 bg-[#141416] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 relative z-30">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               onClick={() => {
@@ -520,8 +520,8 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           {(activeTab === 'grid' || activeTab === 'favorites') && (
             <div className="flex-1 flex overflow-hidden">
               {/* Profile Grid Scroll Area */}
-              <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 pb-32 md:pb-24 space-y-6">
-                {/* VIP & Featured Spotlight Strip (never duplicated in Nearby grid below) */}
+              <div className="flex-1 overflow-y-auto overscroll-contain px-3 sm:px-6 py-3 sm:py-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-16 space-y-3.5 sm:space-y-6">
+                {/* VIP & Featured Spotlight Strip */}
                 {activeTab === 'grid' && spotlightProfiles.length > 0 && (
                   <ProfileCarousel
                     profiles={spotlightProfiles}
@@ -533,14 +533,14 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                 {/* Unified Nearby Header + Category Filter Tabs */}
                 <section
                   aria-label={t('Nearby')}
-                  className={`space-y-4 ${
+                  className={`space-y-3 sm:space-y-4 ${
                     activeTab === 'grid' && spotlightProfiles.length > 0
-                      ? 'border-t border-white/10 pt-5'
+                      ? 'border-t border-white/10 pt-3.5 sm:pt-5'
                       : ''
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-baseline gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-baseline gap-2">
                       <h1 className="text-base sm:text-lg font-bold text-white tracking-tight">
                         {activeTab === 'favorites' ? 'Starred' : t('Nearby')}
                       </h1>
@@ -549,12 +549,12 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2.5 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {visitorLocationStatus !== 'granted' && onRequestVisitorLocation && (
                         <button
                           type="button"
                           onClick={onRequestVisitorLocation}
-                          className="px-3 py-1.5 min-h-[36px] rounded-xl bg-[#ffce00]/15 hover:bg-[#ffce00]/25 text-[#ffce00] border border-[#ffce00]/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                          className="px-2.5 sm:px-3 py-1.5 min-h-[34px] sm:min-h-[36px] rounded-xl bg-[#ffce00]/15 hover:bg-[#ffce00]/25 text-[#ffce00] border border-[#ffce00]/30 text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
                           title={t('Enable GPS')}
                         >
                           <MapPin className="w-3.5 h-3.5 text-[#ffce00]" />
@@ -593,7 +593,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                           role="tab"
                           aria-selected={isActive}
                           onClick={() => setSelectedCategory(cat.id)}
-                          className={`px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                          className={`px-2.5 sm:px-3 py-1.5 min-h-[34px] sm:min-h-[36px] rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 ${
                             isActive
                               ? 'bg-[#ffce00] text-black font-bold'
                               : 'text-neutral-300 hover:text-white hover:bg-white/5'
@@ -601,7 +601,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                         >
                           <span>{cat.label}</span>
                           <span
-                            className={`text-[11px] tabular-nums ${
+                            className={`text-[10px] sm:text-[11px] tabular-nums ${
                               isActive ? 'text-black/75 font-bold' : 'text-neutral-500'
                             }`}
                           >
@@ -640,7 +640,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
                       {nearbyGridProfiles.map((p) => {
                         const isOnlineNow =
                           p.isOnline &&
@@ -653,28 +653,29 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                             key={p.id}
                             type="button"
                             onClick={() => onSelectProfile(p)}
-                            className="group relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-[#ffce00]/75 transition-colors duration-200 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffce00]"
+                            className="group card-contain relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-[#ffce00]/75 transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffce00]"
                           >
                             <img
                               src={p.image}
                               alt={p.name}
                               loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               onError={(e) => {
                                 (e.target as HTMLImageElement).src = '/assets/images/portrait_alei_main.jpg';
                               }}
-                              className="w-full h-full object-cover object-top transition-transform duration-300 group-hover:scale-105"
+                              className="w-full h-full object-cover object-top transition-transform duration-200 sm:group-hover:scale-105"
                             />
-                            <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
+                            <div className="absolute inset-x-0 bottom-0 h-20 sm:h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
 
-                            <div className="absolute top-2.5 left-2.5 right-2.5 z-10 flex items-center justify-between gap-1 pointer-events-none">
+                            <div className="absolute top-2 left-2 right-2 z-10 flex items-center justify-between gap-1 pointer-events-none">
                               {isOnlineNow ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-emerald-400/35 text-[9px] font-bold text-[#00e676] whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 border border-emerald-400/35 text-[9px] font-bold text-[#00e676] whitespace-nowrap">
                                   <span className="w-1.5 h-1.5 rounded-full bg-[#00e676] shrink-0" />
                                   <span>Online Now</span>
                                 </span>
                               ) : isInSession ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-sm border border-amber-400/35 text-[9px] font-bold text-amber-300 whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 border border-amber-400/35 text-[9px] font-bold text-amber-300 whitespace-nowrap">
                                   <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
                                   <span>Busy</span>
                                 </span>
@@ -693,8 +694,8 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                               )}
                             </div>
 
-                            <div className="absolute bottom-2.5 left-3 right-3 z-10 pointer-events-none">
-                              <div className="flex items-center gap-1.5">
+                            <div className="absolute bottom-2 left-2.5 right-2.5 sm:bottom-2.5 sm:left-3 sm:right-3 z-10 pointer-events-none">
+                              <div className="flex items-center gap-1">
                                 <span className="text-white font-bold text-xs sm:text-sm truncate">
                                   {p.name}, {p.age}
                                 </span>
@@ -718,7 +719,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                 </section>
 
                 {activeTab === 'grid' && (
-                  <footer className="mt-8 pt-6 pb-4 border-t border-white/10 space-y-4 text-[11px] text-neutral-500">
+                  <footer className="mt-5 sm:mt-8 pt-4 sm:pt-6 pb-2 border-t border-white/10 space-y-3 sm:space-y-4 text-[11px] text-neutral-500">
                     <section aria-label="About Grindr Web on www.grindr.site" className="space-y-1.5 text-left max-w-3xl">
                       <h2 className="text-xs font-semibold text-neutral-300">
                         www.grindr.site · Live Radar, Verified Profiles &amp; Private Web Chat
