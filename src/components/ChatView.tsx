@@ -23,10 +23,12 @@ import {
   User,
   MessageSquarePlus,
   Headphones,
+  CreditCard,
 } from 'lucide-react';
 import { Profile, ChatMessage, TapType } from '../types';
 import { MediaViewerModal } from './MediaViewerModal';
 import { FormattedMessageText } from './FormattedMessageText';
+import { PaymentCheckoutModal } from './PaymentCheckoutModal';
 import { broadcastChatEvent } from '../utils/chatSync';
 import { sortMessagesByTime } from '../utils/timeUtils';
 
@@ -77,6 +79,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   // Fullscreen Viewer for image / video / view-once
   const [selectedViewerMessage, setSelectedViewerMessage] = useState<ChatMessage | null>(null);
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
 
   // Real voice note recording & playback state
   const [isRecording, setIsRecording] = useState(false);
@@ -100,7 +103,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   useEffect(() => {
     scrollToBottom();
-  }, [safeMessages.length]);
+  }, [safeMessages.length, isTyping]);
 
   useEffect(() => {
     return () => {
@@ -412,6 +415,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
           {showHeaderMenu && (
             <div className="absolute right-0 top-10 z-40 w-44 bg-[#18181b] border border-white/15 rounded-2xl shadow-2xl py-1.5 text-xs animate-in fade-in duration-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHeaderMenu(false);
+                  setIsPaymentModalOpen(true);
+                }}
+                className="w-full px-3.5 py-2.5 text-left text-[#ffce00] font-bold hover:bg-white/10 flex items-center gap-2.5 cursor-pointer border-b border-white/10"
+              >
+                <CreditCard className="w-4 h-4" />
+                <span>⚡ Price List &amp; Offers</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHeaderMenu(false);
+                  setIsPaymentModalOpen(true);
+                }}
+                className="w-full px-3.5 py-2.5 text-left text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer border-b border-white/10"
+              >
+                <CreditCard className="w-4 h-4" />
+                <span>💳 Visa / MC Checkout</span>
+              </button>
               {onViewProfile && (
                 <button
                   type="button"
@@ -1004,6 +1029,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
           }}
         />
       )}
+
+      {/* Price List, Offers & Card Checkout Modal */}
+      <PaymentCheckoutModal
+        isOpen={isPaymentModalOpen}
+        onClose={() => setIsPaymentModalOpen(false)}
+        profile={profile}
+        onSendPaymentMessage={(pid, paymentText, options) => onSendMessage(pid, paymentText, options)}
+      />
     </div>
   );
 };

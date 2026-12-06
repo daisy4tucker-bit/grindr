@@ -115,13 +115,14 @@ service cloud.firestore {
           'imageUrl', 'videoUrl', 'videoDuration', 'thumbnailUrl',
           'isExpiring', 'isExpired', 'viewOnceSeconds', 'isAudio',
           'audioUrl', 'audioDuration', 'isLocation', 'locationName',
-          'timestamp', 'createdAt', 'read', 'readAt', 'readByAdmin', 'deliveryStatus'
+          'timestamp', 'createdAt', 'editedAt', 'read', 'readAt', 'readByAdmin', 'deliveryStatus'
         ])
         && isValidId(data.id)
         && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
         && data.timestamp is string && data.timestamp.size() <= 64
         && data.createdAt is number
         && data.read is bool
+        && (!('editedAt' in data) || data.editedAt is number)
         && (!('visitorId' in data) || (data.visitorId is string && data.visitorId.size() <= 64))
         && (!('text' in data) || (data.text is string && data.text.size() <= 4000))
         && (!('originalText' in data) || (data.originalText is string && data.originalText.size() <= 4000))

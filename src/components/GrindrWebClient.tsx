@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { 
-  Grid, MessageSquare, Star, User, Sparkles, 
+  Grid, MessageSquare, Star, Sparkles, 
   SlidersHorizontal, ArrowLeft, Volume2, 
   Flame, Check, Bell, Shield, LogOut, ChevronRight, Lock, QrCode,
   Video, Image as ImageIcon, Camera, Plus, ChevronDown, Heart, Clock, Home, MapPin, Globe, Headphones
@@ -275,13 +275,10 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   ? 'bg-white/10 text-[#ffce00]'
                   : 'text-neutral-400 hover:text-white hover:bg-white/5'
               }`}
-              title="Secure Private Chat"
+              title="Messages"
             >
               <div className="relative">
                 <MessageSquare className="w-5 h-5" />
-                <span className="absolute -bottom-1 -right-1 bg-black rounded-full p-0.5 border border-white/20">
-                  <Lock className="w-2.5 h-2.5 text-[#ffce00]" />
-                </span>
                 {totalUnread > 0 && (
                   <span className="absolute -top-1.5 -right-2 bg-[#ffce00] text-black font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center">
                     {totalUnread}
@@ -304,18 +301,6 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
               <span className="text-[10px] font-bold">Starred</span>
             </button>
 
-            <button
-              onClick={() => setActiveTab('profile')}
-              className={`w-full py-3 rounded-2xl flex flex-col items-center gap-1 transition-all ${
-                activeTab === 'profile'
-                  ? 'bg-white/10 text-[#ffce00]'
-                  : 'text-neutral-400 hover:text-white hover:bg-white/5'
-              }`}
-              title="My Profile"
-            >
-              <User className="w-5 h-5" />
-              <span className="text-[10px] font-bold">Profile</span>
-            </button>
           </nav>
         </div>
 
@@ -1389,13 +1374,10 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           className={`flex flex-col items-center justify-center gap-1 py-1 px-3 min-h-[44px] rounded-xl relative ${
             activeTab === 'messages' ? 'text-[#ffce00]' : 'text-neutral-400'
           }`}
-          title="Secure Private Chat"
+          title="Messages"
         >
           <div className="relative">
             <MessageSquare className="w-5 h-5" />
-            <span className="absolute -bottom-1 -right-1 bg-black rounded-full p-0.5 border border-white/20">
-              <Lock className="w-2 h-2 text-[#ffce00]" />
-            </span>
             {totalUnread > 0 && (
               <span className="absolute -top-1.5 -right-2 bg-[#ffce00] text-black font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center">
                 {totalUnread}
@@ -1415,15 +1397,6 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           <span className="text-[10px] font-bold">Starred</span>
         </button>
 
-        <button
-          onClick={() => setActiveTab('profile')}
-          className={`flex flex-col items-center justify-center gap-1 py-1 px-3 min-h-[44px] rounded-xl ${
-            activeTab === 'profile' ? 'text-[#ffce00]' : 'text-neutral-400'
-          }`}
-        >
-          <User className="w-5 h-5" />
-          <span className="text-[10px] font-bold">Profile</span>
-        </button>
       </div>
 
       {/* Mobile Full Screen Chat Screen overlay */}

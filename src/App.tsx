@@ -952,16 +952,20 @@ export default function App() {
     let cancelled = false;
     let inFlight = false;
     const pollMs =
-      activeChatProfile || isCustomerServiceOpen ? 850 : viewMode === 'web' ? 1800 : 2500;
+      activeChatProfile || isCustomerServiceOpen ? 650 : viewMode === 'web' ? 1400 : 2000;
 
     const pullVisitorSync = async () => {
       if (cancelled || inFlight || (typeof document !== 'undefined' && document.hidden)) return;
       inFlight = true;
       try {
-        const serverState = await fetchServerChatState({ visitorId: visitorSession.visitorId });
+        const isChatActive = Boolean(activeChatProfileRef.current || isCustomerServiceOpenRef.current);
+        const serverState = await fetchServerChatState({
+          visitorId: visitorSession.visitorId,
+          realtime: isChatActive,
+        });
         if (cancelled || !serverState) return;
 
-        if (viewMode === 'web' && serverState.conversations && Object.keys(serverState.conversations).length > 0) {
+        if (serverState.conversations && Object.keys(serverState.conversations).length > 0) {
           const normalizedServerConvs: Record<string, Conversation> = {};
           for (const [k, c] of Object.entries(serverState.conversations)) {
             if (!c) continue;
@@ -1202,7 +1206,7 @@ export default function App() {
       if (cancelled || inFlight || (typeof document !== 'undefined' && document.hidden)) return;
       inFlight = true;
       try {
-        const adminState = await fetchServerChatState({ admin: true });
+        const adminState = await fetchServerChatState({ admin: true, realtime: true });
         if (cancelled || !adminState) return;
         if (adminState.conversations && Object.keys(adminState.conversations).length > 0) {
           setAdminConversations((prev) => mergeConversationRecords(prev, adminState.conversations));
@@ -1229,7 +1233,7 @@ export default function App() {
     };
 
     void pullAdminState();
-    const intervalId = window.setInterval(pullAdminState, 1200);
+    const intervalId = window.setInterval(pullAdminState, 900);
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
@@ -1413,7 +1417,10 @@ export default function App() {
       }
 
       const evVisitorId = event.visitorId || 'visitor_default';
-      const isForMyBrowser = evVisitorId === visitorSession.visitorId;
+      const myTag = visitorSession.visitorId.slice(-4).toLowerCase();
+      const isForMyBrowser =
+        evVisitorId === visitorSession.visitorId ||
+        (myTag.length === 4 && evVisitorId.toLowerCase() === `vis_tag_${myTag}`);
 
       if (event.type === 'NEW_MESSAGE' && event.message && event.profileId) {
         const msg = event.message;
@@ -1902,36 +1909,6 @@ export default function App() {
       ...options,
     };
     appendVisitorMessage(profileId, newMsg, isPartner);
-
-    if (!isPartner) {
-      const currentConv = visitorConversations[profileId];
-      const hasEscortReply = currentConv?.messages?.some((m) => m.senderId !== 'me');
-      if (!hasEscortReply) {
-        const targetProf =
-          profileId === CUSTOMER_SERVICE_PROFILE_ID
-            ? CUSTOMER_SERVICE_PROFILE
-            : profiles.find((p) => p.id === profileId);
-        const pName = targetProf?.name || 'Gabriella';
-        const welcomeText = `Hey! Thanks for reaching out to ${pName} 😊 how may I serve you?`;
-
-        window.setTimeout(() => {
-          const replyTime = Date.now();
-          const replyTimeStr = new Date(replyTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          const autoReplyMsg: ChatMessage = {
-            id: `msg-auto-${replyTime}-${Math.random().toString(36).slice(2, 6)}`,
-            senderId: profileId,
-            visitorId: visitorSession.visitorId,
-            text: welcomeText,
-            timestamp: replyTimeStr,
-            createdAt: replyTime + 500,
-            read: false,
-            readByAdmin: true,
-            deliveryStatus: 'delivered',
-          };
-          appendVisitorMessage(profileId, autoReplyMsg, true);
-        }, 1500);
-      }
-    }
   };
 
   const handleSendTap = (profile: Profile, tap: TapType, asPartner?: boolean) => {

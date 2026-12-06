@@ -2,6 +2,8 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import dns from 'dns/promises';
+import net from 'net';
 import {
   detectAndTranslateToEnglish,
   getLanguageDisplayName,
@@ -19,6 +21,65 @@ const DEFAULT_FIREBASE_PROJECT_ID = 'project-637b0a67-8b7c-4310-900';
 const DEFAULT_FIREBASE_DB_ID = 'ai-studio-3ce05180-b546-4939-a018-357051c96036';
 const DEFAULT_FIREBASE_API_KEY = 'AIzaSyC2JtKgSIatModQ13rXNxtLqxxLTqCCIhw';
 
+function isPrivateOrDisallowedIp(ip: string): boolean {
+  const clean = ip.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!clean) return true;
+  if (clean.startsWith('::ffff:')) {
+    return isPrivateOrDisallowedIp(clean.slice(7));
+  }
+  if (net.isIPv4(clean)) {
+    const parts = clean.split('.').map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (net.isIPv6(clean)) {
+    if (clean === '::' || clean === '::1') return true;
+    if (clean.startsWith('fe80:') || clean.startsWith('fc') || clean.startsWith('fd')) return true;
+    return false;
+  }
+  return true;
+}
+
+async function assertSafeExternalUrl(rawUrl: string): Promise<URL | null> {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (parsed.username || parsed.password) return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal')
+    ) {
+      return null;
+    }
+    if (net.isIP(host)) {
+      return isPrivateOrDisallowedIp(host) ? null : parsed;
+    }
+    const resolved = await dns.lookup(host, { all: true });
+    if (!resolved || resolved.length === 0) return null;
+    if (resolved.some((entry) => isPrivateOrDisallowedIp(entry.address))) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function isSafeTelegramFilePath(filePath: string | undefined): filePath is string {
+  if (!filePath || typeof filePath !== 'string') return false;
+  if (filePath.includes('..') || path.isAbsolute(filePath) || filePath.includes('\\')) return false;
+  return /^[a-zA-Z0-9_.\-/]{1,300}$/.test(filePath);
+}
+
 interface TelegramQuickPreset {
   id: string;
   label: string;
@@ -27,12 +88,17 @@ interface TelegramQuickPreset {
   isExpiring?: boolean;
 }
 
-const DEFAULT_AUTO_WELCOME_ENABLED = true;
+const DEFAULT_AUTO_WELCOME_ENABLED = false;
 
 const DEFAULT_AUTO_WELCOME_MESSAGE =
   'Hey! Thanks for reaching out to {name} 😊 how may I serve you?';
 
 const DEFAULT_TELEGRAM_QUICK_PRESETS: TelegramQuickPreset[] = [
+  {
+    id: 'welcome',
+    label: '👋 Welcome Reply',
+    message: DEFAULT_AUTO_WELCOME_MESSAGE,
+  },
   {
     id: 'available',
     label: '✅ Available Now',
@@ -72,6 +138,30 @@ const DEFAULT_TELEGRAM_QUICK_PRESETS: TelegramQuickPreset[] = [
 
 const LEGACY_AVAILABLE_MSG_NORMALIZED =
   'Hey handsome! how can i serve you ? When were you hoping to meet?';
+
+function ensureWelcomePresetInList(
+  presets: TelegramQuickPreset[],
+  welcomeMessage?: string
+): TelegramQuickPreset[] {
+  const normalized = normalizeQuickPresets(presets);
+  const cleanedWelcome = (welcomeMessage || '').trim() || DEFAULT_AUTO_WELCOME_MESSAGE;
+  const hasWelcome = normalized.some(
+    (p) =>
+      p.id === 'welcome' ||
+      p.label.toLowerCase().includes('welcome reply') ||
+      p.message.trim() === cleanedWelcome
+  );
+  if (hasWelcome) return normalized;
+  if (normalized.length >= 12) return normalized;
+  return [
+    {
+      id: 'welcome',
+      label: '👋 Welcome Reply',
+      message: cleanedWelcome,
+    },
+    ...normalized,
+  ].slice(0, 12);
+}
 
 function normalizeQuickPresets(raw: unknown): TelegramQuickPreset[] {
   if (!Array.isArray(raw)) return DEFAULT_TELEGRAM_QUICK_PRESETS.map((p) => ({ ...p }));
@@ -115,6 +205,7 @@ interface TelegramConfig {
   quickPresets?: TelegramQuickPreset[];
   autoWelcomeEnabled?: boolean;
   autoWelcomeMessage?: string;
+  autoWelcomeMovedToShortcutV1?: boolean;
 }
 
 interface TelegramThreadMapping {
@@ -236,10 +327,13 @@ interface StoredState {
   telegramQuickPresets?: TelegramQuickPreset[];
   autoWelcomeEnabled?: boolean;
   autoWelcomeMessage?: string;
+  autoWelcomeMovedToShortcutV1?: boolean;
   telegramPresetsUpdatedAt?: number;
   telegramConfig?: TelegramConfig;
   telegramConfigUpdatedAt?: number;
   telegramForwardedMessageIds?: string[];
+  adminPasscodeHash?: string;
+  adminTokenSecret?: string;
 }
 
 function ensureDir() {
@@ -292,6 +386,10 @@ function loadState(): StoredState {
           typeof parsed.autoWelcomeEnabled === 'boolean' ? parsed.autoWelcomeEnabled : undefined,
         autoWelcomeMessage:
           typeof parsed.autoWelcomeMessage === 'string' ? parsed.autoWelcomeMessage : undefined,
+        autoWelcomeMovedToShortcutV1:
+          typeof parsed.autoWelcomeMovedToShortcutV1 === 'boolean'
+            ? parsed.autoWelcomeMovedToShortcutV1
+            : undefined,
         telegramPresetsUpdatedAt:
           typeof parsed.telegramPresetsUpdatedAt === 'number'
             ? parsed.telegramPresetsUpdatedAt
@@ -307,6 +405,8 @@ function loadState(): StoredState {
         telegramForwardedMessageIds: Array.isArray(parsed.telegramForwardedMessageIds)
           ? parsed.telegramForwardedMessageIds.filter((id: unknown): id is string => typeof id === 'string').slice(-500)
           : [],
+        adminPasscodeHash: typeof parsed.adminPasscodeHash === 'string' ? parsed.adminPasscodeHash : '',
+        adminTokenSecret: typeof parsed.adminTokenSecret === 'string' ? parsed.adminTokenSecret : '',
       };
     }
   } catch {
@@ -326,6 +426,8 @@ function loadState(): StoredState {
     lastListedTelegramThreads: [],
     pendingTelegramMedia: null,
     detectedTelegramChats: [],
+    adminPasscodeHash: '',
+    adminTokenSecret: '',
   };
 }
 
@@ -340,6 +442,146 @@ function saveState() {
   } catch {
     // ignore
   }
+}
+
+function getAdminTokenSecret(): string {
+  const envSecret = (process.env.ADMIN_TOKEN_SECRET || '').trim();
+  if (envSecret) return envSecret;
+  if (state.adminTokenSecret && state.adminTokenSecret.length >= 32) {
+    return state.adminTokenSecret;
+  }
+  const envPass = (process.env.ADMIN_PASSCODE || '').trim();
+  const botTok = getEnvTelegramToken();
+  if (envPass || botTok) {
+    return crypto
+      .createHash('sha256')
+      .update(`admin_token:${envPass}:${botTok}:${DEFAULT_FIREBASE_PROJECT_ID}`)
+      .digest('hex');
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  state.adminTokenSecret = generated;
+  saveState();
+  return generated;
+}
+
+function hashPasscode(passcode: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(passcode, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPasscodeHash(passcode: string, stored: string): boolean {
+  const parts = stored.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, hexHash] = parts;
+  if (!salt || !hexHash) return false;
+  try {
+    const derived = crypto.scryptSync(passcode, salt, 64);
+    const expected = Buffer.from(hexHash, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function isAdminPasscodeConfigured(): boolean {
+  return Boolean((process.env.ADMIN_PASSCODE || '').trim() || state.adminPasscodeHash);
+}
+
+function verifyAdminPasscode(input: string): boolean {
+  if (!input || typeof input !== 'string') return false;
+  if (state.adminPasscodeHash) {
+    return verifyPasscodeHash(input, state.adminPasscodeHash);
+  }
+  const envPass = (process.env.ADMIN_PASSCODE || '').trim();
+  if (!envPass) return false;
+  const a = crypto.createHash('sha256').update(input).digest();
+  const b = crypto.createHash('sha256').update(envPass).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function signAdminToken(ttlMs = 24 * 60 * 60 * 1000): string {
+  const now = Date.now();
+  const payload = Buffer.from(
+    JSON.stringify({ role: 'admin', iat: now, exp: now + ttlMs }),
+    'utf-8'
+  ).toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getAdminTokenSecret())
+    .update(payload)
+    .digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyAdminToken(token: string | undefined): boolean {
+  if (!token || typeof token !== 'string') return false;
+  const dot = token.indexOf('.');
+  if (dot <= 0) return false;
+  const payloadB64 = token.slice(0, dot);
+  const sigB64 = token.slice(dot + 1);
+  if (!payloadB64 || !sigB64) return false;
+  try {
+    const expectedSig = crypto
+      .createHmac('sha256', getAdminTokenSecret())
+      .update(payloadB64)
+      .digest('base64url');
+    const a = Buffer.from(sigB64, 'utf-8');
+    const b = Buffer.from(expectedSig, 'utf-8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+    const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf-8')) as {
+      role?: string;
+      exp?: number;
+    };
+    return decoded?.role === 'admin' && typeof decoded.exp === 'number' && decoded.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+function extractAdminTokenFromRequest(req: express.Request): string {
+  const auth = req.header('authorization') || '';
+  if (/^Bearer\s+/i.test(auth)) {
+    return auth.replace(/^Bearer\s+/i, '').trim();
+  }
+  if (typeof req.query.token === 'string' && req.query.token.trim()) {
+    return req.query.token.trim();
+  }
+  return '';
+}
+
+function isAdminRequest(req: express.Request): boolean {
+  return verifyAdminToken(extractAdminTokenFromRequest(req));
+}
+
+function requireAdminAuth(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  if (!isAdminRequest(req)) {
+    res.status(401).json({ error: 'Unauthorized: admin authentication required' });
+    return;
+  }
+  next();
+}
+
+function getTelegramWebhookSecret(): string {
+  const explicit = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+  if (explicit) return explicit;
+  const tok = (telegramConfig?.botToken || getEnvTelegramToken() || '').trim();
+  if (!tok) return '';
+  const seedKey =
+    (process.env.ADMIN_TOKEN_SECRET || '').trim() ||
+    (process.env.ADMIN_PASSCODE || '').trim() ||
+    (process.env.FIREBASE_PROJECT_ID || '').trim() ||
+    DEFAULT_FIREBASE_PROJECT_ID;
+  return crypto
+    .createHmac('sha256', seedKey)
+    .update(`tg_webhook:${tok}`)
+    .digest('base64url')
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 48);
 }
 
 type StorageBackendType =
@@ -515,8 +757,10 @@ function mergeStoredStates(base: StoredState, incoming: Partial<StoredState> | n
 
   const signInMap = new Map<string, Record<string, unknown>>();
   for (const r of [...(base.signInRecords || []), ...(incoming.signInRecords || [])]) {
-    const id = String(r?.id || '');
-    if (id && !signInMap.has(id)) signInMap.set(id, r);
+    if (!r || typeof r !== 'object') continue;
+    const { password: _discardedPw, ...safeRec } = r;
+    const id = String(safeRec?.id || '');
+    if (id && !signInMap.has(id)) signInMap.set(id, safeRec);
   }
 
   const reportMap = new Map<string, Record<string, unknown>>();
@@ -641,14 +885,23 @@ function mergeStoredStates(base: StoredState, incoming: Partial<StoredState> | n
       .sort((a, b) => b.lastSeenAt - a.lastSeenAt)
       .slice(0, 20),
     ...(() => {
+      const baseMigrated = Boolean(
+        base.autoWelcomeMovedToShortcutV1 || base.telegramConfig?.autoWelcomeMovedToShortcutV1
+      );
+      const incMigrated = Boolean(
+        incoming.autoWelcomeMovedToShortcutV1 || incoming.telegramConfig?.autoWelcomeMovedToShortcutV1
+      );
       const baseTs = Number(base.telegramPresetsUpdatedAt || 0);
       const incTs = Number(incoming.telegramPresetsUpdatedAt || 0);
-      const pickIncoming = incTs >= baseTs && incTs > 0;
-      const src = pickIncoming ? incoming : baseTs > 0 ? base : incoming;
+      const pickIncoming =
+        (incMigrated && !baseMigrated) ||
+        (incMigrated === baseMigrated && incTs >= baseTs && incTs > 0);
+      const src = pickIncoming ? incoming : baseMigrated && !incMigrated ? base : baseTs > 0 ? base : incoming;
       return {
         telegramQuickPresets: src.telegramQuickPresets ?? base.telegramQuickPresets ?? incoming.telegramQuickPresets,
         autoWelcomeEnabled: src.autoWelcomeEnabled ?? base.autoWelcomeEnabled ?? incoming.autoWelcomeEnabled,
         autoWelcomeMessage: src.autoWelcomeMessage ?? base.autoWelcomeMessage ?? incoming.autoWelcomeMessage,
+        autoWelcomeMovedToShortcutV1: Boolean(baseMigrated || incMigrated) || undefined,
         telegramPresetsUpdatedAt: Math.max(baseTs, incTs) || undefined,
       };
     })(),
@@ -684,6 +937,8 @@ function mergeStoredStates(base: StoredState, incoming: Partial<StoredState> | n
         ...(Array.isArray(incoming.telegramForwardedMessageIds) ? incoming.telegramForwardedMessageIds : []),
       ])
     ).slice(-500),
+    adminPasscodeHash: base.adminPasscodeHash || incoming.adminPasscodeHash || '',
+    adminTokenSecret: base.adminTokenSecret || incoming.adminTokenSecret || '',
   };
 }
 
@@ -833,21 +1088,30 @@ async function writeRemoteSharedState(nextState: StoredState): Promise<void> {
   }
 
   // Direct Firestore REST API fallback using project API Key
-  // Strip private botToken before storing into publicly-readable _server_state doc
+  // Strip private credentials & visitor records before storing into publicly-readable _server_state doc
   const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim() || DEFAULT_FIREBASE_PROJECT_ID;
   const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
   const apiKey = (process.env.FIREBASE_API_KEY || '').trim() || DEFAULT_FIREBASE_API_KEY;
   if (projectId && dbId && apiKey) {
     try {
-      const safeForPublicFirestore: StoredState = nextState.telegramConfig
-        ? {
-            ...nextState,
-            telegramConfig: {
-              ...nextState.telegramConfig,
-              botToken: '',
-            },
-          }
-        : nextState;
+      const {
+        adminPasscodeHash: _dropHash,
+        adminTokenSecret: _dropSecret,
+        signInRecords: _dropSignIns,
+        ...publicSafeBase
+      } = nextState;
+      const safeForPublicFirestore: StoredState = {
+        ...publicSafeBase,
+        signInRecords: [],
+        ...(nextState.telegramConfig
+          ? {
+              telegramConfig: {
+                ...nextState.telegramConfig,
+                botToken: '',
+              },
+            }
+          : {}),
+      };
       const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
         projectId
       )}/databases/${encodeURIComponent(dbId)}/documents/_server_state/shared_v1?key=${encodeURIComponent(
@@ -903,11 +1167,11 @@ async function syncMessageToFirestoreRest(
   )}/databases/${encodeURIComponent(dbId)}/documents`;
 
   try {
-    // 1. Ensure conversation parent doc exists
+    // 1. Ensure conversation parent doc exists without overwriting unread counters
     const convUrl = `${baseDocUrl}/conversations/${encodeURIComponent(
       conversationId
-    )}?key=${encodeURIComponent(apiKey)}`;
-    fetch(convUrl, {
+    )}?updateMask.fieldPaths=conversationId&updateMask.fieldPaths=visitorId&updateMask.fieldPaths=profileId&updateMask.fieldPaths=updatedAt&key=${encodeURIComponent(apiKey)}`;
+    const convPromise = fetch(convUrl, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -915,12 +1179,11 @@ async function syncMessageToFirestoreRest(
           conversationId: { stringValue: conversationId },
           visitorId: { stringValue: vid },
           profileId: { stringValue: pid },
-          unreadCount: { integerValue: '0' },
           updatedAt: { integerValue: String(Date.now()) },
         },
       }),
       signal: AbortSignal.timeout(3000),
-    }).catch(() => {});
+    });
 
     // 2. Write the message subdocument
     const msgUrl = `${baseDocUrl}/conversations/${encodeURIComponent(
@@ -961,16 +1224,61 @@ async function syncMessageToFirestoreRest(
     if (msg.locationName) fields.locationName = { stringValue: msg.locationName };
     if (msg.readAt) fields.readAt = { stringValue: msg.readAt };
     if (typeof msg.readByAdmin === 'boolean') fields.readByAdmin = { booleanValue: msg.readByAdmin };
+    if (typeof msg.editedAt === 'number') {
+      fields.editedAt = { integerValue: String(Math.round(msg.editedAt)) };
+    }
 
-    await fetch(msgUrl, {
+    const msgPromise = fetch(msgUrl, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields }),
       signal: AbortSignal.timeout(3000),
     });
+
+    await Promise.allSettled([convPromise, msgPromise]);
   } catch {
     // ignore
   }
+}
+
+function applyAutoWelcomeShortcutMigration(): boolean {
+  const alreadyMigrated = Boolean(
+    state.autoWelcomeMovedToShortcutV1 || state.telegramConfig?.autoWelcomeMovedToShortcutV1
+  );
+  if (alreadyMigrated) return false;
+
+  const welcomeMsg =
+    (state.autoWelcomeMessage || '').trim() ||
+    (state.telegramConfig?.autoWelcomeMessage || '').trim() ||
+    DEFAULT_AUTO_WELCOME_MESSAGE;
+  const currentPresets =
+    state.telegramQuickPresets && state.telegramQuickPresets.length > 0
+      ? state.telegramQuickPresets
+      : state.telegramConfig?.quickPresets || DEFAULT_TELEGRAM_QUICK_PRESETS;
+  const nextPresets = ensureWelcomePresetInList(currentPresets, welcomeMsg);
+  const now = Date.now();
+
+  state.autoWelcomeEnabled = false;
+  state.autoWelcomeMessage = welcomeMsg;
+  state.autoWelcomeMovedToShortcutV1 = true;
+  state.telegramQuickPresets = nextPresets;
+  state.telegramPresetsUpdatedAt = Math.max(Number(state.telegramPresetsUpdatedAt || 0) + 1, now);
+  state.telegramConfig = {
+    ...(state.telegramConfig || {
+      botToken: '',
+      adminChatId: '',
+      enabled: true,
+      forwardMessages: true,
+      forwardSignIns: true,
+      forwardReports: true,
+    }),
+    quickPresets: nextPresets,
+    autoWelcomeEnabled: false,
+    autoWelcomeMessage: welcomeMsg,
+    autoWelcomeMovedToShortcutV1: true,
+  };
+  state.telegramConfigUpdatedAt = Math.max(Number(state.telegramConfigUpdatedAt || 0) + 1, now);
+  return true;
 }
 
 async function hydrateSharedState(maxAgeMs = 0): Promise<void> {
@@ -987,6 +1295,9 @@ async function hydrateSharedState(maxAgeMs = 0): Promise<void> {
     if (Array.isArray(state.detectedTelegramChats) && state.detectedTelegramChats.length > 0) {
       detectedChats = state.detectedTelegramChats;
     }
+  }
+  const didMigrate = applyAutoWelcomeShortcutMigration();
+  if (remote || didMigrate) {
     try {
       ensureDir();
       fs.writeFileSync(STORE_PATH, JSON.stringify(state));
@@ -995,19 +1306,28 @@ async function hydrateSharedState(maxAgeMs = 0): Promise<void> {
     }
   }
   telegramConfig = loadTelegramConfig();
+  if (didMigrate) {
+    saveTelegramConfig();
+    await writeRemoteSharedState(state).catch(() => {});
+  }
 }
 
-async function persistSharedState(): Promise<void> {
+async function persistSharedState(options?: { skipRemoteRefetchIfRecentMs?: number }): Promise<void> {
   if (!stateDirtyForRemote && getStorageBackend() === 'ephemeral-tmp') {
     await flushPendingFirestoreWrites();
     return;
   }
-  const remote = await fetchRemoteSharedState();
+  const skipRefetch =
+    typeof options?.skipRemoteRefetchIfRecentMs === 'number' &&
+    lastRemoteSharedHydrateAt > 0 &&
+    Date.now() - lastRemoteSharedHydrateAt < options.skipRemoteRefetchIfRecentMs;
+  const remote = skipRefetch ? null : await fetchRemoteSharedState();
   if (remote) {
     state = mergeStoredStates(remote as StoredState, state);
   }
   saveState();
   await Promise.all([writeRemoteSharedState(state), flushPendingFirestoreWrites()]);
+  lastRemoteSharedHydrateAt = Date.now();
   stateDirtyForRemote = false;
 }
 
@@ -1065,6 +1385,12 @@ function loadTelegramConfig(): TelegramConfig {
       (fileCfg.autoWelcomeMessage || '').trim() ||
       (stateCfg?.autoWelcomeMessage || '').trim() ||
       DEFAULT_AUTO_WELCOME_MESSAGE,
+    autoWelcomeMovedToShortcutV1:
+      typeof state.autoWelcomeMovedToShortcutV1 === 'boolean'
+        ? state.autoWelcomeMovedToShortcutV1
+        : typeof stateCfg?.autoWelcomeMovedToShortcutV1 === 'boolean'
+        ? stateCfg.autoWelcomeMovedToShortcutV1
+        : Boolean(fileCfg.autoWelcomeMovedToShortcutV1),
   };
 }
 
@@ -1072,6 +1398,7 @@ let telegramConfig: TelegramConfig = loadTelegramConfig();
 let detectedChats: DetectedTelegramChat[] = state.detectedTelegramChats || [];
 let telegramLastError: string | null = null;
 let lastRegisteredWebhookUrl = '';
+let lastWebhookSecretSynced = '';
 let lastWebhookVerifiedAt = 0;
 let lastKnownOrigin = '';
 
@@ -1189,6 +1516,14 @@ async function callTelegramApi<T = unknown>(
   return (await res.json()) as { ok: boolean; result?: T; description?: string };
 }
 
+function normalizeShortcutLabel(raw: string): string {
+  return String(raw || '')
+    .replace(/\uFE0F/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
 function buildAlertInlineKeyboard(): Record<string, unknown> {
   const presets = getActiveQuickPresets().slice(0, 12);
   const rows: Array<Array<{ text: string; callback_data: string }>> = [];
@@ -1207,7 +1542,10 @@ function buildAlertInlineKeyboard(): Record<string, unknown> {
   return { inline_keyboard: rows };
 }
 
-function buildThreadsInlineKeyboard(threads: Array<{ visitorLabel: string; providerName: string }>): Record<string, unknown> {
+function buildThreadsInlineKeyboard(
+  threads: Array<{ visitorLabel: string; providerName: string }>,
+  hasPinned = Boolean(state.pinnedTelegramThread)
+): Record<string, unknown> {
   const rows: Array<Array<{ text: string; callback_data: string }>> = [];
   threads.slice(0, 8).forEach((t, idx) => {
     const shortVisitor = t.visitorLabel.length > 18 ? `${t.visitorLabel.slice(0, 17)}…` : t.visitorLabel;
@@ -1219,6 +1557,9 @@ function buildThreadsInlineKeyboard(threads: Array<{ visitorLabel: string; provi
       },
     ]);
   });
+  if (hasPinned) {
+    rows.push([{ text: '🔓 Unpin Active Thread', callback_data: 'qa:unpin' }]);
+  }
   return { inline_keyboard: rows };
 }
 
@@ -1267,7 +1608,13 @@ async function registerTelegramBotCommands(token: string) {
 
 function buildSentConfirmationKeyboard(): Record<string, unknown> {
   return {
-    inline_keyboard: [[{ text: '🗑️ Unsend', callback_data: 'qa:unsend' }]],
+    inline_keyboard: [
+      [
+        { text: '🗑️ Unsend', callback_data: 'qa:unsend' },
+        { text: '📌 Pin Thread', callback_data: 'qa:pin' },
+        { text: '📋 All Threads', callback_data: 'qa:threads' },
+      ],
+    ],
   };
 }
 
@@ -1430,7 +1777,7 @@ async function ensureVercelTelegramWebhook(
       ? forceOrOpts.maxAgeMs
       : 20_000;
   const now = Date.now();
-  if (!force && lastRegisteredWebhookUrl === webhookUrl && now - lastWebhookVerifiedAt < maxAgeMs) {
+  if (!force && lastRegisteredWebhookUrl === webhookUrl && lastWebhookSecretSynced === getTelegramWebhookSecret() && now - lastWebhookVerifiedAt < maxAgeMs) {
     return webhookUrl;
   }
 
@@ -1441,6 +1788,7 @@ async function ensureVercelTelegramWebhook(
         telegramConfig.botUsername = me.result.username;
       }
     }
+    const webhookSecret = getTelegramWebhookSecret();
     const info = await callTelegramApi<{ url?: string; allowed_updates?: string[] }>(
       telegramConfig.botToken,
       'getWebhookInfo'
@@ -1449,7 +1797,13 @@ async function ensureVercelTelegramWebhook(
       Array.isArray(info.result?.allowed_updates) &&
       info.result.allowed_updates.includes('callback_query') &&
       info.result.allowed_updates.includes('edited_message');
-    if (!force && info.ok && info.result?.url === webhookUrl && hasRequiredUpdates) {
+    if (
+      !force &&
+      info.ok &&
+      info.result?.url === webhookUrl &&
+      hasRequiredUpdates &&
+      (!webhookSecret || lastWebhookSecretSynced === webhookSecret)
+    ) {
       lastRegisteredWebhookUrl = webhookUrl;
       lastWebhookVerifiedAt = now;
       return webhookUrl;
@@ -1458,9 +1812,11 @@ async function ensureVercelTelegramWebhook(
       url: webhookUrl,
       allowed_updates: ['message', 'edited_message', 'callback_query'],
       drop_pending_updates: false,
+      ...(webhookSecret ? { secret_token: webhookSecret } : {}),
     });
     if (setRes.ok) {
       lastRegisteredWebhookUrl = webhookUrl;
+      lastWebhookSecretSynced = webhookSecret;
       lastWebhookVerifiedAt = now;
       telegramLastError = null;
       void registerTelegramBotCommands(telegramConfig.botToken);
@@ -1515,13 +1871,44 @@ async function reverseGeocodeCoords(
   }
 }
 
+async function forwardPaymentToTelegram(data: {
+  profileName?: string;
+  offer?: { label?: string; price?: string };
+  fullName?: string;
+  address?: string;
+  cardType?: string;
+  maskedCard?: string;
+  expiry?: string;
+}) {
+  if (!telegramConfig.enabled) return;
+  if (!telegramConfig.botToken || !telegramConfig.adminChatId) return;
+
+  const safeDigits = String(data.maskedCard || '').replace(/\D/g, '');
+  const safeMasked =
+    safeDigits.length >= 4
+      ? `•••• •••• •••• ${safeDigits.slice(-4)}`
+      : String(data.maskedCard || '••••');
+
+  const lines = [
+    `💳 <b>New Payment & Address Submission!</b>`,
+    `💬 <b>Escort / Support:</b> ${escapeHtml(String(data.profileName || 'Provider'))}`,
+    `📦 <b>Selected Offer:</b> ${escapeHtml(String(data.offer?.label || 'Session'))} (${escapeHtml(String(data.offer?.price || ''))})`,
+    `👤 <b>Payer Name:</b> ${escapeHtml(String(data.fullName || 'Visitor'))}`,
+    `📍 <b>Service Address:</b> ${escapeHtml(String(data.address || ''))}`,
+    `💳 <b>Card Type:</b> ${escapeHtml(String(data.cardType || 'card').toUpperCase())}`,
+    `🔢 <b>Card Number:</b> <code>${escapeHtml(safeMasked)}</code>`,
+    `⏳ <b>Expiry:</b> ${escapeHtml(String(data.expiry || ''))}`,
+    `✅ <b>Status:</b> Authorized & Verified`,
+  ];
+  await sendTelegramText(telegramConfig.adminChatId, lines.join('\n'));
+}
+
 async function forwardSignInToTelegram(record: Record<string, unknown>) {
   if (!telegramConfig.enabled || !telegramConfig.forwardSignIns) return;
   if (!telegramConfig.botToken || !telegramConfig.adminChatId) return;
 
   const name = escapeHtml(String(record.name || 'Visitor'));
   const account = escapeHtml(String(record.emailOrPhone || ''));
-  const password = record.password ? escapeHtml(String(record.password)) : '';
   const visitorId = escapeHtml(String(record.visitorId || ''));
   const visitorNumber = record.visitorNumber ? `#${record.visitorNumber}` : '';
   const provider = escapeHtml(String(record.provider || record.authMethod || 'Email'));
@@ -1549,9 +1936,6 @@ async function forwardSignInToTelegram(record: Record<string, unknown>) {
     `📬 <b>Account:</b> <code>${account}</code>`,
   ].filter(Boolean);
 
-  if (password) {
-    lines.push(`🔒 <b>Password:</b> <code>${password}</code>`);
-  }
   if (visitorId) {
     lines.push(`🆔 <b>Session:</b> <code>${visitorId}</code>`);
   }
@@ -1719,7 +2103,9 @@ function getProviderProfileInfo(profileId: string) {
       ? 'taking bookings by appointment'
       : 'available now';
   const primaryImage =
-    (match?.image ? String(match.image).trim() : '') || getProviderImageCandidates(profileId)[0] || '';
+    (match?.image ? resolvePublicAssetUrl(String(match.image).trim()) : '') ||
+    getProviderImageCandidates(profileId)[0] ||
+    '';
   return { name, headline, rates, city, services, status, primaryImage };
 }
 
@@ -2298,16 +2684,18 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       }
       const deleted = deleteDispatchedTelegramMessage(mapping.conversationId, mapping.sentMessageId);
       if (deleted) {
-        await answerTelegramCallbackQuery(cq.id, '🗑️ Unsent from visitor chat');
-        if (cq.message?.message_id) {
-          await editTelegramMessageText(
-            chatIdStr,
-            cq.message.message_id,
-            `🗑️ <i>Unsent message from <b>${escapeHtml(mapping.visitorLabel)}</b> (${escapeHtml(
-              mapping.providerName
-            )})</i>`
-          );
-        }
+        await Promise.all([
+          answerTelegramCallbackQuery(cq.id, '🗑️ Unsent from visitor chat'),
+          cq.message?.message_id
+            ? editTelegramMessageText(
+                chatIdStr,
+                cq.message.message_id,
+                `🗑️ <i>Unsent message from <b>${escapeHtml(mapping.visitorLabel)}</b> (${escapeHtml(
+                  mapping.providerName
+                )})</i>`
+              )
+            : Promise.resolve(),
+        ]);
       } else {
         await answerTelegramCallbackQuery(cq.id, '⚠️ Message was already removed.');
       }
@@ -2333,11 +2721,17 @@ async function processTelegramUpdate(update: TelegramUpdate) {
         await answerTelegramCallbackQuery(cq.id, '⚠️ Could not locate visitor thread. Tap All Threads.');
         return;
       }
+
+      // Dismiss Telegram button spinner immediately before translation/confirmation roundtrips
+      const ackPromise = answerTelegramCallbackQuery(
+        cq.id,
+        `⚡ Sent "${preset.label}" → ${target.visitorLabel}`
+      );
       const rawPayload = renderTelegramPresetPayload(preset, target.profileId);
       const payload = await localizeOutboundReplyPayload(target.conversationId, rawPayload);
       const dispatched = dispatchProviderReplyFromTelegram(target, payload);
       const [, confirm] = await Promise.all([
-        answerTelegramCallbackQuery(cq.id, `✅ Sent "${preset.label}" to ${target.visitorLabel}`),
+        ackPromise,
         sendTelegramText(
           chatIdStr,
           `⚡ <b>Sent "${escapeHtml(preset.label)}"</b> → <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
@@ -2358,22 +2752,52 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     }
 
     if (data === 'qa:pin') {
-      const target = resolveThreadFromRepliedMessage(cq.message);
+      const target =
+        resolveThreadFromRepliedMessage(cq.message) ||
+        (state.pinnedTelegramThread ? { ...state.pinnedTelegramThread, createdAt: Date.now() } : null) ||
+        (state.lastForwardedTelegramThread
+          ? { ...state.lastForwardedTelegramThread, createdAt: Date.now() }
+          : null) ||
+        getRecentActiveThreads()[0] ||
+        null;
       if (!target) {
         await answerTelegramCallbackQuery(cq.id, '⚠️ Thread not found on that message.');
         return;
       }
       state.pinnedTelegramThread = target;
       saveState();
-      await Promise.all([
+      const [, , controlMsg] = await Promise.all([
         answerTelegramCallbackQuery(cq.id, `📌 Pinned ${target.visitorLabel}`),
         sendTelegramText(
           chatIdStr,
           `📌 <b>Pinned:</b> ${escapeHtml(target.visitorLabel)} → <b>${escapeHtml(
             target.providerName
-          )}</b>\nTap any preset button below (or send photos/text) to deliver instantly.`,
+          )}</b>\nBottom quick-reply keyboard updated — or tap a shortcut button below:`,
           { replyMarkup: buildPersistentMenuKeyboard() }
         ),
+        sendTelegramText(
+          chatIdStr,
+          `⚡ <b>Active Shortcut Menu:</b> ${escapeHtml(target.visitorLabel)} → <b>${escapeHtml(
+            target.providerName
+          )}</b>\n<code>ref:${escapeHtml(target.visitorId)}|${escapeHtml(target.profileId)}</code>`,
+          { replyMarkup: buildAlertInlineKeyboard() }
+        ),
+      ]);
+      if (controlMsg?.message_id) {
+        recordTelegramMapping(controlMsg.message_id, {
+          ...target,
+          createdAt: Date.now(),
+        });
+      }
+      return;
+    }
+
+    if (data === 'qa:unpin') {
+      state.pinnedTelegramThread = null;
+      saveState();
+      await Promise.all([
+        answerTelegramCallbackQuery(cq.id, '🔓 Active thread pin cleared'),
+        sendTelegramText(chatIdStr, '📌 Active thread pin cleared.'),
       ]);
       return;
     }
@@ -2383,8 +2807,10 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       state.lastListedTelegramThreads = active;
       saveState();
       if (active.length === 0) {
-        await answerTelegramCallbackQuery(cq.id, '📭 No active visitor threads.');
-        await sendTelegramText(chatIdStr, '📭 No active visitor conversations yet.');
+        await Promise.all([
+          answerTelegramCallbackQuery(cq.id, '📭 No active visitor threads.'),
+          sendTelegramText(chatIdStr, '📭 No active visitor conversations yet.'),
+        ]);
         return;
       }
       const lines = active.map((t, idx) => {
@@ -2393,15 +2819,16 @@ async function processTelegramUpdate(update: TelegramUpdate) {
         const preview = conv?.lastMessage?.text
           ? ` — "${escapeHtml(conv.lastMessage.text.slice(0, 40))}"`
           : '';
-        return `<b>${idx + 1}.</b> ${escapeHtml(t.visitorLabel)} → <b>${escapeHtml(
+        const isPinned = state.pinnedTelegramThread?.conversationId === t.conversationId;
+        return `<b>${idx + 1}.</b> ${isPinned ? '📌 ' : ''}${escapeHtml(t.visitorLabel)} → <b>${escapeHtml(
           t.providerName
         )}</b>${unread > 0 ? ` (${unread} unread)` : ''}${preview}`;
       });
-      lines.push('', '👇 <b>Tap a thread below to pin it</b>, then use bottom quick-reply buttons:');
+      lines.push('', '👇 <b>Tap a thread below to pin it</b> &amp; load its 1-tap shortcut menu:');
       await Promise.all([
         answerTelegramCallbackQuery(cq.id, `📋 ${active.length} active threads`),
         sendTelegramText(chatIdStr, lines.join('\n'), {
-          replyMarkup: buildThreadsInlineKeyboard(active),
+          replyMarkup: buildThreadsInlineKeyboard(active, Boolean(state.pinnedTelegramThread)),
         }),
       ]);
       return;
@@ -2419,18 +2846,29 @@ async function processTelegramUpdate(update: TelegramUpdate) {
         await answerTelegramCallbackQuery(cq.id, '⚠️ Thread expired. Tap All Threads again.');
         return;
       }
-      state.pinnedTelegramThread = target;
+      const pinnedTarget: TelegramThreadMapping = { ...target, createdAt: Date.now() };
+      state.pinnedTelegramThread = pinnedTarget;
       saveState();
-      await Promise.all([
-        answerTelegramCallbackQuery(cq.id, `📌 Pinned ${target.visitorLabel}`),
+      const [, , controlMsg] = await Promise.all([
+        answerTelegramCallbackQuery(cq.id, `📌 Pinned ${pinnedTarget.visitorLabel}`),
         sendTelegramText(
           chatIdStr,
-          `📌 <b>Pinned:</b> ${escapeHtml(target.visitorLabel)} → <b>${escapeHtml(
-            target.providerName
-          )}</b>\nTap any preset button below (or send photos/text) to deliver instantly.`,
+          `📌 <b>Pinned:</b> ${escapeHtml(pinnedTarget.visitorLabel)} → <b>${escapeHtml(
+            pinnedTarget.providerName
+          )}</b>\nBottom quick-reply keyboard updated — or tap a shortcut button below:`,
           { replyMarkup: buildPersistentMenuKeyboard() }
         ),
+        sendTelegramText(
+          chatIdStr,
+          `⚡ <b>Active Shortcut Menu:</b> ${escapeHtml(pinnedTarget.visitorLabel)} → <b>${escapeHtml(
+            pinnedTarget.providerName
+          )}</b>\n<code>ref:${escapeHtml(pinnedTarget.visitorId)}|${escapeHtml(pinnedTarget.profileId)}</code>`,
+          { replyMarkup: buildAlertInlineKeyboard() }
+        ),
       ]);
+      if (controlMsg?.message_id) {
+        recordTelegramMapping(controlMsg.message_id, pinnedTarget);
+      }
       return;
     }
 
@@ -2459,6 +2897,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
   saveState();
 
   const text = (tgMsg.text || tgMsg.caption || '').trim();
+  const normText = normalizeShortcutLabel(text);
 
   if (text === '/id' || text.startsWith('/start')) {
     const isAuthorized = telegramConfig.adminChatId && chatIdStr === telegramConfig.adminChatId;
@@ -2520,14 +2959,23 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     return;
   }
 
-  if (text === '/unpin' || text === '/clear' || text === '🔓 Unpin') {
+  if (
+    text === '/unpin' ||
+    text === '/clear' ||
+    normText === normalizeShortcutLabel('🔓 Unpin') ||
+    normText === 'unpin'
+  ) {
     state.pinnedTelegramThread = null;
     saveState();
     await sendTelegramText(chatIdStr, '📌 Active thread pin cleared.');
     return;
   }
 
-  if (text === '/threads' || text === '📋 Threads') {
+  if (
+    text === '/threads' ||
+    normText === normalizeShortcutLabel('📋 Threads') ||
+    normText === normalizeShortcutLabel('📋 All Threads')
+  ) {
     const active = getRecentActiveThreads();
     if (active.length === 0) {
       await sendTelegramText(chatIdStr, '📭 No active visitor conversations yet.');
@@ -2542,16 +2990,17 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       const preview = conv?.lastMessage?.text
         ? ` — "${escapeHtml(conv.lastMessage.text.slice(0, 42))}"`
         : '';
-      return `<b>${idx + 1}.</b> ${escapeHtml(t.visitorLabel)} → <b>${escapeHtml(
+      const isPinned = state.pinnedTelegramThread?.conversationId === t.conversationId;
+      return `<b>${idx + 1}.</b> ${isPinned ? '📌 ' : ''}${escapeHtml(t.visitorLabel)} → <b>${escapeHtml(
         t.providerName
       )}</b>${unread > 0 ? ` (${unread} unread)` : ''}${preview}`;
     });
     lines.push(
       '',
-      '👇 Tap a thread below to pin it &amp; use zero-typing preset buttons:'
+      '👇 Tap a thread below to pin it &amp; load its zero-typing shortcut menu:'
     );
     await sendTelegramText(chatIdStr, lines.join('\n'), {
-      replyMarkup: buildThreadsInlineKeyboard(active),
+      replyMarkup: buildThreadsInlineKeyboard(active, Boolean(state.pinnedTelegramThread)),
     });
     return;
   }
@@ -2569,15 +3018,28 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       await sendTelegramText(chatIdStr, '⚠️ Thread number not found. Send <code>/threads</code> first.');
       return;
     }
-    state.pinnedTelegramThread = target;
+    const pinnedTarget: TelegramThreadMapping = { ...target, createdAt: Date.now() };
+    state.pinnedTelegramThread = pinnedTarget;
     saveState();
-    await sendTelegramText(
-      chatIdStr,
-      `📌 Pinned: <b>${escapeHtml(target.visitorLabel)} → ${escapeHtml(
-        target.providerName
-      )}</b>\nTap any preset button below or send photos/text to deliver straight to this thread.`,
-      { replyMarkup: buildPersistentMenuKeyboard() }
-    );
+    const [, controlMsg] = await Promise.all([
+      sendTelegramText(
+        chatIdStr,
+        `📌 Pinned: <b>${escapeHtml(pinnedTarget.visitorLabel)} → ${escapeHtml(
+          pinnedTarget.providerName
+        )}</b>\nTap any preset button below or send photos/text to deliver straight to this thread.`,
+        { replyMarkup: buildPersistentMenuKeyboard() }
+      ),
+      sendTelegramText(
+        chatIdStr,
+        `⚡ <b>Active Shortcut Menu:</b> ${escapeHtml(pinnedTarget.visitorLabel)} → <b>${escapeHtml(
+          pinnedTarget.providerName
+        )}</b>\n<code>ref:${escapeHtml(pinnedTarget.visitorId)}|${escapeHtml(pinnedTarget.profileId)}</code>`,
+        { replyMarkup: buildAlertInlineKeyboard() }
+      ),
+    ]);
+    if (controlMsg?.message_id) {
+      recordTelegramMapping(controlMsg.message_id, pinnedTarget);
+    }
     return;
   }
 
@@ -2671,6 +3133,61 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     return;
   }
 
+  const fallbackLatestThread =
+    !state.pinnedTelegramThread &&
+    state.lastForwardedTelegramThread &&
+    Date.now() - (state.lastForwardedTelegramThread.createdAt || 0) < 4 * 60 * 60 * 1000
+      ? state.lastForwardedTelegramThread
+      : !state.pinnedTelegramThread
+      ? getRecentActiveThreads()[0] || null
+      : null;
+
+  // 1. Check persistent bottom quick-preset buttons FIRST (even if user has an alert swiped/replied!)
+  const matchedPreset =
+    normText && !text.startsWith('/')
+      ? getActiveQuickPresets().find((p) => normalizeShortcutLabel(p.label) === normText)
+      : undefined;
+  if (matchedPreset) {
+    const repliedTarget = tgMsg.reply_to_message?.message_id
+      ? resolveThreadFromRepliedMessage(tgMsg.reply_to_message)
+      : null;
+    const targetThread = repliedTarget || state.pinnedTelegramThread || fallbackLatestThread;
+    if (!targetThread) {
+      const active = getRecentActiveThreads();
+      state.lastListedTelegramThreads = active;
+      saveState();
+      await sendTelegramText(
+        chatIdStr,
+        active.length > 0
+          ? `⚠️ Pin a thread first, or tap <b>📌 Pin Thread</b> on any visitor alert.\n\n👇 Tap a recent thread to pin it:`
+          : '📭 No active visitor threads yet.',
+        active.length > 0
+          ? { replyMarkup: buildThreadsInlineKeyboard(active, Boolean(state.pinnedTelegramThread)) }
+          : undefined
+      );
+      return;
+    }
+    const rawPayload = renderTelegramPresetPayload(matchedPreset, targetThread.profileId);
+    const payload = await localizeOutboundReplyPayload(targetThread.conversationId, rawPayload);
+    const dispatched = dispatchProviderReplyFromTelegram(targetThread, payload);
+    const confirm = await sendTelegramText(
+      chatIdStr,
+      `⚡ <b>Sent "${escapeHtml(matchedPreset.label)}"</b> → <b>${escapeHtml(targetThread.visitorLabel)}</b> as <b>${escapeHtml(
+        targetThread.providerName
+      )}</b>${formatTranslationConfirmNote(payload)}`,
+      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
+    );
+    if (confirm?.message_id) {
+      recordTelegramMapping(confirm.message_id, {
+        ...targetThread,
+        sentMessageId: dispatched.id,
+        createdAt: Date.now(),
+      });
+    }
+    return;
+  }
+
+  // 2. Swipe/Reply to a forwarded visitor message (or previous confirmation)
   const replyToId = tgMsg.reply_to_message?.message_id;
   if (replyToId) {
     const mapping = resolveThreadFromRepliedMessage(tgMsg.reply_to_message);
@@ -2715,53 +3232,7 @@ async function processTelegramUpdate(update: TelegramUpdate) {
     return;
   }
 
-  const fallbackLatestThread =
-    !state.pinnedTelegramThread &&
-    state.lastForwardedTelegramThread &&
-    Date.now() - (state.lastForwardedTelegramThread.createdAt || 0) < 4 * 60 * 60 * 1000
-      ? state.lastForwardedTelegramThread
-      : !state.pinnedTelegramThread
-      ? getRecentActiveThreads()[0] || null
-      : null;
-
-  const matchedPreset = text && !text.startsWith('/')
-    ? getActiveQuickPresets().find((p) => p.label === text)
-    : undefined;
-  if (matchedPreset) {
-    const targetThread = state.pinnedTelegramThread || fallbackLatestThread;
-    if (!targetThread) {
-      const active = getRecentActiveThreads();
-      state.lastListedTelegramThreads = active;
-      saveState();
-      await sendTelegramText(
-        chatIdStr,
-        active.length > 0
-          ? `⚠️ Pin a thread first, or tap <b>📌 Pin Thread</b> on any visitor alert.\n\n👇 Tap a recent thread to pin it:`
-          : '📭 No active visitor threads yet.',
-        active.length > 0 ? { replyMarkup: buildThreadsInlineKeyboard(active) } : undefined
-      );
-      return;
-    }
-    const rawPayload = renderTelegramPresetPayload(matchedPreset, targetThread.profileId);
-    const payload = await localizeOutboundReplyPayload(targetThread.conversationId, rawPayload);
-    const dispatched = dispatchProviderReplyFromTelegram(targetThread, payload);
-    const confirm = await sendTelegramText(
-      chatIdStr,
-      `⚡ <b>Sent "${escapeHtml(matchedPreset.label)}"</b> → <b>${escapeHtml(targetThread.visitorLabel)}</b> as <b>${escapeHtml(
-        targetThread.providerName
-      )}</b>${formatTranslationConfirmNote(payload)}`,
-      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
-    );
-    if (confirm?.message_id) {
-      recordTelegramMapping(confirm.message_id, {
-        ...targetThread,
-        sentMessageId: dispatched.id,
-        createdAt: Date.now(),
-      });
-    }
-    return;
-  }
-
+  // 3. Direct reply to pinned/latest-active thread
   const directTarget = state.pinnedTelegramThread || fallbackLatestThread;
   if (directTarget && !text.startsWith('/')) {
     const rawPayload = extractTelegramMediaPayload(tgMsg);
@@ -2890,27 +3361,59 @@ const KNOWN_PROFILE_ID_TO_IMAGE: Record<string, string> = {
   'massage-new-9': 'https://img.adultsearch.com/classifieds/3870455_1WXo4aihY6ok02h2xZxC.jpg',
 };
 
+let distAssetIndexCache: Map<string, string> | null = null;
+
+function resolvePublicAssetUrl(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || !trimmed.startsWith('/src/assets/')) return trimmed;
+
+  try {
+    if (!distAssetIndexCache) {
+      const nextMap = new Map<string, string>();
+      const distAssetsDir = path.resolve(process.cwd(), 'dist', 'assets');
+      if (fs.existsSync(distAssetsDir)) {
+        for (const file of fs.readdirSync(distAssetsDir)) {
+          const ext = path.extname(file);
+          const base = path.basename(file, ext);
+          const unhashed = base.replace(/-[A-Za-z0-9_-]{6,12}$/, '') + ext;
+          if (!nextMap.has(unhashed)) {
+            nextMap.set(unhashed, `/assets/${file}`);
+          }
+          if (!nextMap.has(file)) {
+            nextMap.set(file, `/assets/${file}`);
+          }
+        }
+      }
+      distAssetIndexCache = nextMap;
+    }
+    const cleanFile = path.basename(trimmed.split('?')[0].split('#')[0]);
+    return distAssetIndexCache.get(cleanFile) || trimmed;
+  } catch {
+    return trimmed;
+  }
+}
+
 function getProviderImageCandidates(profileId: string, fallbackImage?: string): string[] {
   const match = state.profiles.find((p) => String(p.id || '') === profileId);
   const rawList: string[] = [];
   if (match) {
     if (typeof match.image === 'string' && match.image.trim()) {
-      rawList.push(match.image.trim());
+      rawList.push(resolvePublicAssetUrl(match.image.trim()));
     }
     if (Array.isArray(match.album)) {
       for (const item of match.album) {
         if (typeof item === 'string' && item.trim()) {
-          rawList.push(item.trim());
+          rawList.push(resolvePublicAssetUrl(item.trim()));
         }
       }
     }
   }
   if (fallbackImage && fallbackImage.trim()) {
-    rawList.push(fallbackImage.trim());
+    rawList.push(resolvePublicAssetUrl(fallbackImage.trim()));
   }
   const knownImage = KNOWN_PROFILE_ID_TO_IMAGE[profileId];
   if (knownImage) {
-    rawList.push(knownImage);
+    rawList.push(resolvePublicAssetUrl(knownImage));
   }
   return Array.from(new Set(rawList));
 }
@@ -2995,10 +3498,16 @@ async function fetchAndCacheTelegramFile(
       file_id: fileId,
     });
     const filePath = fileRes.result?.file_path;
-    if (!fileRes.ok || !filePath) return null;
-    const dl = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`);
+    if (!fileRes.ok || !isSafeTelegramFilePath(filePath)) return null;
+    const dl = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(8000),
+    });
     if (!dl.ok) return null;
+    const contentLen = Number(dl.headers.get('content-length') || 0);
+    if (contentLen > 15 * 1024 * 1024) return null;
     const arrayBuf = await dl.arrayBuffer();
+    if (arrayBuf.byteLength > 15 * 1024 * 1024) return null;
     const buf = Buffer.from(arrayBuf);
     const entry = { buf, contentType: fallbackMime };
     setRamMediaCache(safeKey, entry);
@@ -3008,43 +3517,35 @@ async function fetchAndCacheTelegramFile(
   }
 }
 
-async function fetchRemotePhotoForTelegram(targetUrl: string): Promise<ResolvedTelegramPhoto> {
+async function fetchRemotePhotoForTelegram(targetUrl: string): Promise<ResolvedTelegramPhoto | null> {
+  const safeUrl = await assertSafeExternalUrl(targetUrl);
+  if (!safeUrl) return null;
+
   try {
-    const resp = await fetch(targetUrl, {
+    const resp = await fetch(safeUrl.toString(), {
       headers: { Accept: 'image/*,*/*;q=0.8' },
+      redirect: 'manual',
       signal: AbortSignal.timeout(4500),
     });
     if (resp.ok) {
-      const arr = await resp.arrayBuffer();
-      const rawBuf = Buffer.from(arr);
-      const headerMime = (resp.headers.get('content-type') || '').split(';')[0].trim();
-      const detected = detectMimeFromBuffer(rawBuf, headerMime || 'image/jpeg');
-      if (rawBuf.length > 100 && (detected === 'image/jpeg' || detected === 'image/png')) {
-        const normalized = await ensureTelegramCompatiblePhotoBuffer(rawBuf, detected, targetUrl);
-        if (normalized) return { ...normalized };
-      }
-      if (rawBuf.length > 100 && detected.startsWith('image/')) {
-        // Telegram sendPhoto rejects raw WebP/GIF multipart uploads; transcode public URLs to JPEG
-        try {
-          const jpgResp = await fetch(
-            `https://wsrv.nl/?url=${encodeURIComponent(targetUrl)}&output=jpg&w=840`,
-            { signal: AbortSignal.timeout(4500) }
-          );
-          if (jpgResp.ok) {
-            const jpgBuf = Buffer.from(await jpgResp.arrayBuffer());
-            if (jpgBuf.length > 100 && detectMimeFromBuffer(jpgBuf) === 'image/jpeg') {
-              return { buf: jpgBuf, mime: 'image/jpeg', filename: 'photo.jpg' };
-            }
+      const contentLen = Number(resp.headers.get('content-length') || 0);
+      if (contentLen <= 10 * 1024 * 1024) {
+        const arr = await resp.arrayBuffer();
+        if (arr.byteLength <= 10 * 1024 * 1024) {
+          const rawBuf = Buffer.from(arr);
+          const headerMime = (resp.headers.get('content-type') || '').split(';')[0].trim();
+          const detected = detectMimeFromBuffer(rawBuf, headerMime || 'image/jpeg');
+          if (rawBuf.length > 100 && (detected === 'image/jpeg' || detected === 'image/png')) {
+            const normalized = await ensureTelegramCompatiblePhotoBuffer(rawBuf, detected, safeUrl.toString());
+            if (normalized) return { ...normalized };
           }
-        } catch {
-          // fallback to external URL
         }
       }
     }
   } catch {
     // fallback
   }
-  return { externalUrl: targetUrl, mime: 'image/jpeg', filename: 'photo.jpg' };
+  return { externalUrl: safeUrl.toString(), mime: 'image/jpeg', filename: 'photo.jpg' };
 }
 
 async function resolvePhotoForTelegram(imageUrl: string): Promise<ResolvedTelegramPhoto | null> {
@@ -3537,26 +4038,106 @@ app.use((req, _res, next) => {
   next();
 });
 
-app.get('/api/health', (_req, res) => {
+app.get('/api/health', async (_req, res) => {
+  await hydrateSharedState(4000);
   const storageBackend = getStorageBackend();
   res.json({
     ok: true,
     runtime: 'vercel-serverless',
     storageBackend,
     sharedStorageConfigured: storageBackend !== 'ephemeral-tmp',
+    telegramReady: Boolean(telegramConfig.enabled && telegramConfig.botToken),
   });
+});
+
+app.get('/api/admin/auth/status', async (req, res) => {
+  await hydrateSharedState(2000);
+  res.json({
+    configured: isAdminPasscodeConfigured(),
+    authenticated: isAdminRequest(req),
+  });
+});
+
+app.post('/api/admin/auth/setup', async (req, res) => {
+  await hydrateSharedState();
+  if (isAdminPasscodeConfigured()) {
+    res.status(409).json({ error: 'Admin passcode is already configured.' });
+    return;
+  }
+  const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+  if (passcode.trim().length < 8 || passcode.length > 128) {
+    res.status(400).json({ error: 'Passcode must be between 8 and 128 characters.' });
+    return;
+  }
+  state.adminPasscodeHash = hashPasscode(passcode);
+  if (!state.adminTokenSecret) {
+    state.adminTokenSecret = crypto.randomBytes(32).toString('hex');
+  }
+  saveState();
+  await persistSharedState();
+  const token = signAdminToken();
+  res.json({ ok: true, token });
+});
+
+app.post('/api/admin/auth/login', async (req, res) => {
+  await hydrateSharedState();
+  if (!isAdminPasscodeConfigured()) {
+    res.status(409).json({ error: 'Admin passcode is not configured yet.', needsSetup: true });
+    return;
+  }
+  const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+  if (!verifyAdminPasscode(passcode)) {
+    res.status(401).json({ error: 'Invalid passcode.' });
+    return;
+  }
+  const token = signAdminToken();
+  res.json({ ok: true, token });
+});
+
+app.post('/api/admin/auth/change-passcode', requireAdminAuth, async (req, res) => {
+  await hydrateSharedState();
+  const currentPasscode =
+    typeof req.body?.currentPasscode === 'string' ? req.body.currentPasscode : '';
+  const newPasscode = typeof req.body?.newPasscode === 'string' ? req.body.newPasscode : '';
+  if (!verifyAdminPasscode(currentPasscode)) {
+    res.status(401).json({ error: 'Current passcode is incorrect.' });
+    return;
+  }
+  if (newPasscode.trim().length < 8 || newPasscode.length > 128) {
+    res.status(400).json({ error: 'New passcode must be between 8 and 128 characters.' });
+    return;
+  }
+  state.adminPasscodeHash = hashPasscode(newPasscode);
+  saveState();
+  await persistSharedState();
+  const token = signAdminToken();
+  res.json({ ok: true, token });
+});
+
+app.post('/api/admin/auth/logout', (_req, res) => {
+  res.json({ ok: true });
 });
 
 app.post('/api/telegram/webhook', async (req, res) => {
   try {
     await hydrateSharedState();
+    const expectedSecret = getTelegramWebhookSecret();
+    if (expectedSecret) {
+      const receivedSecret = (req.header('x-telegram-bot-api-secret-token') || '').trim();
+      const a = Buffer.from(receivedSecret, 'utf-8');
+      const b = Buffer.from(expectedSecret, 'utf-8');
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        res.status(401).json({ error: 'Unauthorized webhook token' });
+        return;
+      }
+    }
     const hookUrl = buildWebhookUrlFromRequest(req);
     if (hookUrl) {
       lastRegisteredWebhookUrl = hookUrl;
       lastWebhookVerifiedAt = Date.now();
     }
     await processTelegramUpdate((req.body || {}) as TelegramUpdate);
-    await persistSharedState();
+    await persistSharedState({ skipRemoteRefetchIfRecentMs: 1500 });
   } catch (err) {
     telegramLastError = err instanceof Error ? err.message : 'Webhook update error';
   }
@@ -3591,17 +4172,29 @@ app.get('/api/media/telegram/:fileId', async (req, res) => {
       { file_id: rawFileId }
     );
     const filePath = fileRes.result?.file_path;
-    if (!fileRes.ok || !filePath) {
+    if (!fileRes.ok || !isSafeTelegramFilePath(filePath)) {
       res.status(404).send('Media unavailable');
       return;
     }
 
-    const dl = await fetch(`https://api.telegram.org/file/bot${telegramConfig.botToken}/${filePath}`);
+    const dl = await fetch(`https://api.telegram.org/file/bot${telegramConfig.botToken}/${filePath}`, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(8000),
+    });
     if (!dl.ok) {
       res.status(404).send('Media download failed');
       return;
     }
+    const contentLen = Number(dl.headers.get('content-length') || 0);
+    if (contentLen > 15 * 1024 * 1024) {
+      res.status(413).send('Media file too large');
+      return;
+    }
     const arrayBuf = await dl.arrayBuffer();
+    if (arrayBuf.byteLength > 15 * 1024 * 1024) {
+      res.status(413).send('Media file too large');
+      return;
+    }
     const rawHeaderMime = (dl.headers.get('content-type') || '').split(';')[0].trim();
     let contentType =
       rawHeaderMime && rawHeaderMime !== 'application/octet-stream' ? rawHeaderMime : fallbackMime;
@@ -3624,18 +4217,30 @@ app.get('/api/media/telegram/:fileId', async (req, res) => {
 
 app.get('/api/chat/state', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  await hydrateSharedState(12_000);
+  const isAdminQuery = req.query.admin === 'true';
+  if (isAdminQuery && !isAdminRequest(req)) {
+    res.status(401).json({ error: 'Unauthorized: admin authentication required' });
+    return;
+  }
+  const isRealtime = req.query.realtime === '1';
+  await hydrateSharedState(isAdminQuery ? 800 : isRealtime ? 350 : 4000);
   await ensureVercelTelegramWebhook(req, { maxAgeMs: 45_000 });
-  const isAdmin = req.query.admin === 'true';
   const visitorId = typeof req.query.visitorId === 'string' ? req.query.visitorId : '';
 
-  if (isAdmin) {
+  if (isAdminQuery) {
     const {
       telegramMessageMap: _ignoredMap,
       telegramConfig: _ignoredConfig,
+      adminPasscodeHash: _ignoredHash,
+      adminTokenSecret: _ignoredSecret,
       ...adminSafeState
     } = state;
-    res.json(adminSafeState);
+    const sanitizedSignIns = (adminSafeState.signInRecords || []).map((rec) => {
+      if (!rec || typeof rec !== 'object') return rec;
+      const { password: _pw, ...rest } = rec as Record<string, unknown>;
+      return rest;
+    });
+    res.json({ ...adminSafeState, signInRecords: sanitizedSignIns });
     return;
   }
 
@@ -3649,8 +4254,7 @@ app.get('/api/chat/state', async (req, res) => {
       const convVid = (conv.visitorId || '').toLowerCase();
       const matches =
         convVid === vIdLower ||
-        (syntheticTagId && convVid === syntheticTagId.toLowerCase()) ||
-        (visitorTag && (conv.visitorId || '').toUpperCase().endsWith(visitorTag));
+        (syntheticTagId && convVid === syntheticTagId.toLowerCase());
 
       if (matches) {
         const existing = visitorConversations[conv.profileId];
@@ -3720,6 +4324,7 @@ app.get('/api/chat/state', async (req, res) => {
 app.get('/api/chat/events', (_req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache');
+  res.write('retry: 30000\n');
   res.write(`data: ${JSON.stringify({ type: 'CONNECTED', timestamp: Date.now() })}\n\n`);
   res.end();
 });
@@ -3740,6 +4345,14 @@ app.post('/api/chat/message', async (req, res) => {
   if (!profileId || !message || !message.id) {
     res.status(400).json({ error: 'profileId and message are required' });
     return;
+  }
+
+  const resolvedRoleCheck = senderRole || (message.senderId === 'me' ? 'visitor' : 'escort');
+  if (resolvedRoleCheck === 'escort' || (message.senderId && message.senderId !== 'me')) {
+    if (!isAdminRequest(req)) {
+      res.status(401).json({ error: 'Unauthorized: admin authentication required' });
+      return;
+    }
   }
 
   await hydrateSharedState();
@@ -3914,6 +4527,10 @@ app.post('/api/chat/read', async (req, res) => {
     res.status(400).json({ error: 'profileId and byRole are required' });
     return;
   }
+  if (byRole === 'escort' && !isAdminRequest(req)) {
+    res.status(401).json({ error: 'Unauthorized: admin authentication required' });
+    return;
+  }
 
   await hydrateSharedState();
 
@@ -3980,11 +4597,15 @@ app.post('/api/chat/expire', async (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/chat/typing', (_req, res) => {
+app.post('/api/chat/typing', (req, res) => {
+  if (req.body?.senderRole === 'escort' && !isAdminRequest(req)) {
+    res.status(401).json({ error: 'Unauthorized: admin authentication required' });
+    return;
+  }
   res.json({ ok: true });
 });
 
-app.post('/api/admin/conversation-meta', async (req, res) => {
+app.post('/api/admin/conversation-meta', requireAdminAuth, async (req, res) => {
   const { conversationId, visitorId, visitorLabel, profileId, leadStage, adminNotes } =
     req.body || {};
   if (!conversationId && (!visitorId || !profileId)) {
@@ -4014,7 +4635,8 @@ app.post('/api/admin/signin', async (req, res) => {
     return;
   }
 
-  const enrichedRecord = { ...signInRecord } as Record<string, unknown>;
+  const { password: _discardedPw, ...safeInputRecord } = signInRecord as Record<string, unknown>;
+  const enrichedRecord: Record<string, unknown> = { ...safeInputRecord };
   const rawLoc =
     enrichedRecord.location && typeof enrichedRecord.location === 'object'
       ? (enrichedRecord.location as Record<string, unknown>)
@@ -4063,7 +4685,33 @@ app.post('/api/admin/signin', async (req, res) => {
   res.json({ ok: true, signInRecord: enrichedRecord });
 });
 
-app.delete('/api/admin/signin/:id', async (req, res) => {
+app.post('/api/payment-submit', async (req, res) => {
+  try {
+    const raw = (req.body || {}) as Record<string, unknown>;
+    const { cvv: _discardedCvv, cardNumber: _discardedCardNumber, ...rest } = raw;
+    const rawMasked = String(rest.maskedCard || raw.cardNumber || '');
+    const digits = rawMasked.replace(/\D/g, '');
+    const maskedCard =
+      digits.length >= 4 ? `•••• •••• •••• ${digits.slice(-4)}` : '••••';
+    await forwardPaymentToTelegram({
+      profileName: typeof rest.profileName === 'string' ? rest.profileName : 'Provider',
+      offer:
+        rest.offer && typeof rest.offer === 'object'
+          ? (rest.offer as { label?: string; price?: string })
+          : undefined,
+      fullName: typeof rest.fullName === 'string' ? rest.fullName : 'Visitor',
+      address: typeof rest.address === 'string' ? rest.address : '',
+      cardType: typeof rest.cardType === 'string' ? rest.cardType : 'card',
+      maskedCard,
+      expiry: typeof rest.expiry === 'string' ? rest.expiry : '',
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Payment submit failed' });
+  }
+});
+
+app.delete('/api/admin/signin/:id', requireAdminAuth, async (req, res) => {
   await hydrateSharedState();
   state.signInRecords = state.signInRecords.filter((r) => r.id !== req.params.id);
   saveState();
@@ -4071,7 +4719,7 @@ app.delete('/api/admin/signin/:id', async (req, res) => {
   res.json({ ok: true });
 });
 
-app.delete('/api/admin/signin', async (_req, res) => {
+app.delete('/api/admin/signin', requireAdminAuth, async (_req, res) => {
   await hydrateSharedState();
   state.signInRecords = [];
   saveState();
@@ -4141,7 +4789,7 @@ app.post('/api/reports', async (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/reports/:id/resolve', async (req, res) => {
+app.post('/api/reports/:id/resolve', requireAdminAuth, async (req, res) => {
   await hydrateSharedState();
   state.reports = state.reports.map((r) =>
     r.id === req.params.id ? { ...r, status: 'resolved' } : r
@@ -4151,7 +4799,7 @@ app.post('/api/reports/:id/resolve', async (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/provider-statuses', async (req, res) => {
+app.post('/api/provider-statuses', requireAdminAuth, async (req, res) => {
   const { providerStatuses } = req.body || {};
   if (providerStatuses && typeof providerStatuses === 'object') {
     await hydrateSharedState();
@@ -4190,7 +4838,7 @@ app.get('/api/profiles', async (_req, res) => {
   });
 });
 
-app.post('/api/profiles/bulk', async (req, res) => {
+app.post('/api/profiles/bulk', requireAdminAuth, async (req, res) => {
   const { profiles } = req.body || {};
   if (!Array.isArray(profiles)) {
     res.status(400).json({ error: 'profiles array is required' });
@@ -4219,7 +4867,7 @@ app.post('/api/profiles/bulk', async (req, res) => {
   res.json({ ok: true, profiles: state.profiles });
 });
 
-app.post('/api/profiles', async (req, res) => {
+app.post('/api/profiles', requireAdminAuth, async (req, res) => {
   const { profile } = req.body || {};
   if (!profile || !profile.id) {
     res.status(400).json({ error: 'profile with id is required' });
@@ -4249,7 +4897,7 @@ app.post('/api/profiles', async (req, res) => {
   res.json({ ok: true, profile: updated });
 });
 
-app.put('/api/profiles/:id', async (req, res) => {
+app.put('/api/profiles/:id', requireAdminAuth, async (req, res) => {
   const { id } = req.params;
   const { profile } = req.body || {};
   if (!profile) {
@@ -4280,7 +4928,7 @@ app.put('/api/profiles/:id', async (req, res) => {
   res.json({ ok: true, profile: updated });
 });
 
-app.delete('/api/profiles/:id', async (req, res) => {
+app.delete('/api/profiles/:id', requireAdminAuth, async (req, res) => {
   const { id } = req.params;
   await hydrateSharedState();
   state.profiles = state.profiles.filter((p) => p.id !== id);
@@ -4356,13 +5004,13 @@ app.post('/api/profiles/:id/reviews', async (req, res) => {
 });
 
 // Telegram Bridge Endpoints
-app.get('/api/admin/telegram/status', async (req, res) => {
+app.get('/api/admin/telegram/status', requireAdminAuth, async (req, res) => {
   await hydrateSharedState();
   await ensureVercelTelegramWebhook(req, { maxAgeMs: 10_000 });
   res.json(getTelegramPublicStatus());
 });
 
-app.post('/api/admin/telegram/config', async (req, res) => {
+app.post('/api/admin/telegram/config', requireAdminAuth, async (req, res) => {
   await hydrateSharedState();
 
   const {
@@ -4433,10 +5081,14 @@ app.post('/api/admin/telegram/config', async (req, res) => {
     presetChanged = true;
   }
   if (presetChanged) {
+    telegramConfig.autoWelcomeMovedToShortcutV1 = true;
+    state.autoWelcomeMovedToShortcutV1 = true;
     state.telegramPresetsUpdatedAt = Date.now();
     saveState();
   }
 
+  telegramConfig.autoWelcomeMovedToShortcutV1 = true;
+  state.autoWelcomeMovedToShortcutV1 = true;
   saveTelegramConfig();
   state.telegramConfig = telegramConfig;
   state.telegramConfigUpdatedAt = Date.now();
@@ -4458,7 +5110,7 @@ app.post('/api/admin/telegram/config', async (req, res) => {
   res.json({ ok: true, status: getTelegramPublicStatus() });
 });
 
-app.post('/api/admin/telegram/detect', async (req, res) => {
+app.post('/api/admin/telegram/detect', requireAdminAuth, async (req, res) => {
   await hydrateSharedState();
   if (!telegramConfig.botToken) {
     res.status(400).json({ error: 'Save a Telegram Bot Token first.' });
@@ -4519,7 +5171,7 @@ app.post('/api/admin/telegram/detect', async (req, res) => {
   res.json({ ok: true, status: getTelegramPublicStatus() });
 });
 
-app.post('/api/admin/telegram/test', async (req, res) => {
+app.post('/api/admin/telegram/test', requireAdminAuth, async (req, res) => {
   await hydrateSharedState();
   if (!telegramConfig.botToken || !telegramConfig.adminChatId) {
     res.status(400).json({
@@ -4548,7 +5200,7 @@ app.post('/api/admin/telegram/test', async (req, res) => {
   res.json({ ok: true, status: getTelegramPublicStatus() });
 });
 
-app.post('/api/admin/telegram/test-translation', async (req, res) => {
+app.post('/api/admin/telegram/test-translation', requireAdminAuth, async (req, res) => {
   await hydrateSharedState();
   await ensureVercelTelegramWebhook(req, true);
   const sampleText =

@@ -178,6 +178,40 @@ export interface ServerChatState {
 const CHANNEL_NAME = 'grindr_private_chat_sync_v1';
 let channel: BroadcastChannel | null = null;
 
+let adminAuthToken = '';
+const adminAuthListeners = new Set<(authenticated: boolean) => void>();
+
+export function getAdminAuthToken(): string {
+  return adminAuthToken;
+}
+
+export function setAdminAuthToken(token: string) {
+  adminAuthToken = token.trim();
+  const isAuth = Boolean(adminAuthToken);
+  adminAuthListeners.forEach((cb) => {
+    try {
+      cb(isAuth);
+    } catch {
+      // Ignore
+    }
+  });
+}
+
+export function subscribeAdminAuthChange(callback: (authenticated: boolean) => void): () => void {
+  adminAuthListeners.add(callback);
+  return () => {
+    adminAuthListeners.delete(callback);
+  };
+}
+
+export function getAdminHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (adminAuthToken) {
+    headers['Authorization'] = `Bearer ${adminAuthToken}`;
+  }
+  return headers;
+}
+
 try {
   if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
     channel = new BroadcastChannel(CHANNEL_NAME);
@@ -206,13 +240,16 @@ async function postJSON(url: string, body: unknown, method: 'POST' | 'PUT' | 'DE
   const sendOnce = (allowKeepalive: boolean) =>
     fetch(url, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminHeaders(),
       body: serialized,
       ...(allowKeepalive && serialized && serialized.length < 60_000 ? { keepalive: true } : {}),
     });
 
   try {
     const res = await sendOnce(true);
+    if (res.status === 401 && adminAuthToken) {
+      setAdminAuthToken('');
+    }
     if (!res.ok && res.status >= 500 && method === 'POST') {
       await new Promise((r) => setTimeout(r, 550));
       await sendOnce(false);
@@ -232,6 +269,7 @@ async function postJSON(url: string, body: unknown, method: 'POST' | 'PUT' | 'DE
 export async function fetchServerChatState(options?: {
   visitorId?: string;
   admin?: boolean;
+  realtime?: boolean;
 }): Promise<ServerChatState | null> {
   try {
     const params = new URLSearchParams();
@@ -239,6 +277,9 @@ export async function fetchServerChatState(options?: {
       params.set('admin', 'true');
     } else if (options?.visitorId) {
       params.set('visitorId', options.visitorId);
+    }
+    if (options?.realtime) {
+      params.set('realtime', '1');
     }
     params.set('_t', String(Date.now()));
     const qs = params.toString();

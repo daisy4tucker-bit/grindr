@@ -285,7 +285,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   const [tgForwardSignIns, setTgForwardSignIns] = useState(true);
   const [tgForwardReports, setTgForwardReports] = useState(true);
   const [tgPresets, setTgPresets] = useState<TelegramQuickPreset[]>([]);
-  const [tgAutoWelcomeEnabled, setTgAutoWelcomeEnabled] = useState(true);
+  const [tgAutoWelcomeEnabled, setTgAutoWelcomeEnabled] = useState(false);
   const [tgAutoWelcomeMsg, setTgAutoWelcomeMsg] = useState(
     'Hey! Thanks for reaching out to {name} 😊 how may I serve you?'
   );
@@ -3562,10 +3562,10 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                       <label className="flex items-center justify-between gap-2 cursor-pointer">
                         <div>
                           <span className="text-xs font-bold text-white block">
-                            Auto-Welcome on First Visitor Message
+                            Optional Auto-Welcome on First Message (Disabled by Default)
                           </span>
                           <span className="text-[11px] text-neutral-400">
-                            Automatically sends an instant provider-aware greeting the first time a visitor messages, even before you tap Telegram.
+                            The welcome greeting now lives in your Telegram Shortcut Menu (👋 Welcome Reply button) so all chats stay 100% real-time unless you enable automatic greetings here.
                           </span>
                         </div>
                         <input

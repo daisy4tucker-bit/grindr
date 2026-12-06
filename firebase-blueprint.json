@@ -250,6 +250,9 @@
         "createdAt": {
           "type": "number"
         },
+        "editedAt": {
+          "type": "number"
+        },
         "read": {
           "type": "boolean"
         },
