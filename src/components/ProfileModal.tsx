@@ -43,6 +43,7 @@ import {
   isProfileFeatured,
   resolveMemberSince,
 } from '../utils/profileUtils';
+import { preloadProfileGallery } from '../utils/imagePreloader';
 
 interface ProfileModalProps {
   profile: Profile | null;
@@ -216,6 +217,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       ].filter((s): s is string => Boolean(s && s.trim()))
     );
   }, [profile, language, requestTranslations]);
+
+  useEffect(() => {
+    if (profile) {
+      preloadProfileGallery(profile);
+    }
+  }, [profile]);
 
   if (!profile) return null;
 
@@ -706,12 +713,27 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <img
-                    src={currentMedia.url}
-                    alt={profile.name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover object-top"
-                  />
+                  <div className="relative w-full h-full">
+                    {mediaItems
+                      .filter((item): item is { type: 'image'; url: string } => item.type === 'image')
+                      .map((item) => {
+                        const isVisible = item.url === currentMedia.url;
+                        return (
+                          <img
+                            key={item.url}
+                            src={item.url}
+                            alt={profile.name}
+                            loading="eager"
+                            decoding={isVisible ? 'sync' : 'async'}
+                            fetchPriority={isVisible ? 'high' : 'auto'}
+                            referrerPolicy="no-referrer"
+                            className={`absolute inset-0 w-full h-full object-cover object-top ${
+                              isVisible ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none z-0'
+                            }`}
+                          />
+                        );
+                      })}
+                  </div>
                 )}
 
                 {!isLockSlide && (

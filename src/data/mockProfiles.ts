@@ -31,8 +31,8 @@ const imgLeoLust3 = imgAleiAlbum2;
 const imgLeoLust4 = imgAleiAlbum2;
 const imgLeoLustVideoThumb = imgAleiMain;
 import imgHugeGuy from '../assets/images/portrait_huge_guy_1791694840776.jpg';
-import imgBrockSecondary from '../assets/images/portrait_brock_secondary.png';
-import imgBrockAlbum3 from '../assets/images/portrait_brock_album3.png';
+import imgBrockSecondary from '../assets/images/portrait_brock_secondary.webp';
+import imgBrockAlbum3 from '../assets/images/portrait_brock_album3.webp';
 import imgLucasMain from '../assets/images/portrait_lucas_main.jpg';
 import imgLucasAlbum1 from '../assets/images/portrait_lucas_album1.jpg';
 import imgLucasAlbum2 from '../assets/images/portrait_lucas_album2.jpg';
@@ -141,7 +141,7 @@ import imgScarlett5 from '../assets/images/scarlett_5.jpg';
 import imgScarlett6 from '../assets/images/scarlett_6.jpg';
 import imgScarlett7 from '../assets/images/scarlett_7.jpg';
 
-export const CATALOG_UPDATED_AT = 1795660000000;
+export const CATALOG_UPDATED_AT = 1795670000000;
 
 export const INITIAL_PROFILES: Profile[] = [
   {
@@ -155,12 +155,12 @@ export const INITIAL_PROFILES: Profile[] = [
     isVip: true,
     memberSince: 'Mar 2023',
     lastActive: 'Active now',
-    image: 'https://img.adultsearch.com/classifieds/3762852_ddxQoDfEEsp9m8MwLmOU.jpg',
+    image: '/assets/images/ext_sophia_1.webp',
     album: [
-      'https://img.adultsearch.com/classifieds/3762852_ddxQoDfEEsp9m8MwLmOU.jpg',
-      'https://img.adultsearch.com/classifieds/3762852_Wfw57eB0WXPeESs9DFO4.jpg',
-      'https://img.adultsearch.com/classifieds/3762852_KUe4vFkrsTHsODm3Kb8S.jpg',
-      'https://img.adultsearch.com/classifieds/3762852_0jbGqWffqFqNjofDtTAQ.jpg',
+      '/assets/images/ext_sophia_1.webp',
+      '/assets/images/ext_sophia_2.webp',
+      '/assets/images/ext_sophia_3.webp',
+      '/assets/images/ext_sophia_4.webp',
     ],
     headline: 'Sensual Companion & VIP Dating 🌸',
     bio: "Elite companion offering unhurried GFE, romantic dinners, and delightful company. Available for upscale evenings and discreet rendezvous.\n\nRegistered & verified profile ✔️™️ — Available for both incall and outcall appointments with mutually agreed arrangements.\n\nOffering Deep & Nuru massage, party-friendly energy 🎉, custom videos & Dropbox collections, plus open-minded, playful, and adventurous roleplay tailored to what you're looking for.\n\nReady to help you explore new pleasures beyond the ordinary—passionate, attentive, and still a sweet good girl at heart ✨",
@@ -191,16 +191,12 @@ export const INITIAL_PROFILES: Profile[] = [
     isFeatured: true,
     memberSince: 'Aug 2023',
     lastActive: 'Active now',
-    image: 'https://img.adultsearch.com/classifieds/3893714_zYNfyDTLgh9IPdrVnEYD.jpg',
+    image: '/assets/images/ext_victoria_1.webp',
     album: [
-      'https://img.adultsearch.com/classifieds/3893714_zYNfyDTLgh9IPdrVnEYD.jpg',
-      'https://img.adultsearch.com/classifieds/3757394_12BSVP6OYIxs6cTphBID.jpg',
-      'https://img.adultsearch.com/classifieds/3757394_MJvIUaOaJkUGYHn4oPsN.jpg',
-      'https://img.adultsearch.com/classifieds/3757394_AY03ASkIaiEyRy1JuEWf.jpg',
-      'https://img.adultsearch.com/classifieds/3757394_VmXRpMIFEuSwzvEwE4Gk.jpg',
-      'https://img.adultsearch.com/classifieds/3893714_D6qH5XvUHfsiYwQCpwMt.jpg',
-      'https://img.adultsearch.com/classifieds/3893714_rtOOGJOoHbe1gWGyyTQw.jpg',
-      'https://img.adultsearch.com/classifieds/3893714_tCoNv3uflvpPzeTSQgPS.jpg',
+      '/assets/images/ext_victoria_1.webp',
+      '/assets/images/ext_victoria_2.webp',
+      '/assets/images/ext_victoria_3.webp',
+      '/assets/images/ext_victoria_4.webp',
     ],
     headline: 'Luxurious Escort & Travel Companion ✨',
     bio: "Sophisticated, warm, and attentive companion available for upscale evenings and discreet rendezvous.\n\nRegistered®️ & Professional Verified ✅ Escort lady — no red flags 🚩 or bad comments.\n\n♥️✨ SLIM THICK ♥️✨\nAll I offer:\n• Incalls 🏨 / Outcalls 🚗 / Car Dates 🚙 (Outcalls require a transportation deposit 💵)\n• FaceTime Shows 📲\n• Full / Half Body Massage Available 🧴💆🏻💆🏾‍♂️\n• Fetish Friendly 🦶🏾 / Crossdressers Welcome 😜\n• Dom / Submissive 👿 / Roleplaying 🎭 / Striptease & Lap Dance 😍🔥\n• Outfit & Lingerie Requests (Maid Outfits, Stockings, Skirts & More) 👠💋👙\n• GFE ☑️ & Toy-Friendly Sessions 🍆💦\n• Call 📲 or Text Me Anytime 💬 — Available 24/7 😉",
@@ -228,12 +224,12 @@ export const INITIAL_PROFILES: Profile[] = [
     distanceMeters: 200,
     isOnline: true,
     lastActive: 'Active now',
-    image: 'https://cdn06.hot.com/4/c/2/6/ed6a67fa13de2d5ebd2d40a3c67463de122f572022dc_1280.webp',
+    image: '/assets/images/ext_natalia_1.webp',
     album: [
-      'https://cdn06.hot.com/4/c/2/6/ed6a67fa13de2d5ebd2d40a3c67463de122f572022dc_1280.webp',
-      'https://cdn10.hot.com/0/0/0/8/57a708030c61899a385954f1651597b0f2b35404758f_1280.webp',
-      'https://cdn04.hot.com/6/e/c/b/17267609a117f84793b48942d47cb0d453459b0ff02f_1280.webp',
-      'https://cdn03.hot.com/c/e/4/7/7af2540067619ba03a0f4c64efcb80e24abfe7fe2d75_1280.webp',
+      '/assets/images/ext_natalia_1.webp',
+      '/assets/images/ext_natalia_2.webp',
+      '/assets/images/ext_natalia_3.webp',
+      '/assets/images/ext_natalia_4.webp',
     ],
     headline: 'Playful & Passionate Playmate 🥂',
     bio: "Always radiant, fun, and open-minded—here to make our time together unforgettable, relaxing, and completely stress-free.\n\nI'm available 24/7 for both incall and outcall services at affordable rates, giving you reliable, top-tier sessions with a happy ending and zero hassle.\n\nServices & Vibes: Hookups 🌈, Body Rubs 💆‍♂️, Blow Jobs 🍌, Anal 🍑, Nuru Massage 🍒, 69, Cowgirl, One-Night Stands, Hangouts 🥂, and Car Fun Dates 🥵—always open to exploring new things together 😋🥶\n\nI also offer Exclusive Video Content, Live Cam Shows & FaceTime Fun at affordable rates 💰, plus registered & recommended hard pills 💊 to keep you stronger and help you last longer in bed 🏋️\n\nFetish-friendly & 420-friendly 🍀—I love connecting with confident people who know what they want. Ready to meet up for genuine chemistry and pleasure anytime.\n\nNo games, no drama, no time-wasters—serious inquiries only. Let's make magic ✨\nNote: Don't text me unless you're ready to meet up or book FaceTime 🍆🍑",
@@ -916,9 +912,9 @@ export const INITIAL_PROFILES: Profile[] = [
     isFeatured: true,
     memberSince: 'Jul 2023',
     lastActive: 'Active now',
-    image: 'https://cdn06.hot.com/1/f/d/d/7a7b3af273c811c0e9f34fc002bcb9fb5b0ee6cb1007_1280.webp',
+    image: '/assets/images/ext_valentina_1.webp',
     album: [
-      'https://cdn06.hot.com/1/f/d/d/7a7b3af273c811c0e9f34fc002bcb9fb5b0ee6cb1007_1280.webp',
+      '/assets/images/ext_valentina_1.webp',
       imgTransValentina2,
       imgTransValentina3,
       imgTransValentina4,
@@ -1089,9 +1085,9 @@ export const INITIAL_PROFILES: Profile[] = [
       imgTransIsabella5,
       imgTransIsabella6,
       imgTransIsabella7,
-      'https://cdn03.hot.com/5/8/d/7/cf3b91af126ce47289377c10dfe2d0b32f254fea1413_1280.webp',
-      'https://cdn04.hot.com/8/4/2/2/675eca2575948ed70782b04397141499bcc1d206b3e7_1280.webp',
-      'https://cdn05.hot.com/6/e/9/f/8d90eb02270ab2969c8a7326503fa38117b23523e3c0_1280.webp',
+      '/assets/images/ext_hot_shared_1.webp',
+      '/assets/images/ext_hot_shared_2.webp',
+      '/assets/images/ext_hot_shared_3.webp',
     ],
     headline: 'SENSUAL & SEXY — Your personal Barbie doll 🍑🌸',
     bio: "SENSUAL & SEXY\n\nTreat Yourself 💜🧁👑 Hottie with a bodie your personal Barbie doll 🍑🌸\nAll natural athletic built with silky smooth porcelain skin, long sexy legs, bubble butt, natural 36D.\n\nI prefer quality over quantity. You haven't had the best until you've had me 🌸 Your time with me will be relaxing, fun & wet 💦\n😘👣 Fetish FRIENDLY open minded as long as it's safe play 😉\n\n⭐️ 8:30am-11:00pm (Open 7 Days a week) ⭐️",
@@ -1336,9 +1332,9 @@ export const INITIAL_PROFILES: Profile[] = [
       imgIsabella5,
       imgIsabella6,
       imgIsabella7,
-      'https://cdn03.hot.com/5/8/d/7/cf3b91af126ce47289377c10dfe2d0b32f254fea1413_1280.webp',
-      'https://cdn04.hot.com/8/4/2/2/675eca2575948ed70782b04397141499bcc1d206b3e7_1280.webp',
-      'https://cdn05.hot.com/6/e/9/f/8d90eb02270ab2969c8a7326503fa38117b23523e3c0_1280.webp',
+      '/assets/images/ext_hot_shared_1.webp',
+      '/assets/images/ext_hot_shared_2.webp',
+      '/assets/images/ext_hot_shared_3.webp',
     ],
     headline: 'Certified massage therapist offering Nuru, Deep Tissue & Tantric sessions 🌿✨',
     bio: "In my sessions, you'll have the opportunity to explore a variety of massage techniques tailored to your preferences, including the luxurious Nuru, invigorating Deep Tissue, therapeutic Sport Massage, and the sublime Sensual Massage. Additionally, indulge in the intimate experience of a Prostate Massage or the soothing embrace of a Swedish Massage. Experience the indulgence of a seasoned, certified massage therapist who specializes in providing an exquisite, sensorial journey through the art of touch.\n\nWhether you're seeking the tranquil warmth of a Hot Stone Massage or the intimacy of a Tantric Lingam Massage, each session is designed to elevate your senses and leave you feeling rejuvenated. As a newcomer to this platform, rest assured that you'll be greeted by a skilled professional committed to offering a deeply relaxing, personalized encounter.\n\nEmbrace the allure of the Milking Table Experience, surrender to the rhythmic motion of Riding The Wave, or immerse yourself fully with Riding The Wave & B2B. For those seeking the ultimate VIP treatment, indulge in the exclusive VIP Nuru Experience.\n\nStep into a world of discreet sensuality and let yourself be transported by the skillful hands of a passionate practitioner. Experience the ultimate escape with a tantalizing rubdown tailored to your desires.",
@@ -1364,13 +1360,13 @@ export const INITIAL_PROFILES: Profile[] = [
     distanceMeters: 300,
     isOnline: true,
     lastActive: 'Active now',
-    image: 'https://pub-d79d1a0128814ffca6ca9804c797d1af.r2.dev/uploads/2026-11-13/vfgM9p01Rbp3p1Z6rLYFhBvUVSgpjjrBAGb9180L.jpg',
+    image: '/assets/images/ext_lily_1.webp',
     album: [
-      'https://pub-d79d1a0128814ffca6ca9804c797d1af.r2.dev/uploads/2026-11-13/vfgM9p01Rbp3p1Z6rLYFhBvUVSgpjjrBAGb9180L.jpg',
-      'https://pub-d79d1a0128814ffca6ca9804c797d1af.r2.dev/uploads/2026-11-13/P76eeWeTMq8M8xvIXcdmArrIiIAGNOOKzAprhUlI.jpg',
-      'https://pub-d79d1a0128814ffca6ca9804c797d1af.r2.dev/uploads/2026-11-13/3eM6ZoMeKoH54SkCHwr8l8zBDi7139OvnxFiahVQ.jpg',
-      'https://pub-d79d1a0128814ffca6ca9804c797d1af.r2.dev/uploads/2026-11-13/iJZzBExMu61Z8LphxlHmPyhmPGvGtXbclgqukZtj.jpg',
-      'https://pub-d79d1a0128814ffca6ca9804c797d1af.r2.dev/uploads/2026-11-13/1Cnza4ybaGzM3Hw5v4rO3XghSYtatFk6vFrWyu20.jpg',
+      '/assets/images/ext_lily_1.webp',
+      '/assets/images/ext_lily_2.webp',
+      '/assets/images/ext_lily_3.webp',
+      '/assets/images/ext_lily_4.webp',
+      '/assets/images/ext_lily_5.webp',
     ],
     headline: 'Soothing Therapy & Holistic Massage 🌿',
     bio: "Welcome. As a nurturing and experienced practitioner, I offer a specialized, holistic approach focused entirely on professional massage therapy and wellness.\n\nMy personalized Tantra Method and holistic sessions are designed to guide you toward becoming a more confident, connected partner. Please note: I offer dedicated massage and wellness coaching only (non-escort).\n\nMy schedule fills rapidly, so early prebooking is strongly recommended. I work best with dedicated individuals seeking genuine wellness improvement—specifically targeting prostate health, stamina training, enhanced blood flow, and ED/DE/PE coaching.\n\nSessions are educational, professional, and results-oriented. When reaching out, please share your name, age, any relevant medications, and your preferred meeting time (Morning, Afternoon, or Evening).",
@@ -1388,7 +1384,7 @@ export const INITIAL_PROFILES: Profile[] = [
     isFavorite: false,
     hasAudioNote: true,
     videoUrl: 'https://pub-d79d1a0128814ffca6ca9804c797d1af.r2.dev/uploads/videos/2026-11-13/ndEloUVnThN0LIiH3IdbDTFvQOIi9xhDRz3Q3rUP.mp4',
-    videoThumbnail: 'https://pub-d79d1a0128814ffca6ca9804c797d1af.r2.dev/uploads/2026-11-13/vfgM9p01Rbp3p1Z6rLYFhBvUVSgpjjrBAGb9180L.jpg',
+    videoThumbnail: '/assets/images/ext_lily_1.webp',
     videoDuration: '0:10',
   },
   {
@@ -1467,12 +1463,12 @@ export const INITIAL_PROFILES: Profile[] = [
     distanceMeters: 700,
     isOnline: true,
     lastActive: 'Active now',
-    image: 'https://img.adultsearch.com/classifieds/3870455_1WXo4aihY6ok02h2xZxC.jpg',
+    image: '/assets/images/ext_luna_1.webp',
     album: [
-      'https://img.adultsearch.com/classifieds/3870455_1WXo4aihY6ok02h2xZxC.jpg',
-      'https://img.adultsearch.com/classifieds/3870455_pDj2XNsfD3qb2DpkKKVC.jpg',
-      'https://img.adultsearch.com/classifieds/3870455_Sd5skKvoMOdMrSW0l650.jpg',
-      'https://img.adultsearch.com/classifieds/3870455_wq2OouP3EC8FRC9KriAy.jpg',
+      '/assets/images/ext_luna_1.webp',
+      '/assets/images/ext_luna_2.webp',
+      '/assets/images/ext_luna_3.webp',
+      '/assets/images/ext_luna_4.webp',
     ],
     headline: 'Healing Touch & Wellness 🌿',
     bio: 'Certified massage therapist devoted to your renewal through intuitive, therapeutic touch—blending craniosacral release, lunar-inspired restorative breathwork, warm wild-lavender oil infusions, and precision deep-muscle sculpting that leaves your nervous system weightless and deeply rebalanced.',

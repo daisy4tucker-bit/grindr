@@ -3332,9 +3332,9 @@ function getSafeMediaCacheKey(rawId: string): string {
 }
 
 const KNOWN_PROFILE_ID_TO_IMAGE: Record<string, string> = {
-  'female-escort-1': 'https://img.adultsearch.com/classifieds/3762852_ddxQoDfEEsp9m8MwLmOU.jpg',
-  'female-escort-2': 'https://img.adultsearch.com/classifieds/3893714_zYNfyDTLgh9IPdrVnEYD.jpg',
-  'female-escort-3': 'https://cdn06.hot.com/4/c/2/6/ed6a67fa13de2d5ebd2d40a3c67463de122f572022dc_1280.webp',
+  'female-escort-1': '/assets/images/ext_sophia_1.webp',
+  'female-escort-2': '/assets/images/ext_victoria_1.webp',
+  'female-escort-3': '/assets/images/ext_natalia_1.webp',
   'female-escort-4': '/src/assets/images/aria_1.webp',
   'female-escort-5': '/src/assets/images/scarlett_1.jpg',
   'female-escort-6': '/src/assets/images/nadia_1.webp',
@@ -3349,7 +3349,7 @@ const KNOWN_PROFILE_ID_TO_IMAGE: Record<string, string> = {
   nyjah: '/src/assets/images/portrait_nyjah_main.jpg',
   thomas: '/src/assets/images/portrait_thomas_main.jpg',
   shota: '/src/assets/images/portrait_shota_main.jpg',
-  'valentina-trans': 'https://cdn06.hot.com/1/f/d/d/7a7b3af273c811c0e9f34fc002bcb9fb5b0ee6cb1007_1280.webp',
+  'valentina-trans': '/assets/images/ext_valentina_1.webp',
   'chloe-trans': '/src/assets/images/portrait_trans_chloe_1.webp',
   'sasha-trans': '/src/assets/images/portrait_trans_sasha_1.jpg',
   'isabella-trans': '/src/assets/images/portrait_trans_isabella_1.webp',
@@ -3357,10 +3357,10 @@ const KNOWN_PROFILE_ID_TO_IMAGE: Record<string, string> = {
   'nikki-trans': '/src/assets/images/portrait_trans_nikki_1.webp',
   'elena-trans': '/src/assets/images/portrait_trans_elena_1.webp',
   'massage-new-1': '/src/assets/images/isabella_1.jpg',
-  'massage-new-2': 'https://pub-d79d1a0128814ffca6ca9804c797d1af.r2.dev/uploads/2026-11-13/vfgM9p01Rbp3p1Z6rLYFhBvUVSgpjjrBAGb9180L.jpg',
+  'massage-new-2': '/assets/images/ext_lily_1.webp',
   'massage-new-3': '/src/assets/images/camila_1.webp',
   'massage-new-8': '/src/assets/images/elena_star_1.jpg',
-  'massage-new-9': 'https://img.adultsearch.com/classifieds/3870455_1WXo4aihY6ok02h2xZxC.jpg',
+  'massage-new-9': '/assets/images/ext_luna_1.webp',
 };
 
 let distAssetIndexCache: Map<string, string> | null = null;

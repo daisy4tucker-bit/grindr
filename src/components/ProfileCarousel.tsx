@@ -8,6 +8,7 @@ import {
   isProfileVip,
   isProfileFeatured,
 } from '../utils/profileUtils';
+import { preloadProfileGallery } from '../utils/imagePreloader';
 
 interface ProfileCarouselProps {
   profiles: Profile[];
@@ -203,7 +204,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
           msOverflowStyle: 'none',
         }}
       >
-        {uniqueVisibleProfiles.map((profile) => {
+        {uniqueVisibleProfiles.map((profile, idx) => {
           const isOnlineNow =
             profile.isOnline &&
             profile.availabilityStatus !== 'offline' &&
@@ -218,6 +219,8 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
                   onSelectProfile(profile);
                 }
               }}
+              onPointerEnter={() => preloadProfileGallery(profile)}
+              onTouchStart={() => preloadProfileGallery(profile)}
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
@@ -232,7 +235,9 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
               <img
                 src={profile.image}
                 alt={profile.name}
+                loading="eager"
                 decoding="async"
+                fetchPriority={idx < 6 ? 'high' : 'auto'}
                 referrerPolicy="no-referrer"
                 draggable={false}
                 className="w-full h-full object-cover object-top transition-transform duration-200 sm:group-hover/card:scale-105 pointer-events-none"

@@ -21,6 +21,7 @@ import {
 } from '../utils/profileUtils';
 import { CUSTOMER_SERVICE_PROFILE_ID } from '../data/customerService';
 import { InfoModalType } from './InfoModal';
+import { preloadProfileGallery } from '../utils/imagePreloader';
 
 interface GrindrWebClientProps {
   profiles: Profile[];
@@ -570,7 +571,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     </div>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
-                      {nearbyGridProfiles.map((p) => {
+                      {nearbyGridProfiles.map((p, idx) => {
                         const isOnlineNow =
                           p.isOnline &&
                           p.availabilityStatus !== 'offline' &&
@@ -582,13 +583,16 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                             key={p.id}
                             type="button"
                             onClick={() => onSelectProfile(p)}
+                            onPointerEnter={() => preloadProfileGallery(p)}
+                            onTouchStart={() => preloadProfileGallery(p)}
                             className="group card-contain relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-[#ffce00]/75 transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffce00]"
                           >
                             <img
                               src={p.image}
                               alt={p.name}
-                              loading="lazy"
+                              loading="eager"
                               decoding="async"
+                              fetchPriority={idx < 10 ? 'high' : 'auto'}
                               referrerPolicy="no-referrer"
                               onError={(e) => {
                                 (e.target as HTMLImageElement).src = '/assets/images/portrait_alei_main.jpg';

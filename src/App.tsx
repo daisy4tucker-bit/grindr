@@ -86,6 +86,10 @@ import {
   captureReferralAttributionFromLocation,
   getStoredReferralAttribution,
 } from './utils/referralTracking';
+import {
+  preloadProfileCatalog,
+  preloadConversationMedia,
+} from './utils/imagePreloader';
 
 const DEFAULT_FILTERS: FilterState = {
   onlineOnly: false,
@@ -1008,6 +1012,17 @@ export default function App() {
     const twitterImg = document.querySelector('meta[name="twitter:image"]');
     if (twitterImg) twitterImg.setAttribute('content', ogImageUrl);
   }, []);
+
+  // Preload & pre-decode all visible profile cards + albums immediately after location permission is granted
+  useEffect(() => {
+    if (visitorLocationStatus !== 'granted' && !isAdminConsoleOpen) return;
+    preloadProfileCatalog(profiles);
+  }, [profiles, visitorLocationStatus, isAdminConsoleOpen]);
+
+  useEffect(() => {
+    if (visitorLocationStatus !== 'granted' && !isAdminConsoleOpen) return;
+    preloadConversationMedia(isAdminConsoleOpen ? adminConversations : visitorConversations);
+  }, [visitorConversations, adminConversations, visitorLocationStatus, isAdminConsoleOpen]);
 
   // Hydrate visitor-scoped state & live public catalog on boot
   useEffect(() => {
