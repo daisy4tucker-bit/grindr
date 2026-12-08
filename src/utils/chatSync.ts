@@ -179,10 +179,15 @@ const CHANNEL_NAME = 'grindr_private_chat_sync_v1';
 let channel: BroadcastChannel | null = null;
 
 let adminAuthToken = '';
+let firebaseAdminIdToken = '';
 const adminAuthListeners = new Set<(authenticated: boolean) => void>();
 
 export function getAdminAuthToken(): string {
   return adminAuthToken;
+}
+
+export function setFirebaseAdminIdToken(token: string) {
+  firebaseAdminIdToken = token.trim();
 }
 
 export function setAdminAuthToken(token: string) {
@@ -208,6 +213,9 @@ export function getAdminHeaders(): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (adminAuthToken) {
     headers['Authorization'] = `Bearer ${adminAuthToken}`;
+  }
+  if (firebaseAdminIdToken) {
+    headers['X-Firebase-Id-Token'] = firebaseAdminIdToken;
   }
   return headers;
 }
@@ -332,6 +340,31 @@ export async function loginAdminPasscode(
   }
 }
 
+export async function loginAdminWithGoogle(
+  idToken: string
+): Promise<{ ok: boolean; token?: string; error?: string }> {
+  try {
+    setFirebaseAdminIdToken(idToken);
+    const res = await fetch('/api/admin/auth/google', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    });
+    const { data } = await safeParseJson<{ ok?: boolean; token?: string; error?: string }>(res);
+    if (!res.ok || !data?.token) {
+      setFirebaseAdminIdToken('');
+      return {
+        ok: false,
+        error: data?.error || 'Google account is not authorized for Admin access.',
+      };
+    }
+    setAdminAuthToken(data.token);
+    return { ok: true, token: data.token };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
 export async function changeAdminPasscode(
   currentPasscode: string,
   newPasscode: string
@@ -367,6 +400,7 @@ export async function logoutAdminPasscode(): Promise<void> {
     // Ignore
   } finally {
     setAdminAuthToken('');
+    setFirebaseAdminIdToken('');
   }
 }
 
@@ -376,7 +410,7 @@ export async function fetchServerChatState(options?: {
   realtime?: boolean;
 }): Promise<ServerChatState | null> {
   try {
-    if (options?.admin && !adminAuthToken) {
+    if (options?.admin && !adminAuthToken && !firebaseAdminIdToken) {
       return null;
     }
     const params = new URLSearchParams();

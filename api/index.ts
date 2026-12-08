@@ -550,20 +550,82 @@ function extractAdminTokenFromRequest(req: express.Request): string {
   return '';
 }
 
+const ADMIN_GOOGLE_EMAIL = 'willybry99@gmail.com';
+const verifiedFirebaseIdTokens = new Map<string, number>();
+
+async function verifyFirebaseAdminIdToken(
+  idToken: string | undefined
+): Promise<{ ok: boolean; email?: string }> {
+  const clean = typeof idToken === 'string' ? idToken.trim() : '';
+  if (!clean || clean.length < 20 || clean.length > 8192) {
+    return { ok: false };
+  }
+  const cacheKey = crypto.createHash('sha256').update(clean).digest('hex');
+  const cachedExp = verifiedFirebaseIdTokens.get(cacheKey);
+  if (cachedExp && cachedExp > Date.now()) {
+    return { ok: true, email: ADMIN_GOOGLE_EMAIL };
+  }
+
+  const apiKey = (process.env.FIREBASE_API_KEY || '').trim() || DEFAULT_FIREBASE_API_KEY;
+  if (!apiKey) return { ok: false };
+
+  try {
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: clean }),
+        signal: AbortSignal.timeout(4500),
+      }
+    );
+    if (!res.ok) return { ok: false };
+    const data = (await res.json()) as {
+      users?: Array<{ email?: string; emailVerified?: boolean }>;
+    };
+    const user = data?.users?.[0];
+    const email = typeof user?.email === 'string' ? user.email.trim().toLowerCase() : '';
+    if (!user?.emailVerified || email !== ADMIN_GOOGLE_EMAIL) {
+      return { ok: false };
+    }
+    if (verifiedFirebaseIdTokens.size >= 50) {
+      const oldestKey = verifiedFirebaseIdTokens.keys().next().value;
+      if (oldestKey) verifiedFirebaseIdTokens.delete(oldestKey);
+    }
+    verifiedFirebaseIdTokens.set(cacheKey, Date.now() + 5 * 60 * 1000);
+    return { ok: true, email };
+  } catch {
+    return { ok: false };
+  }
+}
+
 function isAdminRequest(req: express.Request): boolean {
   return verifyAdminToken(extractAdminTokenFromRequest(req));
 }
 
-function requireAdminAuth(
+async function isAdminRequestAsync(req: express.Request): Promise<boolean> {
+  if (isAdminRequest(req)) return true;
+  const fbToken = req.header('x-firebase-id-token') || '';
+  if (!fbToken) return false;
+  const verified = await verifyFirebaseAdminIdToken(fbToken);
+  return verified.ok;
+}
+
+async function requireAdminAuth(
   req: express.Request,
   res: express.Response,
   next: express.NextFunction
-): void {
-  if (!isAdminRequest(req)) {
-    res.status(401).json({ error: 'Unauthorized: admin authentication required' });
-    return;
+): Promise<void> {
+  try {
+    await hydrateSharedState(2000);
+    if (!(await isAdminRequestAsync(req))) {
+      res.status(401).json({ error: 'Unauthorized: admin authentication required' });
+      return;
+    }
+    next();
+  } catch (err) {
+    next(err);
   }
-  next();
 }
 
 function getTelegramWebhookSecret(): string {
@@ -3974,8 +4036,22 @@ app.get('/api/admin/auth/status', async (req, res) => {
   await hydrateSharedState(2000);
   res.json({
     configured: isAdminPasscodeConfigured(),
-    authenticated: isAdminRequest(req),
+    authenticated: await isAdminRequestAsync(req),
   });
+});
+
+app.post('/api/admin/auth/google', async (req, res) => {
+  await hydrateSharedState(1500);
+  const idToken = typeof req.body?.idToken === 'string' ? req.body.idToken : '';
+  const verified = await verifyFirebaseAdminIdToken(idToken);
+  if (!verified.ok) {
+    res.status(401).json({
+      error: `Google account is not authorized for Admin access (${ADMIN_GOOGLE_EMAIL} required).`,
+    });
+    return;
+  }
+  const token = signAdminToken();
+  res.json({ ok: true, token, email: verified.email });
 });
 
 app.post('/api/admin/auth/setup', async (req, res) => {
@@ -4138,12 +4214,12 @@ app.get('/api/media/telegram/:fileId', async (req, res) => {
 app.get('/api/chat/state', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const isAdminQuery = req.query.admin === 'true';
-  if (isAdminQuery && !isAdminRequest(req)) {
+  const isRealtime = req.query.realtime === '1';
+  await hydrateSharedState(isAdminQuery ? 800 : isRealtime ? 350 : 4000);
+  if (isAdminQuery && !(await isAdminRequestAsync(req))) {
     res.status(401).json({ error: 'Unauthorized: admin authentication required' });
     return;
   }
-  const isRealtime = req.query.realtime === '1';
-  await hydrateSharedState(isAdminQuery ? 800 : isRealtime ? 350 : 4000);
   await ensureVercelTelegramWebhook(req, { maxAgeMs: 45_000 });
   const visitorId = typeof req.query.visitorId === 'string' ? req.query.visitorId : '';
 

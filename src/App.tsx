@@ -452,17 +452,37 @@ export default function App() {
     getOrCreateVisitorSession()
   );
 
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState(() => !isAdminRouteActive());
   const [splashFading, setSplashFading] = useState(false);
 
+  const gateSecretCountRef = useRef(0);
+  const gateSecretTimerRef = useRef<number | null>(null);
+  const handleGateSecretTap = useCallback(() => {
+    if (gateSecretTimerRef.current) {
+      window.clearTimeout(gateSecretTimerRef.current);
+    }
+    gateSecretCountRef.current += 1;
+    if (gateSecretCountRef.current >= 3) {
+      gateSecretCountRef.current = 0;
+      gateSecretTimerRef.current = null;
+      setIsAdminConsoleOpen(true);
+      return;
+    }
+    gateSecretTimerRef.current = window.setTimeout(() => {
+      gateSecretCountRef.current = 0;
+      gateSecretTimerRef.current = null;
+    }, 2000);
+  }, []);
+
   useEffect(() => {
+    if (!showSplash) return;
     const fadeTimer = window.setTimeout(() => setSplashFading(true), 150);
     const hideTimer = window.setTimeout(() => setShowSplash(false), 300);
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(hideTimer);
     };
-  }, []);
+  }, [showSplash]);
 
   const [viewMode, setViewMode] = useState<'landing' | 'login' | 'web'>('web');
 
@@ -977,7 +997,7 @@ export default function App() {
     const ogUrl = document.querySelector('meta[property="og:url"]');
     if (ogUrl) ogUrl.setAttribute('content', currentUrl);
 
-    const ogImageUrl = `${canonicalOrigin}/og-image.png`;
+    const ogImageUrl = `${canonicalOrigin}/og-image.jpg`;
     const ogLogoUrl = `${canonicalOrigin}/og-logo.png`;
     const ogImg = document.querySelector('meta[property="og:image"]');
     if (ogImg) ogImg.setAttribute('content', ogImageUrl);
@@ -2630,7 +2650,10 @@ export default function App() {
                 </svg>
               </div>
               <div className="space-y-2">
-                <div className="flex justify-center mb-2">
+                <div
+                  className="flex justify-center mb-2 cursor-default select-none"
+                  onClick={handleGateSecretTap}
+                >
                   <GrindrLogo size={36} />
                 </div>
                 <h2 className="text-xl font-black text-white">

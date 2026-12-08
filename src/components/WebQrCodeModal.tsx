@@ -277,7 +277,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
   const previewImage =
     presetMode === 'profile' && selectedProfile?.image
       ? selectedProfile.image
-      : '/og-image.png';
+      : '/og-image.jpg';
 
   const handleCopy = async () => {
     try {

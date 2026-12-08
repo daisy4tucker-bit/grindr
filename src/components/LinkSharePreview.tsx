@@ -24,7 +24,7 @@ interface LinkSharePreviewProps {
 const DEFAULT_OG_TITLE = 'Grindr.site – Live Radar, Nearby Profiles & Private Chat';
 const DEFAULT_OG_DESCRIPTION =
   'Discover verified nearby profiles on www.grindr.site with live radar, instant private chat, expiring media, and local listings worldwide.';
-const DEFAULT_OG_IMAGE = '/og-image.png';
+const DEFAULT_OG_IMAGE = '/og-image.jpg';
 
 export const LinkSharePreview: React.FC<LinkSharePreviewProps> = ({
   url,
@@ -283,7 +283,7 @@ export const LinkSharePreview: React.FC<LinkSharePreviewProps> = ({
             <div className="flex items-baseline justify-between gap-3 py-1 border-b border-white/5">
               <dt className="font-mono text-neutral-400 shrink-0">og:image</dt>
               <dd className="font-mono text-neutral-200 truncate">
-                https://www.grindr.site/og-image.png (1200×630)
+                https://www.grindr.site/og-image.jpg (1200×630)
               </dd>
             </div>
             <div className="flex items-baseline justify-between gap-3 py-1 border-b border-white/5">
