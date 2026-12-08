@@ -1442,7 +1442,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
             </p>
           </div>
 
-          <form onSubmit={handleAdminLogin} className="space-y-4">
+          <form onSubmit={handleAdminLogin} autoComplete="off" className="space-y-4">
             <div>
               <label className="text-[11px] font-black uppercase tracking-wider text-neutral-300 block mb-1.5">
                 Operator Username / ID
@@ -1451,6 +1451,9 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                 <User className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
+                  name="operator-id"
+                  autoComplete="off"
+                  data-lpignore="true"
                   value={loginUsername}
                   onChange={(e) => setLoginUsername(e.target.value)}
                   className="w-full bg-black/60 border border-white/10 rounded-xl px-10 py-3 text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00] transition-colors"
@@ -1468,6 +1471,9 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                 <Lock className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type={isPasswordRevealed ? 'text' : 'password'}
+                  name="admin-passcode-entry"
+                  autoComplete="new-password"
+                  data-lpignore="true"
                   value={loginPassword}
                   onChange={(e) => {
                     setLoginPassword(e.target.value);

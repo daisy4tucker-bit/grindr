@@ -1119,14 +1119,34 @@ function isAdminPasscodeConfigured(): boolean {
 
 function verifyAdminPasscode(input: string): boolean {
   if (!input || typeof input !== 'string') return false;
-  if (state.adminPasscodeHash) {
-    return verifyPasscodeHash(input, state.adminPasscodeHash);
+  const cleanInput = input.trim();
+  if (!cleanInput) return false;
+
+  if (state.adminPasscodeHash && verifyPasscodeHash(cleanInput, state.adminPasscodeHash)) {
+    return true;
   }
+
   const envPass = (process.env.ADMIN_PASSCODE || '').trim();
   if (!envPass) return false;
-  const a = crypto.createHash('sha256').update(input).digest();
-  const b = crypto.createHash('sha256').update(envPass).digest();
-  return crypto.timingSafeEqual(a, b);
+
+  const matchesEnv = (candidate: string): boolean => {
+    const a = crypto.createHash('sha256').update(cleanInput).digest();
+    const b = crypto.createHash('sha256').update(candidate).digest();
+    return crypto.timingSafeEqual(a, b);
+  };
+
+  if (matchesEnv(envPass)) return true;
+
+  if (
+    envPass.length >= 2 &&
+    ((envPass.startsWith('"') && envPass.endsWith('"')) ||
+      (envPass.startsWith("'") && envPass.endsWith("'")))
+  ) {
+    const unquoted = envPass.slice(1, -1).trim();
+    if (unquoted && matchesEnv(unquoted)) return true;
+  }
+
+  return false;
 }
 
 function signAdminToken(ttlMs = 24 * 60 * 60 * 1000): string {
