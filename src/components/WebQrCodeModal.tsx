@@ -14,6 +14,7 @@ import {
 import { Profile } from '../types';
 import { LinkSharePreview } from './LinkSharePreview';
 import { buildPartnerShareUrl, buildPartnerHtmlSnippet } from '../utils/referralTracking';
+import { useTranslation } from '../utils/i18n';
 
 export const LIVE_WEB_URL = 'https://www.grindr.site';
 
@@ -37,6 +38,7 @@ export const QrCodeGraphic: React.FC<QrCodeGraphicProps> = ({
   size = 240,
   className = '',
 }) => {
+  const { t } = useTranslation();
   const [dataUrl, setDataUrl] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
 
@@ -72,7 +74,7 @@ export const QrCodeGraphic: React.FC<QrCodeGraphicProps> = ({
         className={`flex items-center justify-center bg-neutral-900 text-neutral-400 text-xs rounded-2xl border border-white/10 p-4 ${className}`}
         style={{ width: size, height: size }}
       >
-        {error}
+        {t(error)}
       </div>
     );
   }
@@ -92,7 +94,7 @@ export const QrCodeGraphic: React.FC<QrCodeGraphicProps> = ({
         />
       ) : (
         <div className="w-full h-full flex items-center justify-center text-neutral-400 text-xs">
-          Generating...
+          {t('Generating...')}
         </div>
       )}
     </div>
@@ -192,6 +194,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
   profiles = [],
   initialProfileId = '',
 }) => {
+  const { t } = useTranslation();
   const defaultOrigin = useMemo(() => getDefaultWebUrl(), []);
   const isCustomOriginSameAsLive =
     defaultOrigin.replace(/\/+$/, '').toLowerCase() === LIVE_WEB_URL.toLowerCase();
@@ -259,15 +262,17 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
 
   const previewTitle =
     presetMode === 'profile' && selectedProfile
-      ? `${selectedProfile.name}, ${selectedProfile.age} · Verified on Grindr.site`
-      : 'Grindr.site – Live Radar, Nearby Profiles & Private Chat';
+      ? `${selectedProfile.name}, ${selectedProfile.age} · ${t('Verified on Grindr.site')}`
+      : t('Grindr.site – Live Radar, Nearby Profiles & Private Chat');
 
   const previewDescription =
     presetMode === 'profile' && selectedProfile
-      ? selectedProfile.headline ||
-        selectedProfile.bio ||
-        'Connect directly on www.grindr.site with live radar and private browser chat.'
-      : 'Discover verified nearby profiles on www.grindr.site with live radar, instant private chat, expiring media, and local listings worldwide.';
+      ? t(
+          selectedProfile.headline ||
+            selectedProfile.bio ||
+            'Connect directly on www.grindr.site with live radar and private browser chat.'
+        )
+      : t('Discover verified nearby profiles on www.grindr.site with live radar, instant private chat, expiring media, and local listings worldwide.');
 
   const previewImage =
     presetMode === 'profile' && selectedProfile?.image
@@ -321,7 +326,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
           type="button"
           onClick={onClose}
           className="absolute top-4 right-4 min-w-[40px] min-h-[40px] flex items-center justify-center text-neutral-400 hover:text-white rounded-full bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
-          aria-label="Close"
+          aria-label={t('Close')}
         >
           <X className="w-5 h-5" />
         </button>
@@ -338,16 +343,16 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
           </div>
 
           <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">
-            Share, Preview &amp; Partner Links
+            {t('Share, Preview & Partner Links')}
           </h2>
           <p className="text-xs text-neutral-400 mt-1 max-w-sm leading-relaxed">
-            Generate QR cards, preview WhatsApp &amp; SMS OpenGraph cards, and create tracked links for www.grindr.site.
+            {t('Generate QR cards, preview WhatsApp & SMS OpenGraph cards, and create tracked links for www.grindr.site.')}
           </p>
 
           {/* Main View Mode Tabs */}
           <div
             role="tablist"
-            aria-label="Share modal views"
+            aria-label={t('Share modal views')}
             className="w-full mt-4 grid grid-cols-3 gap-1 p-1 bg-black/60 border border-white/10 rounded-xl"
           >
             <button
@@ -362,7 +367,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
               }`}
             >
               <QrCode className="w-3.5 h-3.5" />
-              <span>QR Card</span>
+              <span>{t('QR Card')}</span>
             </button>
             <button
               type="button"
@@ -376,7 +381,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
               }`}
             >
               <Share2 className="w-3.5 h-3.5" />
-              <span>WhatsApp &amp; SMS</span>
+              <span>{t('WhatsApp & SMS')}</span>
             </button>
             <button
               type="button"
@@ -390,7 +395,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
               }`}
             >
               <Link2 className="w-3.5 h-3.5" />
-              <span>Partner Kit</span>
+              <span>{t('Partner Kit')}</span>
             </button>
           </div>
 
@@ -417,7 +422,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
                     : 'text-neutral-400 hover:text-white'
                 }`}
               >
-                This Preview
+                {t('This Preview')}
               </button>
             )}
             {visibleProfiles.length > 0 && (
@@ -430,7 +435,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
                     : 'text-neutral-400 hover:text-white'
                 }`}
               >
-                Profile
+                {t('Profile')}
               </button>
             )}
             <button
@@ -442,7 +447,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
                   : 'text-neutral-400 hover:text-white'
               }`}
             >
-              Custom
+              {t('Custom')}
             </button>
           </div>
 
@@ -452,11 +457,11 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
                 value={selectedProfileId}
                 onChange={(e) => setSelectedProfileId(e.target.value)}
                 className="w-full bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#ffce00]"
-                aria-label="Select profile for direct QR link"
+                aria-label={t('Select profile for direct QR link')}
               >
                 {visibleProfiles.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name}, {p.age} — {p.tribes?.[0] || 'Nearby'}
+                    {p.name}, {p.age} — {p.tribes?.[0] ? t(p.tribes[0]) : t('Nearby')}
                   </option>
                 ))}
               </select>
@@ -481,7 +486,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
               <QrCodeGraphic value={targetUrl} size={200} />
               <div className="mt-2.5 flex items-center gap-1.5 text-[11px] text-neutral-400">
                 <Smartphone className="w-3.5 h-3.5 text-[#ffce00]" />
-                <span>Point phone camera to open directly</span>
+                <span>{t('Point phone camera to open directly')}</span>
               </div>
             </div>
           )}
@@ -504,7 +509,7 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
             <div className="w-full mt-4 space-y-3 text-left">
               <div className="space-y-2">
                 <label className="block text-[11px] font-bold text-neutral-300">
-                  Partner / Directory Source Tag (<span className="font-mono text-[#ffce00]">utm_source</span>)
+                  {t('Partner / Directory Source Tag')} (<span className="font-mono text-[#ffce00]">utm_source</span>)
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {['directory', 'partner', 'instagram', 'qr_flyer', 'newsletter'].map((preset) => (
@@ -527,16 +532,16 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
                     type="text"
                     value={utmSource}
                     onChange={(e) => setUtmSource(e.target.value)}
-                    placeholder="Custom source (e.g. cityguide)"
-                    aria-label="Partner source name"
+                    placeholder={t('Custom source (e.g. cityguide)')}
+                    aria-label={t('Partner source name')}
                     className="bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
                   />
                   <input
                     type="text"
                     value={utmCampaign}
                     onChange={(e) => setUtmCampaign(e.target.value)}
-                    placeholder="Campaign (optional)"
-                    aria-label="Campaign name"
+                    placeholder={t('Campaign (optional)')}
+                    aria-label={t('Campaign name')}
                     className="bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-xs text-white font-mono placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
                   />
                 </div>
@@ -545,14 +550,14 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
               <div className="space-y-1.5 pt-1 border-t border-white/10">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-neutral-300">
-                    Partner HTML Backlink Snippet
+                    {t('Partner HTML Backlink Snippet')}
                   </span>
                   <button
                     type="button"
                     onClick={() => setIsSponsoredLink((v) => !v)}
                     className="text-[11px] font-mono text-[#ffce00] hover:underline cursor-pointer"
                   >
-                    {isSponsoredLink ? 'Paid Ad (rel="sponsored")' : 'Organic Listing'}
+                    {isSponsoredLink ? `${t('Paid Ad')} (rel="sponsored")` : t('Organic Listing')}
                   </button>
                 </div>
                 <pre className="p-2.5 rounded-xl bg-black/70 border border-white/10 text-[10px] font-mono text-neutral-200 overflow-x-auto whitespace-pre-wrap break-all">
@@ -566,12 +571,12 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
                   {copiedSnippet ? (
                     <>
                       <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="text-emerald-300">Copied Listing HTML</span>
+                      <span className="text-emerald-300">{t('Copied Listing HTML')}</span>
                     </>
                   ) : (
                     <>
                       <Copy className="w-3.5 h-3.5" />
-                      <span>Copy HTML Listing Code</span>
+                      <span>{t('Copy HTML Listing Code')}</span>
                     </>
                   )}
                 </button>
@@ -590,9 +595,9 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               className="px-2 py-1 bg-[#ffce00]/20 hover:bg-[#ffce00]/30 text-[#ffce00] text-[11px] font-bold rounded-lg transition-colors shrink-0"
-              title="Open URL"
+              title={t('Open URL')}
             >
-              Open
+              {t('Open')}
             </a>
           </div>
 
@@ -606,12 +611,12 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
               {downloaded ? (
                 <>
                   <Check className="w-4 h-4" />
-                  <span>Saved PNG</span>
+                  <span>{t('Saved PNG')}</span>
                 </>
               ) : (
                 <>
                   <Download className="w-4 h-4" />
-                  <span>Download QR</span>
+                  <span>{t('Download QR')}</span>
                 </>
               )}
             </button>
@@ -624,12 +629,12 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
               {copied ? (
                 <>
                   <Check className="w-4 h-4 text-emerald-400" />
-                  <span className="text-emerald-300">Copied Link</span>
+                  <span className="text-emerald-300">{t('Copied Link')}</span>
                 </>
               ) : (
                 <>
                   <Copy className="w-4 h-4" />
-                  <span>Copy Web Link</span>
+                  <span>{t('Copy Web Link')}</span>
                 </>
               )}
             </button>

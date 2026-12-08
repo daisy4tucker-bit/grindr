@@ -10,6 +10,7 @@ import {
   CheckCheck,
   AlertCircle,
 } from 'lucide-react';
+import { useTranslation } from '../utils/i18n';
 
 interface LinkSharePreviewProps {
   url: string;
@@ -33,8 +34,10 @@ export const LinkSharePreview: React.FC<LinkSharePreviewProps> = ({
   defaultMessage = 'Browse nearby verified profiles live on Grindr Web:',
   compact = false,
 }) => {
+  const { t } = useTranslation();
   const [channel, setChannel] = useState<'whatsapp' | 'sms' | 'opengraph'>('whatsapp');
-  const [inviteMessage, setInviteMessage] = useState(defaultMessage);
+  const [customInviteMessage, setCustomInviteMessage] = useState<string | null>(null);
+  const inviteMessage = customInviteMessage !== null ? customInviteMessage : t(defaultMessage);
   const [copiedMsg, setCopiedMsg] = useState(false);
   const [failedImageSrc, setFailedImageSrc] = useState<string | null>(null);
 
@@ -91,11 +94,11 @@ export const LinkSharePreview: React.FC<LinkSharePreviewProps> = ({
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <span className="text-xs font-bold text-neutral-300 flex items-center gap-1.5">
           <Share2 className="w-3.5 h-3.5 text-[#ffce00]" />
-          <span>Link Card Preview</span>
+          <span>{t('Link Card Preview')}</span>
         </span>
         <div
           role="tablist"
-          aria-label="Preview channel"
+          aria-label={t('Preview channel')}
           className="flex items-center gap-1 p-1 bg-black/50 border border-white/10 rounded-lg"
         >
           <button
@@ -148,7 +151,8 @@ export const LinkSharePreview: React.FC<LinkSharePreviewProps> = ({
         <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200">
           <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
           <span>
-            Switch to <strong className="text-white">www.grindr.site</strong> when sharing externally—WhatsApp and SMS crawlers require a public HTTPS domain to display thumbnails.
+            {t('Switch to')} <strong className="text-white">www.grindr.site</strong>{' '}
+            {t('when sharing externally—WhatsApp and SMS crawlers require a public HTTPS domain to display thumbnails.')}
           </span>
         </div>
       )}
@@ -157,7 +161,7 @@ export const LinkSharePreview: React.FC<LinkSharePreviewProps> = ({
       {channel === 'whatsapp' && (
         <div className="rounded-2xl bg-[#0b141a] border border-white/10 p-3.5 sm:p-4 space-y-2.5">
           <div className="flex items-center justify-between text-[10px] text-neutral-400 border-b border-white/5 pb-2">
-            <span className="font-semibold text-[#25D366]">WhatsApp Link Preview</span>
+            <span className="font-semibold text-[#25D366]">{t('WhatsApp Link Preview')}</span>
             <span className="font-mono">{parsedHost}</span>
           </div>
 
@@ -197,7 +201,7 @@ export const LinkSharePreview: React.FC<LinkSharePreviewProps> = ({
                 {url}
               </p>
               <div className="flex items-center justify-end gap-1 text-[10px] text-emerald-100/70 tabular-nums">
-                <span>Now</span>
+                <span>{t('Now')}</span>
                 <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
               </div>
             </div>
@@ -209,7 +213,7 @@ export const LinkSharePreview: React.FC<LinkSharePreviewProps> = ({
       {channel === 'sms' && (
         <div className="rounded-2xl bg-[#000000] border border-white/10 p-3.5 sm:p-4 space-y-2.5">
           <div className="flex items-center justify-between text-[10px] text-neutral-400 border-b border-white/10 pb-2">
-            <span className="font-semibold text-[#0a84ff]">SMS / iMessage Rich Link</span>
+            <span className="font-semibold text-[#0a84ff]">{t('SMS / iMessage Rich Link')}</span>
             <span className="font-mono">{parsedHost}</span>
           </div>
 
@@ -248,7 +252,7 @@ export const LinkSharePreview: React.FC<LinkSharePreviewProps> = ({
               </div>
             </div>
             <p className="text-[10px] text-neutral-500 text-right font-mono truncate px-1">
-              Delivered · {url}
+              {t('Delivered')} · {url}
             </p>
           </div>
         </div>
@@ -301,9 +305,9 @@ export const LinkSharePreview: React.FC<LinkSharePreviewProps> = ({
         <input
           type="text"
           value={inviteMessage}
-          onChange={(e) => setInviteMessage(e.target.value)}
-          placeholder="Optional message sent with the link..."
-          aria-label="Share message text"
+          onChange={(e) => setCustomInviteMessage(e.target.value)}
+          placeholder={t('Optional message sent with the link...')}
+          aria-label={t('Share message text')}
           className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
         />
         <div className="grid grid-cols-3 gap-2">
@@ -315,12 +319,12 @@ export const LinkSharePreview: React.FC<LinkSharePreviewProps> = ({
             {copiedMsg ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-emerald-300">Copied</span>
+                <span className="text-emerald-300">{t('Copied')}</span>
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5" />
-                <span>Copy Text</span>
+                <span>{t('Copy Text')}</span>
               </>
             )}
           </button>
@@ -340,7 +344,7 @@ export const LinkSharePreview: React.FC<LinkSharePreviewProps> = ({
             className="min-h-[40px] px-2.5 py-2 bg-[#0a84ff]/15 hover:bg-[#0a84ff]/25 border border-[#0a84ff]/35 text-[#64d2ff] font-bold text-[11px] rounded-xl transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
           >
             <Smartphone className="w-3.5 h-3.5" />
-            <span>Send SMS</span>
+            <span>{t('Send SMS')}</span>
           </a>
         </div>
       </div>

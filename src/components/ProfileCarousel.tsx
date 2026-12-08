@@ -2,7 +2,7 @@ import React, { useRef, useState, useEffect, useMemo } from 'react';
 import { ChevronLeft, ChevronRight, Star } from 'lucide-react';
 import { Profile } from '../types';
 import { IdVerifiedBadge, ProfileTierBadge } from './IdVerifiedBadge';
-import { useTranslation } from '../utils/i18n';
+import { formatDistanceLabel, useTranslation } from '../utils/i18n';
 import {
   isProfilePhotoVerified,
   isProfileVip,
@@ -133,10 +133,11 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
   };
 
   if (uniqueVisibleProfiles.length === 0) return null;
+  const resolvedTitle = title ? t(title) : t('Live Profiles');
 
   return (
     <section
-      aria-label={title || t('Live Profiles')}
+      aria-label={resolvedTitle}
       className="relative w-full select-none"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => {
@@ -153,7 +154,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
       <div className="flex items-center justify-between gap-2 mb-2 sm:mb-3 px-0.5">
         <div className="flex items-baseline gap-2 min-w-0">
           <h2 className="text-sm sm:text-base font-bold tracking-tight text-white truncate">
-            {title || t('Live Profiles')}
+            {resolvedTitle}
           </h2>
           <span className="text-xs text-neutral-400 tabular-nums shrink-0">
             · {uniqueVisibleProfiles.length} {t('active')}
@@ -247,12 +248,12 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
                 {isOnlineNow ? (
                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/80 border border-emerald-400/35 text-[9px] font-bold text-[#00e676] whitespace-nowrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#00e676] shrink-0" />
-                    <span>Online Now</span>
+                    <span>{t('Online Now')}</span>
                   </span>
                 ) : isInSession ? (
                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/80 border border-amber-400/35 text-[9px] font-bold text-amber-300 whitespace-nowrap">
                     <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
-                    <span>Busy</span>
+                    <span>{t('Busy')}</span>
                   </span>
                 ) : (
                   <span />
@@ -278,7 +279,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
                 </div>
                 <div className="flex items-center justify-between gap-1 mt-0.5">
                   <span className="text-[11px] text-neutral-300 truncate">
-                    {profile.distance}
+                    {formatDistanceLabel(profile.distance, t)}
                   </span>
                   {typeof profile.rating === 'number' && (
                     <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#ffce00] shrink-0 tabular-nums">

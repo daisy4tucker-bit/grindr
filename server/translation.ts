@@ -34,7 +34,8 @@ export const SUPPORTED_LANGUAGE_NAMES: Record<string, string> = {
   nl: 'Dutch',
   ru: 'Russian',
   ar: 'Arabic',
-  zh: 'Chinese',
+  zh: 'Chinese (Simplified)',
+  'zh-tw': 'Chinese (Traditional)',
   ja: 'Japanese',
   ko: 'Korean',
   hi: 'Hindi',
@@ -48,11 +49,74 @@ export const SUPPORTED_LANGUAGE_NAMES: Record<string, string> = {
   el: 'Greek',
   he: 'Hebrew',
   ro: 'Romanian',
+  no: 'Norwegian',
+  da: 'Danish',
+  fi: 'Finnish',
+  cs: 'Czech',
+  hu: 'Hungarian',
+  tl: 'Filipino (Tagalog)',
+  ms: 'Malay',
+  bn: 'Bengali',
+  ur: 'Urdu',
+  fa: 'Persian',
+  sw: 'Swahili',
+  hr: 'Croatian',
+  sr: 'Serbian',
+  bg: 'Bulgarian',
+  sk: 'Slovak',
+  ca: 'Catalan',
+  af: 'Afrikaans',
+  sq: 'Albanian',
+  am: 'Amharic',
+  hy: 'Armenian',
+  az: 'Azerbaijani',
+  eu: 'Basque',
+  be: 'Belarusian',
+  bs: 'Bosnian',
+  my: 'Burmese',
+  et: 'Estonian',
+  ka: 'Georgian',
+  gu: 'Gujarati',
+  ht: 'Haitian Creole',
+  ha: 'Hausa',
+  is: 'Icelandic',
+  ig: 'Igbo',
+  ga: 'Irish',
+  kn: 'Kannada',
+  kk: 'Kazakh',
+  km: 'Khmer',
+  ku: 'Kurdish',
+  lo: 'Lao',
+  lv: 'Latvian',
+  lt: 'Lithuanian',
+  mk: 'Macedonian',
+  ml: 'Malayalam',
+  mr: 'Marathi',
+  mn: 'Mongolian',
+  ne: 'Nepali',
+  ps: 'Pashto',
+  pa: 'Punjabi',
+  sl: 'Slovenian',
+  so: 'Somali',
+  ta: 'Tamil',
+  te: 'Telugu',
+  uz: 'Uzbek',
+  cy: 'Welsh',
+  xh: 'Xhosa',
+  yo: 'Yoruba',
+  zu: 'Zulu',
 };
 
 export function normalizeLangCode(raw?: string | null): string {
   if (!raw || typeof raw !== 'string') return '';
   const cleaned = raw.trim().toLowerCase().replace(/_/g, '-');
+  if (!cleaned) return '';
+  if (cleaned === 'zh-tw' || cleaned === 'zh-hk' || cleaned === 'zh-hant') {
+    return 'zh-tw';
+  }
+  if (cleaned === 'fil') return 'tl';
+  if (cleaned === 'iw') return 'he';
+  if (cleaned === 'jw') return 'jv';
   const base = cleaned.split('-')[0];
   return /^[a-z]{2,3}$/.test(base) ? base : '';
 }
@@ -104,6 +168,76 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Pro
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+function toGtxLangCode(code: string): string {
+  if (code === 'zh-tw') return 'zh-TW';
+  if (code === 'zh') return 'zh-CN';
+  return code;
+}
+
+async function translateSingleViaPublicFallback(
+  text: string,
+  targetLangCode: string,
+  sourceLangCode = 'en'
+): Promise<string | null> {
+  const trimmed = text.trim();
+  if (!trimmed || isPurelyNonTranslatable(trimmed)) return text;
+
+  const tl = toGtxLangCode(targetLangCode);
+  const sl = sourceLangCode === 'auto' ? 'auto' : toGtxLangCode(sourceLangCode);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
+      sl
+    )}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(text)}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0',
+      },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as unknown;
+    if (!Array.isArray(data) || !Array.isArray(data[0])) return null;
+    const combined = (data[0] as unknown[])
+      .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+      .join('');
+    return combined.trim() || null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function translateBatchViaPublicFallback(
+  sources: string[],
+  targetLangCode: string
+): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const concurrency = 6;
+  let index = 0;
+
+  async function worker() {
+    while (index < sources.length) {
+      const i = index++;
+      const src = sources[i];
+      if (!src) continue;
+      const translated = await translateSingleViaPublicFallback(src, targetLangCode, 'en');
+      if (translated && translated !== src) {
+        out[src] = translated;
+        setBoundedCache(uiStringCache, `${targetLangCode}::${src}`, translated, 5000);
+      }
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(concurrency, sources.length) }, () => worker());
+  await Promise.all(workers);
+  return out;
 }
 
 export async function detectAndTranslateToEnglish(
@@ -228,22 +362,27 @@ export async function translateFromEnglishToLanguage(
     };
   }
 
-  const ai = getGeminiClient();
-  if (!ai) {
-    return {
-      text: safeText,
-      translated: false,
-      languageCode: code,
-      languageName: langName,
-    };
-  }
-
   const fallback = {
     text: safeText,
     translated: false,
     languageCode: code,
     languageName: langName,
   };
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    const publicTr = await translateSingleViaPublicFallback(safeText, code, 'en');
+    if (publicTr && publicTr !== safeText) {
+      setBoundedCache(outboundCache, cacheKey, publicTr);
+      return {
+        text: publicTr,
+        translated: true,
+        languageCode: code,
+        languageName: langName,
+      };
+    }
+    return fallback;
+  }
 
   try {
     const task = (async () => {
@@ -289,9 +428,32 @@ export async function translateFromEnglishToLanguage(
       };
     })();
 
-    return await withTimeout(task, 15000, fallback);
+    const res = await withTimeout(task, 18000, fallback);
+    if (!res.translated) {
+      const publicTr = await translateSingleViaPublicFallback(safeText, code, 'en');
+      if (publicTr && publicTr !== safeText) {
+        setBoundedCache(outboundCache, cacheKey, publicTr);
+        return {
+          text: publicTr,
+          translated: true,
+          languageCode: code,
+          languageName: langName,
+        };
+      }
+    }
+    return res;
   } catch (err) {
     console.warn('[translation] translateFromEnglishToLanguage fallback:', err);
+    const publicTr = await translateSingleViaPublicFallback(safeText, code, 'en');
+    if (publicTr && publicTr !== safeText) {
+      setBoundedCache(outboundCache, cacheKey, publicTr);
+      return {
+        text: publicTr,
+        translated: true,
+        languageCode: code,
+        languageName: langName,
+      };
+    }
     return fallback;
   }
 }
@@ -310,9 +472,9 @@ export async function translateUiStringsBatch(
   const result: Record<string, string> = {};
   const missingPairs: Array<{ key: string; source: string }> = [];
 
-  const keys = Object.keys(entries).slice(0, 100);
+  const keys = Object.keys(entries).slice(0, 120);
   for (const key of keys) {
-    const val = String(entries[key] || '').slice(0, 600);
+    const val = String(entries[key] || '').slice(0, 4000);
     if (!val || isPurelyNonTranslatable(val)) {
       result[key] = val;
       continue;
@@ -331,76 +493,89 @@ export async function translateUiStringsBatch(
     return result;
   }
 
+  // Deduplicate identical source values before sending to translator
+  const uniqueSources = Array.from(new Set(missingPairs.map((p) => p.source))).slice(0, 75);
   const ai = getGeminiClient();
-  if (!ai) {
-    return result;
-  }
+  let translatedMap: Record<string, string> = {};
 
-  // Deduplicate identical source values before sending to Gemini
-  const uniqueSources = Array.from(new Set(missingPairs.map((p) => p.source))).slice(0, 60);
-
-  try {
-    const translatedMap = await withTimeout<Record<string, string>>(
-      (async () => {
-        const numbered = uniqueSources.map((txt, idx) => ({ id: String(idx), text: txt }));
-        const response = await ai.models.generateContent({
-          model: GEMINI_MODEL,
-          contents: [
-            `Translate each UI label or short profile snippet from English into concise, natural ${langName} (${code}) suitable for a modern mobile social discovery web app.`,
-            `Preserve emojis, numbers, and symbols like "·". Do NOT translate brand name "Grindr" or city/person proper names unless standard.`,
-            `Items:\n${JSON.stringify(numbered)}`,
-          ].join('\n'),
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                items: {
-                  type: Type.ARRAY,
+  if (ai) {
+    try {
+      translatedMap = await withTimeout<Record<string, string>>(
+        (async () => {
+          const numbered = uniqueSources.map((txt, idx) => ({ id: String(idx), text: txt }));
+          const response = await ai.models.generateContent({
+            model: GEMINI_MODEL,
+            contents: [
+              `Translate each UI label, button, heading, review, or full profile description from English into natural, fluent ${langName} (code: ${code}) suitable for a modern mobile social discovery web app.`,
+              `Rules:`,
+              `- Translate multi-paragraph descriptions completely and naturally without summarizing or omitting any lines.`,
+              `- Preserve ALL emojis, line breaks (\\n), bullet points (•, ✔️, ✅), numbers, durations, currency amounts ($), and symbols like "·" or "|".`,
+              `- Do NOT translate the brand name "Grindr", "www.grindr.site", email addresses, or person/city proper names unless standard.`,
+              `Items:\n${JSON.stringify(numbered)}`,
+            ].join('\n'),
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
                   items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      id: { type: Type.STRING },
-                      text: { type: Type.STRING },
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        id: { type: Type.STRING },
+                        text: { type: Type.STRING },
+                      },
+                      required: ['id', 'text'],
                     },
-                    required: ['id', 'text'],
                   },
                 },
+                required: ['items'],
               },
-              required: ['items'],
             },
-          },
-        });
+          });
 
-        const rawJson = response.text || '';
-        if (!rawJson) return {};
-        const parsed = JSON.parse(rawJson) as {
-          items?: Array<{ id?: string; text?: string }>;
-        };
-        const out: Record<string, string> = {};
-        for (const item of parsed.items || []) {
-          const idx = Number(item.id);
-          if (Number.isInteger(idx) && idx >= 0 && idx < uniqueSources.length && item.text?.trim()) {
-            const src = uniqueSources[idx];
-            const tr = item.text.trim();
-            out[src] = tr;
-            setBoundedCache(uiStringCache, `${code}::${src}`, tr, 3000);
+          const rawJson = response.text || '';
+          if (!rawJson) return {};
+          const parsed = JSON.parse(rawJson) as {
+            items?: Array<{ id?: string; text?: string }>;
+          };
+          const out: Record<string, string> = {};
+          for (const item of parsed.items || []) {
+            const idx = Number(item.id);
+            if (Number.isInteger(idx) && idx >= 0 && idx < uniqueSources.length && item.text?.trim()) {
+              const src = uniqueSources[idx];
+              const tr = item.text.trim();
+              out[src] = tr;
+              setBoundedCache(uiStringCache, `${code}::${src}`, tr, 5000);
+            }
           }
-        }
-        return out;
-      })(),
-      15000,
-      {}
-    );
-
-    for (const pair of missingPairs) {
-      if (translatedMap[pair.source]) {
-        result[pair.key] = translatedMap[pair.source];
-      }
+          return out;
+        })(),
+        22000,
+        {}
+      );
+    } catch (err) {
+      console.warn('[translation] translateUiStringsBatch Gemini fallback:', err);
     }
-  } catch (err) {
-    console.warn('[translation] translateUiStringsBatch fallback:', err);
+  }
+
+  // Fallback for any sources not translated by Gemini (e.g. missing GEMINI_API_KEY, timeout, or partial response)
+  const stillMissing = uniqueSources.filter((src) => !translatedMap[src]);
+  if (stillMissing.length > 0) {
+    try {
+      const publicTranslations = await translateBatchViaPublicFallback(stillMissing, code);
+      Object.assign(translatedMap, publicTranslations);
+    } catch (err) {
+      console.warn('[translation] translateBatchViaPublicFallback warning:', err);
+    }
+  }
+
+  for (const pair of missingPairs) {
+    if (translatedMap[pair.source]) {
+      result[pair.key] = translatedMap[pair.source];
+    }
   }
 
   return result;

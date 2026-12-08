@@ -4,6 +4,7 @@ import { ChatMessage, Conversation, Profile, TapType } from '../types';
 import { CUSTOMER_SERVICE_PROFILE } from '../data/customerService';
 import { playSupportBeep } from '../utils/adminAlerts';
 import { ChatView } from './ChatView';
+import { useTranslation } from '../utils/i18n';
 
 interface CustomerServiceChatPopupProps {
   isOpen: boolean;
@@ -40,6 +41,7 @@ export const CustomerServiceChatPopup: React.FC<CustomerServiceChatPopupProps> =
   showFloatingBadge = true,
   hasMobileBottomNav = true,
 }) => {
+  const { t } = useTranslation();
   const unreadCount = conversation?.unreadCount || 0;
   const messages = Array.isArray(conversation?.messages) ? conversation.messages : [];
   const prevUnreadRef = useRef(unreadCount);
@@ -71,8 +73,8 @@ export const CustomerServiceChatPopup: React.FC<CustomerServiceChatPopupProps> =
       <button
         type="button"
         onClick={handleOpenWithBeep}
-        aria-label="Open 24/7 Support live chat"
-        title="24/7 Support"
+        aria-label={t('Open 24/7 Support live chat')}
+        title={t('24/7 Support')}
         className={`fixed ${positionClass} z-40 group w-12 h-12 rounded-full bg-white p-0.5 border-2 border-[#0fb4c3] shadow-[0_8px_24px_rgba(0,0,0,0.75)] transition-all hover:scale-105 active:scale-95 cursor-pointer flex items-center justify-center`}
       >
         {/* Show pulse ring only on incoming unread support message */}
@@ -186,7 +188,7 @@ export const CustomerServiceChatPopup: React.FC<CustomerServiceChatPopupProps> =
   return (
     <div
       role="dialog"
-      aria-label="24/7 Support Real-Time Chat"
+      aria-label={t('24/7 Support Real-Time Chat')}
       className={`fixed ${positionClass} z-[60] w-[calc(100vw-1.5rem)] sm:w-[400px] h-[min(74dvh,560px)] rounded-3xl bg-black border border-[#ffce00]/55 shadow-[0_24px_70px_rgba(0,0,0,0.92)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-200`}
     >
       {planBanner && (
@@ -194,7 +196,7 @@ export const CustomerServiceChatPopup: React.FC<CustomerServiceChatPopupProps> =
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-3.5 h-3.5 text-[#ffce00] shrink-0" />
             <span className="text-[11px] font-bold text-[#ffce00] truncate">
-              Selected Plan: {planBanner}
+              {t('Selected Plan:')} {t(planBanner)}
             </span>
           </div>
           {onClearPlanBanner && (
@@ -202,7 +204,7 @@ export const CustomerServiceChatPopup: React.FC<CustomerServiceChatPopupProps> =
               type="button"
               onClick={onClearPlanBanner}
               className="p-0.5 text-neutral-400 hover:text-white cursor-pointer shrink-0"
-              aria-label="Dismiss selected plan banner"
+              aria-label={t('Dismiss selected plan banner')}
             >
               <X className="w-3.5 h-3.5" />
             </button>

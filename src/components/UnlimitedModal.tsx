@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Check, Zap, EyeOff, Sparkles, Compass, RotateCcw, Headphones } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
+import { useTranslation } from '../utils/i18n';
 
 export interface CustomerServicePlanSelection {
   tier: 'unlimited' | 'xtra';
@@ -20,6 +21,7 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
   onClose,
   onDirectToCustomerService,
 }) => {
+  const { t } = useTranslation();
   const [selectedPlan, setSelectedPlan] = useState<'month' | 'annual'>('annual');
   const [activeTier, setActiveTier] = useState<'unlimited' | 'xtra'>('unlimited');
 
@@ -81,7 +83,7 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
           type="button"
           onClick={onClose}
           className="absolute top-5 right-5 p-2 text-neutral-400 hover:text-white rounded-full bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
-          aria-label="Close"
+          aria-label={t('Close')}
         >
           <X className="w-5 h-5" />
         </button>
@@ -94,7 +96,7 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
           </div>
           <div>
             <span className="text-xs font-black tracking-widest uppercase text-[#ffce00] block">
-              Premium Access
+              {t('Premium Access')}
             </span>
             <h2 className="text-2xl font-black text-white tracking-tight">
               Grindr Unlimited &amp; XTRA
@@ -103,7 +105,7 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
         </div>
 
         <p className="text-neutral-400 text-sm mb-6">
-          Browse without limits, unlock private provider galleries, and chat with complete privacy.
+          {t('Browse without limits, unlock private provider galleries, and chat with complete privacy.')}
         </p>
 
         {/* Tier Selector Buttons */}
@@ -141,9 +143,9 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
               <Check className="w-3.5 h-3.5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-white">Unlimited Profiles</h4>
+              <h4 className="text-xs font-bold text-white">{t('Unlimited Profiles')}</h4>
               <p className="text-[11px] text-neutral-400">
-                See all profiles nearby without any cap.
+                {t('See all profiles nearby without any cap.')}
               </p>
             </div>
           </div>
@@ -153,9 +155,9 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
               <EyeOff className="w-3.5 h-3.5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-white">Incognito Mode</h4>
+              <h4 className="text-xs font-bold text-white">{t('Incognito Mode')}</h4>
               <p className="text-[11px] text-neutral-400">
-                Browse completely invisible without appearing in the grid.
+                {t('Browse completely invisible without appearing in the grid.')}
               </p>
             </div>
           </div>
@@ -165,9 +167,9 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
               <Compass className="w-3.5 h-3.5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-white">Private Albums</h4>
+              <h4 className="text-xs font-bold text-white">{t('Private Albums')}</h4>
               <p className="text-[11px] text-neutral-400">
-                Unlock private photo galleries across member profiles.
+                {t('Unlock private photo galleries across member profiles.')}
               </p>
             </div>
           </div>
@@ -177,9 +179,9 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
               <RotateCcw className="w-3.5 h-3.5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-white">Unsend Messages &amp; Read Receipts</h4>
+              <h4 className="text-xs font-bold text-white">{t('Unsend Messages & Read Receipts')}</h4>
               <p className="text-[11px] text-neutral-400">
-                Recall accidental messages and see when you are read.
+                {t('Recall accidental messages and see when you are read.')}
               </p>
             </div>
           </div>
@@ -197,16 +199,16 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
             }`}
           >
             <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold text-white">12 Months</span>
+              <span className="text-xs font-bold text-white">{t('12 Months')}</span>
               <span className="text-[10px] bg-[#ffce00] text-black font-extrabold px-1.5 py-0.5 rounded-md">
-                SAVE 45%
+                {t('SAVE 45%')}
               </span>
             </div>
             <div className="text-lg font-black text-white">
               {activeTier === 'unlimited' ? '$10.99' : '$5.99'}{' '}
-              <span className="text-xs text-neutral-400 font-normal">/ mo</span>
+              <span className="text-xs text-neutral-400 font-normal">/ {t('mo')}</span>
             </div>
-            <div className="text-[11px] text-neutral-400">Billed annually</div>
+            <div className="text-[11px] text-neutral-400">{t('Billed annually')}</div>
           </button>
 
           <button
@@ -219,13 +221,13 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
             }`}
           >
             <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold text-white">1 Month</span>
+              <span className="text-xs font-bold text-white">{t('1 Month')}</span>
             </div>
             <div className="text-lg font-black text-white">
               {activeTier === 'unlimited' ? '$19.99' : '$9.99'}{' '}
-              <span className="text-xs text-neutral-400 font-normal">/ mo</span>
+              <span className="text-xs text-neutral-400 font-normal">/ {t('mo')}</span>
             </div>
-            <div className="text-[11px] text-neutral-400">Billed monthly</div>
+            <div className="text-[11px] text-neutral-400">{t('Billed monthly')}</div>
           </button>
         </div>
 
@@ -236,7 +238,7 @@ export const UnlimitedModal: React.FC<UnlimitedModalProps> = ({
         >
           <Headphones className="w-4 h-4" />
           <span>
-            Chat with 24/7 Support — {currentDetails.tierLabel} ({currentDetails.totalAmount})
+            {t('Chat with 24/7 Support')} — {currentDetails.tierLabel} ({currentDetails.totalAmount})
           </span>
         </button>
       </div>

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Smartphone, ArrowRight, Check, Apple, Copy, Globe, Download, QrCode } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
 import { QrCodeGraphic, downloadQrPngCard, getDefaultWebUrl } from './WebQrCodeModal';
+import { useTranslation } from '../utils/i18n';
 
 interface GetAppModalProps {
   onClose: () => void;
@@ -9,6 +10,7 @@ interface GetAppModalProps {
 }
 
 export const GetAppModal: React.FC<GetAppModalProps> = ({ onClose, onOpenWeb }) => {
+  const { t } = useTranslation();
   const [copiedLink, setCopiedLink] = useState(false);
   const [downloadedQr, setDownloadedQr] = useState(false);
 
@@ -47,7 +49,7 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ onClose, onOpenWeb }) 
         <button
           onClick={onClose}
           className="absolute top-5 right-5 p-2 text-neutral-400 hover:text-white rounded-full bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
-          aria-label="Close"
+          aria-label={t('Close')}
         >
           <X className="w-5 h-5" />
         </button>
@@ -58,10 +60,10 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ onClose, onOpenWeb }) 
           </div>
 
           <h2 className="text-2xl font-black text-white tracking-tight">
-            Get Grindr on Mobile
+            {t('Get Grindr on Mobile')}
           </h2>
           <p className="text-neutral-400 text-sm mt-1.5 max-w-xs">
-            Scan the QR barcode with your phone camera to open directly in your browser, or install the app.
+            {t('Scan the QR barcode with your phone camera to open directly in your browser, or install the app.')}
           </p>
 
           {/* Direct Web QR Code + Link */}
@@ -69,7 +71,7 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ onClose, onOpenWeb }) 
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-bold text-white">
                 <QrCode className="w-4 h-4 text-[#ffce00]" />
-                <span>Scan to Open Directly on Web</span>
+                <span>{t('Scan to Open Directly on Web')}</span>
               </div>
               <button
                 type="button"
@@ -79,12 +81,12 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ onClose, onOpenWeb }) 
                 {downloadedQr ? (
                   <>
                     <Check className="w-3 h-3 text-emerald-400" />
-                    <span className="text-emerald-300">Saved</span>
+                    <span className="text-emerald-300">{t('Saved')}</span>
                   </>
                 ) : (
                   <>
                     <Download className="w-3 h-3 text-[#ffce00]" />
-                    <span>Save QR</span>
+                    <span>{t('Save QR')}</span>
                   </>
                 )}
               </button>
@@ -107,12 +109,12 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ onClose, onOpenWeb }) 
                 {copiedLink ? (
                   <>
                     <Check className="w-3.5 h-3.5" />
-                    <span>Copied</span>
+                    <span>{t('Copied')}</span>
                   </>
                 ) : (
                   <>
                     <Copy className="w-3.5 h-3.5" />
-                    <span>Copy Link</span>
+                    <span>{t('Copy Link')}</span>
                   </>
                 )}
               </button>
@@ -129,8 +131,8 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ onClose, onOpenWeb }) 
             >
               <Apple className="w-5 h-5 fill-current" />
               <div className="text-left">
-                <span className="block text-[9px] uppercase tracking-wider text-neutral-400">Download on</span>
-                <span>App Store</span>
+                <span className="block text-[9px] uppercase tracking-wider text-neutral-400">{t('Download on')}</span>
+                <span>{t('App Store')}</span>
               </div>
             </a>
 
@@ -142,15 +144,15 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ onClose, onOpenWeb }) 
             >
               <Smartphone className="w-5 h-5" />
               <div className="text-left">
-                <span className="block text-[9px] uppercase tracking-wider text-neutral-400">Get it on</span>
-                <span>Google Play</span>
+                <span className="block text-[9px] uppercase tracking-wider text-neutral-400">{t('Get it on')}</span>
+                <span>{t('Google Play')}</span>
               </div>
             </a>
           </div>
 
           {/* Web launch prompt */}
           <div className="mt-6 pt-4 border-t border-white/10 w-full flex items-center justify-between text-xs text-neutral-400">
-            <span>Prefer using your browser right now?</span>
+            <span>{t('Prefer using your browser right now?')}</span>
             <button
               onClick={() => {
                 onClose();
@@ -158,7 +160,7 @@ export const GetAppModal: React.FC<GetAppModalProps> = ({ onClose, onOpenWeb }) 
               }}
               className="text-[#ffce00] hover:underline font-bold flex items-center gap-1 cursor-pointer"
             >
-              Launch Web <ArrowRight className="w-3.5 h-3.5" />
+              {t('Launch Web')} <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

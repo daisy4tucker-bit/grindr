@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
 import { InfoModalType } from './InfoModal';
+import { LanguageSelector } from './LanguageSelector';
+import { useTranslation } from '../utils/i18n';
 
 type AuthStepMode = 'main' | 'signup' | 'facebook' | 'google' | 'apple';
 
@@ -89,6 +91,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
   onBackToHome,
   onOpenInfo,
 }) => {
+  const { t } = useTranslation();
   const [stepMode, setStepMode] = useState<AuthStepMode>('main');
   const [authMethod, setAuthMethod] = useState<'email' | 'phone'>('email');
   const [displayNameInput, setDisplayNameInput] = useState('');
@@ -125,7 +128,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
 
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setLocationPhase('unavailable');
-      setLocationError('Geolocation is not supported by your browser.');
+      setLocationError(t('Geolocation is not supported by your browser.'));
       return;
     }
 
@@ -153,12 +156,12 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
         if (err.code === err.PERMISSION_DENIED) {
           setLocationPhase('denied');
           setLocationError(
-            'Location permission is required to find profiles nearby. Please tap Allow in your browser prompt or site settings, then tap "Allow Exact Location".'
+            t('Location permission is required to find profiles nearby. Please tap Allow in your browser prompt or site settings, then tap "Allow Exact Location".')
           );
         } else {
           setLocationPhase('unavailable');
           setLocationError(
-            'Unable to lock onto your exact GPS coordinates. Please tap "Allow Exact Location" to try again.'
+            t('Unable to lock onto your exact GPS coordinates. Please tap "Allow Exact Location" to try again.')
           );
         }
       },
@@ -178,9 +181,6 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
     };
     setPendingLogin(visitorPayload);
     promptExactLocation(visitorPayload);
-    if (onVisitAsVisitor) {
-      onVisitAsVisitor();
-    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -191,19 +191,19 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
     if (!emailOrPhone.trim()) {
       setFormError(
         authMethod === 'phone' && (stepMode === 'main' || stepMode === 'signup')
-          ? 'Please enter your phone number.'
-          : 'Please enter your email address.'
+          ? t('Please enter your phone number.')
+          : t('Please enter your email address.')
       );
       return;
     }
 
     const isSocial = stepMode === 'facebook' || stepMode === 'google' || stepMode === 'apple';
     if (!isSocial && (!password.trim() || password.length < 6)) {
-      setFormError('Password must be at least 6 characters.');
+      setFormError(t('Password must be at least 6 characters.'));
       return;
     }
     if (isSocial && password.trim() && password.length < 4) {
-      setFormError('Password must be at least 4 characters.');
+      setFormError(t('Password must be at least 4 characters.'));
       return;
     }
 
@@ -264,7 +264,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
         <div className="absolute -top-24 left-1/2 -translate-x-1/2 w-[360px] h-[220px] rounded-full bg-white/[0.03] blur-[90px]" />
       </div>
 
-      {/* Top Bar: Subtle Explore/Home on left + Sign Up / Sign In on right */}
+      {/* Top Bar: Subtle Explore/Home on left + LanguageSelector & Sign Up / Sign In on right */}
       <header className="relative z-20 w-full max-w-[420px] mx-auto flex items-center justify-between pt-1">
         {stepMode === 'google' || stepMode === 'facebook' || stepMode === 'apple' ? (
           <button
@@ -273,28 +273,31 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
             className="inline-flex items-center gap-1.5 min-h-[40px] px-1 text-sm font-semibold text-neutral-300 hover:text-white transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4 text-[#ffce00]" />
-            <span>Back</span>
+            <span>{t('Back')}</span>
           </button>
         ) : (
           <button
             type="button"
             onClick={onBackToHome}
             className="inline-flex items-center gap-1.5 min-h-[40px] px-1 text-xs font-medium text-neutral-500 hover:text-neutral-200 transition-colors cursor-pointer"
-            aria-label="Home"
+            aria-label={t('Home')}
           >
             <Home className="w-4 h-4" />
           </button>
         )}
 
-        {!locationGateActive && (stepMode === 'main' || stepMode === 'signup') && (
-          <button
-            type="button"
-            onClick={() => openStep(stepMode === 'main' ? 'signup' : 'main')}
-            className="min-h-[40px] px-2 text-sm font-semibold text-[#ffce00] hover:text-[#ffe14d] transition-colors cursor-pointer"
-          >
-            {stepMode === 'main' ? 'Sign Up' : 'Sign In'}
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          <LanguageSelector variant="compact" align="right" />
+          {!locationGateActive && (stepMode === 'main' || stepMode === 'signup') && (
+            <button
+              type="button"
+              onClick={() => openStep(stepMode === 'main' ? 'signup' : 'main')}
+              className="min-h-[40px] px-2 text-sm font-semibold text-[#ffce00] hover:text-[#ffe14d] transition-colors cursor-pointer"
+            >
+              {stepMode === 'main' ? t('Sign Up') : t('Sign In')}
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Main Auth Stack */}
@@ -307,7 +310,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
               className="w-full h-12 rounded-full bg-[#1e1e22] hover:bg-[#28282d] active:scale-[0.99] border border-white/10 text-white font-semibold text-[15px] transition-all cursor-pointer flex items-center justify-center gap-2.5 shadow-lg"
             >
               <Compass className="w-5 h-5 text-[#ffce00] shrink-0" />
-              <span>Visit Web as a Visitor</span>
+              <span>{t('Visit Web as a Visitor')}</span>
             </button>
           </div>
         )}
@@ -333,11 +336,11 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                 className="flex items-center gap-1.5 text-xs font-bold text-neutral-300 hover:text-white py-1 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 text-[#ffce00]" />
-                <span>Back</span>
+                <span>{t('Back')}</span>
               </button>
 
               <span className="text-[11px] font-bold tracking-wider uppercase text-[#ffce00]">
-                Location Access
+                {t('Location Access')}
               </span>
             </div>
 
@@ -357,20 +360,20 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
 
               <h2 className="text-xl font-bold text-white tracking-tight mt-1">
                 {locationPhase === 'verified'
-                  ? 'Location Verified'
-                  : 'Allow Location Access'}
+                  ? t('Location Verified')
+                  : t('Allow Location Access')}
               </h2>
 
               <p className="text-xs text-neutral-300 mt-1.5 leading-relaxed max-w-[280px]">
                 {locationPhase === 'verified'
-                  ? 'Your exact location is confirmed. Opening nearby profiles...'
-                  : 'Tap Allow in your browser prompt to find guys nearby and finish signing in.'}
+                  ? t('Your exact location is confirmed. Opening nearby profiles...')
+                  : t('Tap Allow in your browser prompt to find guys nearby and finish signing in.')}
               </p>
 
               {locationPhase === 'requesting' && (
                 <div className="mt-4 w-full p-3 bg-white/5 border border-white/10 rounded-2xl text-xs text-neutral-200 flex items-center justify-center gap-2">
                   <Loader2 className="w-4 h-4 text-[#ffce00] animate-spin shrink-0" />
-                  <span>Waiting for browser location permission...</span>
+                  <span>{t('Waiting for browser location permission...')}</span>
                 </div>
               )}
 
@@ -378,7 +381,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                 <div className="mt-4 w-full p-3 bg-emerald-950/50 border border-emerald-500/35 rounded-2xl text-xs text-emerald-200 flex items-center justify-center gap-2">
                   <Compass className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>
-                    Coordinates locked ({userCoords.lat.toFixed(4)}, {userCoords.lng.toFixed(4)})
+                    {t('Coordinates locked')} ({userCoords.lat.toFixed(4)}, {userCoords.lng.toFixed(4)})
                     {typeof userCoords.accuracy === 'number' ? ` · ±${userCoords.accuracy}m` : ''}
                   </span>
                 </div>
@@ -401,31 +404,16 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                     <MapPin className="w-4 h-4" />
                     <span>
                       {locationPhase === 'requesting'
-                        ? 'Prompt Location Again'
-                        : 'Allow Exact Location'}
+                        ? t('Prompt Location Again')
+                        : t('Allow Exact Location')}
                     </span>
-                  </button>
-                )}
-
-                {(locationPhase === 'denied' || locationPhase === 'unavailable') && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onLoginSuccess({
-                        ...pendingLogin,
-                        locationStatus: locationPhase,
-                      })
-                    }
-                    className="w-full py-2 text-[11px] font-semibold text-neutral-400 hover:text-white transition-colors cursor-pointer"
-                  >
-                    Continue without exact GPS
                   </button>
                 )}
               </div>
 
               <div className="mt-5 pt-3.5 w-full border-t border-white/10 flex items-center justify-center gap-2 text-[11px] text-neutral-400">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Nearby radar access</span>
+                <span>{t('Nearby radar access')}</span>
               </div>
             </div>
           </div>
@@ -436,7 +424,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
               {stepMode === 'google' && <GoogleIcon />}
               {stepMode === 'facebook' && <FacebookIcon />}
               {stepMode === 'apple' && <AppleIcon />}
-              <span>Sign In With {providerLabel}</span>
+              <span>{t('Sign In With')} {providerLabel}</span>
             </div>
 
             {formError && (
@@ -454,10 +442,10 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                   onChange={(e) => setEmailOrPhone(e.target.value)}
                   placeholder={
                     stepMode === 'google'
-                      ? 'Google email address'
+                      ? t('Google email address')
                       : stepMode === 'apple'
-                      ? 'Apple ID email'
-                      : 'Facebook email or phone'
+                      ? t('Apple ID email')
+                      : t('Facebook email or phone')
                   }
                   className="w-full bg-transparent py-3 text-[15px] text-white placeholder-neutral-400 focus:outline-none"
                   autoFocus
@@ -470,14 +458,14 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Password (optional)"
+                  placeholder={t('Password (optional)')}
                   className="w-full bg-transparent py-3 pr-10 text-[15px] text-white placeholder-neutral-400 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 text-neutral-400 hover:text-white cursor-pointer"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={showPassword ? t('Hide password') : t('Show password')}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -488,7 +476,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                 disabled={isSubmitting}
                 className="w-full h-12 mt-4 rounded-full bg-[#ffce00] hover:bg-[#f2c300] active:scale-[0.99] text-black font-bold text-[15px] transition-all cursor-pointer flex items-center justify-center"
               >
-                {isSubmitting ? 'Signing In...' : `Continue With ${providerLabel}`}
+                {isSubmitting ? t('Signing In...') : `${t('Continue With')} ${providerLabel}`}
               </button>
             </form>
           </div>
@@ -507,7 +495,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                   authMethod === 'email' ? 'text-white' : 'text-neutral-400 hover:text-neutral-200'
                 }`}
               >
-                Email
+                {t('Email')}
                 {authMethod === 'email' && (
                   <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-white rounded-full" />
                 )}
@@ -522,7 +510,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                   authMethod === 'phone' ? 'text-white' : 'text-neutral-400 hover:text-neutral-200'
                 }`}
               >
-                Phone
+                {t('Phone')}
                 {authMethod === 'phone' && (
                   <span className="absolute bottom-0 left-0 right-0 h-[2px] bg-white rounded-full" />
                 )}
@@ -550,7 +538,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                     type="text"
                     value={displayNameInput}
                     onChange={(e) => setDisplayNameInput(e.target.value)}
-                    placeholder="Display Name"
+                    placeholder={t('Display Name')}
                     className="w-full bg-transparent py-3.5 text-[15px] text-white placeholder-neutral-400 focus:outline-none"
                   />
                 </div>
@@ -561,7 +549,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                   type={authMethod === 'phone' ? 'tel' : 'email'}
                   value={emailOrPhone}
                   onChange={(e) => setEmailOrPhone(e.target.value)}
-                  placeholder={authMethod === 'phone' ? 'Phone' : 'Email'}
+                  placeholder={authMethod === 'phone' ? t('Phone') : t('Email')}
                   className="w-full bg-transparent py-3.5 text-[15px] text-white placeholder-neutral-400 focus:outline-none"
                   required
                 />
@@ -572,7 +560,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Password"
+                  placeholder={t('Password')}
                   className="w-full bg-transparent py-3.5 pr-10 text-[15px] text-white placeholder-neutral-400 focus:outline-none"
                   required
                 />
@@ -580,7 +568,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-1 top-1/2 -translate-y-1/2 p-1.5 text-neutral-400 hover:text-white cursor-pointer"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={showPassword ? t('Hide password') : t('Show password')}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -597,10 +585,10 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                   }`}
                 >
                   {isSubmitting
-                    ? 'Please wait...'
+                    ? t('Please wait...')
                     : stepMode === 'signup'
-                    ? 'Sign Up'
-                    : 'Login'}
+                    ? t('Sign Up')
+                    : t('Login')}
                 </button>
               </div>
             </form>
@@ -613,13 +601,13 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                   setFormError(null);
                   setResetNotice(
                     emailOrPhone.trim()
-                      ? `If an account matches ${emailOrPhone.trim()}, reset instructions have been sent.`
-                      : 'Enter your email or phone above first to reset your password.'
+                      ? `${t('If an account matches')} ${emailOrPhone.trim()}, ${t('reset instructions have been sent.')}`
+                      : t('Enter your email or phone above first to reset your password.')
                   );
                 }}
                 className="text-sm font-semibold text-white hover:text-[#ffce00] transition-colors cursor-pointer py-1"
               >
-                Forgot Password?
+                {t('Forgot Password?')}
               </button>
             </div>
 
@@ -631,7 +619,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                 className="w-full h-12 rounded-full bg-[#1e1e22] hover:bg-[#28282d] active:scale-[0.99] border border-white/5 text-white font-semibold text-[15px] transition-all cursor-pointer flex items-center justify-center gap-2.5"
               >
                 <GoogleIcon />
-                <span>Sign In With Google</span>
+                <span>{t('Sign In With Google')}</span>
               </button>
 
               <button
@@ -640,7 +628,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                 className="w-full h-12 rounded-full bg-[#1e1e22] hover:bg-[#28282d] active:scale-[0.99] border border-white/5 text-white font-semibold text-[15px] transition-all cursor-pointer flex items-center justify-center gap-2.5"
               >
                 <FacebookIcon />
-                <span>Sign In With Facebook</span>
+                <span>{t('Sign In With Facebook')}</span>
               </button>
 
               <button
@@ -649,7 +637,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
                 className="w-full h-12 rounded-full bg-[#1e1e22] hover:bg-[#28282d] active:scale-[0.99] border border-white/5 text-white font-semibold text-[15px] transition-all cursor-pointer flex items-center justify-center gap-2.5"
               >
                 <AppleIcon />
-                <span>Sign In With Apple</span>
+                <span>{t('Sign In With Apple')}</span>
               </button>
             </div>
           </div>
@@ -659,13 +647,13 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
       {/* Quiet Legal Footer */}
       <footer className="relative z-10 w-full max-w-[390px] mx-auto text-center pt-2">
         <p className="text-[11px] text-neutral-500 leading-relaxed">
-          By continuing, you agree to our{' '}
+          {t('By continuing, you agree to our')}{' '}
           <button
             type="button"
             onClick={() => onOpenInfo?.('terms')}
             className="text-neutral-300 underline underline-offset-2 hover:text-[#ffce00] cursor-pointer"
           >
-            Terms
+            {t('Terms')}
           </button>{' '}
           &amp;{' '}
           <button
@@ -673,7 +661,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
             onClick={() => onOpenInfo?.('privacy')}
             className="text-neutral-300 underline underline-offset-2 hover:text-[#ffce00] cursor-pointer"
           >
-            Privacy Policy
+            {t('Privacy Policy')}
           </button>
           .
         </p>

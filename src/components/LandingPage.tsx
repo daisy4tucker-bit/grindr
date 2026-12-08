@@ -13,6 +13,8 @@ import { GrindrLogo } from './GrindrLogo';
 import { Profile } from '../types';
 import { InfoModalType } from './InfoModal';
 import { ProfileCarousel } from './ProfileCarousel';
+import { useTranslation } from '../utils/i18n';
+import { LanguageSelector } from './LanguageSelector';
 
 interface LandingPageProps {
   profiles: Profile[];
@@ -33,6 +35,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onOpenInfo,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { t } = useTranslation();
 
   const scrollToExplore = () => {
     const el = document.getElementById('explore-profiles');
@@ -52,18 +55,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <div className="bg-black/90 rounded-full">
+            <LanguageSelector variant="inline" align="right" />
+          </div>
           <button
             type="button"
             onClick={onOpenGetApp}
             className="px-3.5 min-h-[38px] bg-black text-white text-xs font-bold rounded-full hover:bg-neutral-800 transition-transform active:scale-95 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Get App
+            {t('Get App')}
           </button>
           <button
             type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-black hover:bg-black/10 transition-colors cursor-pointer"
-            aria-label="Toggle Navigation"
+            aria-label={t('Toggle Navigation')}
           >
             {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>
@@ -89,7 +95,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
                   className="p-1.5 text-black hover:bg-black/10 rounded-full cursor-pointer"
-                  aria-label="Close Menu"
+                  aria-label={t('Close Menu')}
                 >
                   <X className="w-6 h-6" />
                 </button>
@@ -106,7 +112,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   className="flex items-center gap-2.5 w-full min-h-[44px] text-left font-black text-base uppercase tracking-wider text-black cursor-pointer"
                 >
                   <span className="w-2.5 h-2.5 bg-black shrink-0" />
-                  <span>EXPLORE PROFILES</span>
+                  <span>{t('EXPLORE PROFILES')}</span>
                 </button>
 
                 <button
@@ -117,7 +123,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }}
                   className="flex items-center w-full min-h-[44px] text-left font-black text-base uppercase tracking-wider text-black pl-5 hover:opacity-75 cursor-pointer"
                 >
-                  ABOUT
+                  {t('ABOUT')}
                 </button>
 
                 <button
@@ -128,7 +134,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }}
                   className="flex items-center justify-between w-full min-h-[44px] font-black text-base uppercase tracking-wider text-black pl-5 hover:opacity-75 cursor-pointer"
                 >
-                  <span>HELP</span>
+                  <span>{t('HELP')}</span>
                   <ArrowUpRight className="w-4 h-4" />
                 </button>
 
@@ -140,7 +146,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }}
                   className="flex items-center w-full min-h-[44px] text-left font-black text-base uppercase tracking-wider text-black pl-5 hover:opacity-75 cursor-pointer"
                 >
-                  ADVERTISE
+                  {t('ADVERTISE')}
                 </button>
 
                 <button
@@ -151,7 +157,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }}
                   className="flex items-center w-full min-h-[44px] text-left font-black text-base uppercase tracking-wider text-black pl-5 hover:opacity-75 cursor-pointer"
                 >
-                  CAREERS
+                  {t('CAREERS')}
                 </button>
 
                 <button
@@ -162,7 +168,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }}
                   className="flex items-center w-full min-h-[44px] text-left font-black text-base uppercase tracking-wider text-black pl-5 hover:opacity-75 cursor-pointer"
                 >
-                  GRINDR FOR EQUALITY
+                  {t('GRINDR FOR EQUALITY')}
                 </button>
 
                 <button
@@ -173,7 +179,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }}
                   className="flex items-center w-full min-h-[44px] text-left font-black text-base uppercase tracking-wider text-black pl-5 hover:opacity-75 cursor-pointer"
                 >
-                  BLOG
+                  {t('BLOG')}
                 </button>
 
                 <button
@@ -184,7 +190,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }}
                   className="flex items-center w-full min-h-[44px] text-left font-black text-base uppercase tracking-wider text-black pl-5 hover:opacity-75 cursor-pointer"
                 >
-                  UNLIMITED
+                  {t('UNLIMITED')}
                 </button>
 
                 <button
@@ -195,7 +201,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }}
                   className="flex items-center justify-between w-full min-h-[44px] font-black text-base uppercase tracking-wider text-black pl-5 hover:opacity-75 cursor-pointer"
                 >
-                  <span>GET APP</span>
+                  <span>{t('GET APP')}</span>
                   <ArrowUpRight className="w-4 h-4" />
                 </button>
 
@@ -207,7 +213,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   }}
                   className="flex items-center justify-between w-full min-h-[44px] font-black text-base uppercase tracking-wider text-black pl-5 hover:opacity-75 cursor-pointer"
                 >
-                  <span>INVESTORS</span>
+                  <span>{t('INVESTORS')}</span>
                   <ArrowUpRight className="w-4 h-4" />
                 </button>
               </nav>
@@ -222,7 +228,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     onOpenInfo('terms');
                   }}
                 >
-                  Terms of Service
+                  {t('Terms of Service')}
                 </button>
                 <button
                   type="button"
@@ -231,7 +237,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     onOpenInfo('privacy');
                   }}
                 >
-                  Privacy Policy
+                  {t('Privacy Policy')}
                 </button>
                 <button
                   type="button"
@@ -240,7 +246,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     onOpenInfo('guidelines');
                   }}
                 >
-                  Guidelines
+                  {t('Guidelines')}
                 </button>
                 <button
                   type="button"
@@ -249,7 +255,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     onOpenInfo('contact');
                   }}
                 >
-                  Contact
+                  {t('Contact')}
                 </button>
               </div>
               <p className="text-[11px] font-bold text-black/90">©2026 Grindr LLC</p>
@@ -263,9 +269,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* ============================================================ */}
       <aside className="hidden lg:flex w-72 xl:w-80 shrink-0 bg-[#ffce00] text-black flex-col justify-between p-8 min-h-screen sticky top-0 h-screen overflow-y-auto select-none border-r border-black/10">
         <div>
-          {/* Logo */}
-          <div className="mb-10">
+          {/* Logo & Language Selector */}
+          <div className="mb-8 flex items-center justify-between gap-2">
             <GrindrLogo height={36} color="#000000" />
+            <div className="bg-black/90 rounded-full">
+              <LanguageSelector variant="inline" align="right" />
+            </div>
           </div>
 
           {/* Navigation Links */}
@@ -276,7 +285,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               className="flex items-center gap-3 w-full text-left font-black text-sm uppercase tracking-wider text-black hover:opacity-85 transition-opacity cursor-pointer"
             >
               <span className="w-2.5 h-2.5 bg-black shrink-0" />
-              <span>EXPLORE PROFILES</span>
+              <span>{t('EXPLORE PROFILES')}</span>
             </button>
 
             <button
@@ -284,7 +293,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onClick={() => onOpenInfo('about')}
               className="block w-full text-left font-black text-sm uppercase tracking-wider text-black pl-5.5 hover:opacity-75 transition-opacity cursor-pointer"
             >
-              ABOUT
+              {t('ABOUT')}
             </button>
 
             <button
@@ -292,7 +301,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onClick={() => onOpenInfo('help')}
               className="flex items-center justify-between w-full font-black text-sm uppercase tracking-wider text-black pl-5.5 pr-2 hover:opacity-75 transition-opacity cursor-pointer"
             >
-              <span>HELP</span>
+              <span>{t('HELP')}</span>
               <ArrowUpRight className="w-4 h-4 text-black shrink-0" />
             </button>
 
@@ -301,7 +310,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onClick={() => onOpenInfo('advertise')}
               className="block w-full text-left font-black text-sm uppercase tracking-wider text-black pl-5.5 hover:opacity-75 transition-opacity cursor-pointer"
             >
-              ADVERTISE
+              {t('ADVERTISE')}
             </button>
 
             <button
@@ -309,7 +318,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onClick={() => onOpenInfo('careers')}
               className="block w-full text-left font-black text-sm uppercase tracking-wider text-black pl-5.5 hover:opacity-75 transition-opacity cursor-pointer"
             >
-              CAREERS
+              {t('CAREERS')}
             </button>
 
             <button
@@ -317,7 +326,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onClick={() => onOpenInfo('equality')}
               className="block w-full text-left font-black text-sm uppercase tracking-wider text-black pl-5.5 hover:opacity-75 transition-opacity cursor-pointer"
             >
-              GRINDR FOR EQUALITY
+              {t('GRINDR FOR EQUALITY')}
             </button>
 
             <button
@@ -325,7 +334,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onClick={() => onOpenInfo('blog')}
               className="block w-full text-left font-black text-sm uppercase tracking-wider text-black pl-5.5 hover:opacity-75 transition-opacity cursor-pointer"
             >
-              BLOG
+              {t('BLOG')}
             </button>
 
             <button
@@ -333,7 +342,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onClick={onOpenUnlimited}
               className="block w-full text-left font-black text-sm uppercase tracking-wider text-black pl-5.5 hover:opacity-75 transition-opacity cursor-pointer"
             >
-              UNLIMITED
+              {t('UNLIMITED')}
             </button>
 
             <button
@@ -341,7 +350,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onClick={onOpenGetApp}
               className="flex items-center justify-between w-full font-black text-sm uppercase tracking-wider text-black pl-5.5 pr-2 hover:opacity-75 transition-opacity cursor-pointer"
             >
-              <span>GET APP</span>
+              <span>{t('GET APP')}</span>
               <ArrowUpRight className="w-4 h-4 text-black shrink-0" />
             </button>
 
@@ -350,7 +359,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onClick={() => onOpenInfo('investors')}
               className="flex items-center justify-between w-full font-black text-sm uppercase tracking-wider text-black pl-5.5 pr-2 hover:opacity-75 transition-opacity cursor-pointer"
             >
-              <span>INVESTORS</span>
+              <span>{t('INVESTORS')}</span>
               <ArrowUpRight className="w-4 h-4 text-black shrink-0" />
             </button>
           </nav>
@@ -364,69 +373,69 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               onClick={() => onOpenInfo('terms')}
               className="text-left hover:underline cursor-pointer"
             >
-              Terms of Service
+              {t('Terms of Service')}
             </button>
             <button
               type="button"
               onClick={() => onOpenInfo('privacy')}
               className="text-left hover:underline cursor-pointer"
             >
-              Privacy Policy
+              {t('Privacy Policy')}
             </button>
             <button
               type="button"
               onClick={() => onOpenInfo('privacy')}
               className="text-left hover:underline cursor-pointer"
             >
-              Consumer Health Data Privacy Policy
+              {t('Consumer Health Data Privacy Policy')}
             </button>
             <button
               type="button"
               onClick={() => onOpenInfo('terms')}
               className="text-left hover:underline cursor-pointer"
             >
-              Patents
+              {t('Patents')}
             </button>
             <button
               type="button"
               onClick={() => onOpenInfo('privacy')}
               className="text-left hover:underline cursor-pointer"
             >
-              Your Privacy Choices
+              {t('Your Privacy Choices')}
             </button>
             <button
               type="button"
               onClick={() => onOpenInfo('privacy')}
               className="text-left hover:underline cursor-pointer"
             >
-              Do Not Sell or Share My Personal Information
+              {t('Do Not Sell or Share My Personal Information')}
             </button>
             <button
               type="button"
               onClick={() => onOpenInfo('guidelines')}
               className="text-left hover:underline cursor-pointer"
             >
-              Community Guidelines
+              {t('Community Guidelines')}
             </button>
             <button
               type="button"
               onClick={() => onOpenInfo('terms')}
               className="text-left hover:underline cursor-pointer"
             >
-              Israel Settlement Agreement
+              {t('Israel Settlement Agreement')}
             </button>
             <button
               type="button"
               onClick={() => onOpenInfo('contact')}
               className="text-left hover:underline cursor-pointer"
             >
-              Contact
+              {t('Contact')}
             </button>
           </div>
 
           <div>
             <span className="font-extrabold uppercase tracking-wider text-[10px] text-black block mb-2">
-              FOLLOW US
+              {t('FOLLOW US')}
             </span>
             <div className="flex items-center gap-3 text-black">
               <a
@@ -510,19 +519,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           {/* Top Editorial Hero Section (No Login Buttons) */}
           <section className="max-w-3xl space-y-3 pt-1">
             <h1 className="text-3xl sm:text-4xl lg:text-5xl font-display font-extrabold tracking-tight text-white leading-[1.12] [text-wrap:balance]">
-              Discover <span className="text-[#ffce00]">Connections</span> Near You
+              {t('Discover')} <span className="text-[#ffce00]">{t('Connections')}</span>{' '}
+              {t('Near You')}
             </h1>
 
             <p className="text-sm sm:text-base text-neutral-300 font-normal leading-relaxed max-w-xl">
-              Browse verified profiles nearby, explore real-time availability, and connect directly.
+              {t('Browse verified profiles nearby, explore real-time availability, and connect directly.')}
             </p>
 
             <div className="flex items-center gap-2.5 text-xs text-neutral-400 font-medium pt-0.5">
-              <span>100% Discreet</span>
+              <span>{t('100% Discreet')}</span>
               <span aria-hidden="true">·</span>
-              <span>Real-Time Radar</span>
+              <span>{t('Real-Time Radar')}</span>
               <span aria-hidden="true">·</span>
-              <span>Verified Profiles</span>
+              <span>{t('Verified Profiles')}</span>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -533,7 +543,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   className="px-6 py-3 min-h-[44px] bg-[#ffce00] hover:bg-[#f2c300] text-black font-bold text-sm rounded-full transition-all active:scale-95 flex items-center gap-2 cursor-pointer whitespace-nowrap"
                 >
                   <MessageSquare className="w-4 h-4 fill-black" />
-                  <span>Open Nearby Chat</span>
+                  <span>{t('Open Nearby Chat')}</span>
                 </button>
               )}
 
@@ -543,7 +553,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 className="px-5 py-3 min-h-[44px] bg-white/10 hover:bg-white/15 border border-white/15 text-white font-semibold text-sm rounded-full transition-all active:scale-95 flex items-center gap-2 cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-4 h-4 text-[#ffce00]" />
-                <span>Get the App</span>
+                <span>{t('Get the App')}</span>
               </button>
             </div>
           </section>
@@ -562,10 +572,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="max-w-6xl mx-auto">
             <div className="mb-8 max-w-2xl">
               <span className="text-xs font-bold tracking-widest uppercase text-[#ffce00]">
-                BUILT FOR CONNECTION
+                {t('BUILT FOR CONNECTION')}
               </span>
               <h2 className="text-2xl sm:text-3xl font-display font-extrabold text-white mt-1.5 [text-wrap:balance]">
-                Everything you need to meet, connect &amp; belong
+                {t('Everything you need to meet, connect & belong')}
               </h2>
             </div>
 
@@ -574,10 +584,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <div className="w-11 h-11 rounded-xl bg-[#ffce00] text-black flex items-center justify-center mb-4">
                   <Globe className="w-5 h-5 text-black" />
                 </div>
-                <h3 className="text-lg font-bold text-white mb-2">Distance-Based Radar</h3>
+                <h3 className="text-lg font-bold text-white mb-2">
+                  {t('Distance-Based Radar')}
+                </h3>
                 <p className="text-neutral-400 text-sm leading-relaxed">
-                  Discover guys within meters of you. Browse with customizable distance filters,
-                  tribes, and real-time online status.
+                  {t('Discover guys within meters of you. Browse with customizable distance filters, tribes, and real-time online status.')}
                 </p>
               </div>
 
@@ -585,10 +596,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <div className="w-11 h-11 rounded-xl bg-[#ffce00] text-black flex items-center justify-center mb-4">
                   <Heart className="w-5 h-5 text-black fill-black" />
                 </div>
-                <h3 className="text-lg font-bold text-white mb-2">Grindr for Equality</h3>
+                <h3 className="text-lg font-bold text-white mb-2">
+                  {t('Grindr for Equality')}
+                </h3>
                 <p className="text-neutral-400 text-sm leading-relaxed">
-                  We leverage technology to champion LGBTQ+ rights, distribute free HIV tests, and
-                  mobilize community relief around the world.
+                  {t('We leverage technology to champion LGBTQ+ rights, distribute free HIV tests, and mobilize community relief around the world.')}
                 </p>
               </div>
             </div>
@@ -597,10 +609,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="mt-8 p-6 sm:p-8 bg-gradient-to-r from-[#ffce00]/15 via-[#141417] to-[#141417] border border-[#ffce00]/25 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
               <div>
                 <h3 className="text-xl sm:text-2xl font-bold text-white">
-                  Join millions of guys worldwide.
+                  {t('Join millions of guys worldwide.')}
                 </h3>
                 <p className="text-neutral-300 text-sm mt-1">
-                  Download the mobile app or explore Grindr Unlimited benefits.
+                  {t('Download the mobile app or explore Grindr Unlimited benefits.')}
                 </p>
               </div>
 
@@ -611,14 +623,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   className="flex-1 md:flex-none px-6 py-3 min-h-[44px] bg-[#ffce00] hover:bg-[#ebd200] text-black font-bold text-sm rounded-full transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
                 >
                   <Sparkles className="w-4 h-4 text-black" />
-                  <span>Explore Unlimited</span>
+                  <span>{t('Explore Unlimited')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onOpenGetApp}
                   className="flex-1 md:flex-none px-6 py-3 min-h-[44px] bg-white/10 hover:bg-white/15 border border-white/15 text-white font-semibold text-sm rounded-full transition-all active:scale-95 cursor-pointer whitespace-nowrap"
                 >
-                  Get App
+                  {t('Get App')}
                 </button>
               </div>
             </div>
@@ -628,7 +640,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         {/* Quiet Footer */}
         <footer className="px-4 sm:px-8 lg:px-10 py-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-neutral-500">
           <p>
-            © 2026 Grindr LLC. Grindr is a registered trademark of Grindr LLC.
+            {t('© 2026 Grindr LLC. Grindr is a registered trademark of Grindr LLC.')}
           </p>
         </footer>
       </main>

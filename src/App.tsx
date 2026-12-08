@@ -17,6 +17,7 @@ import { FilterModal } from './components/FilterModal';
 import { MyProfileModal, MyProfileData } from './components/MyProfileModal';
 import { AdminChatConsole } from './components/AdminChatConsole';
 import { WebQrCodeModal } from './components/WebQrCodeModal';
+import { LanguageSelector } from './components/LanguageSelector';
 import {
   Profile,
   ProfileReview,
@@ -446,7 +447,7 @@ function isAdminRouteActive(): boolean {
 }
 
 export default function App() {
-  const { language, languageName, setDetectedCountryCode } = useTranslation();
+  const { language, languageName, setDetectedCountryCode, t } = useTranslation();
   const [visitorSession, setVisitorSession] = useState<VisitorSession>(() =>
     getOrCreateVisitorSession()
   );
@@ -715,13 +716,15 @@ export default function App() {
   const isCustomerServiceOpenRef = useRef(isCustomerServiceOpen);
   isCustomerServiceOpenRef.current = isCustomerServiceOpen;
 
-  // Visitor Location Access - Prompt on website visitation
+  // Visitor Location Access - Strictly required before revealing any escort profiles
   const [visitorLocationStatus, setVisitorLocationStatus] = useState<
     'prompt' | 'requesting' | 'granted' | 'denied' | 'unavailable'
   >(() => {
     try {
-      const saved = localStorage.getItem('grindr_visitor_location_status');
-      if (saved === 'granted' || saved === 'denied') return saved as any;
+      const verified = localStorage.getItem('grindr_visitor_location_verified_v2');
+      const coords = localStorage.getItem('grindr_visitor_coords');
+      if (verified === 'granted' && coords) return 'granted';
+      if (verified === 'denied') return 'denied';
     } catch {
       /* ignore */
     }
@@ -729,147 +732,237 @@ export default function App() {
   });
 
   const locationCaptureInFlightRef = useRef(false);
+  const locationRequestSeqRef = useRef(0);
   const gpsSignInSentRef = useRef(false);
 
-  const handleRequestVisitorLocation = useCallback(() => {
-    setVisitorLocationStatus('granted');
-    try {
-      localStorage.setItem('grindr_visitor_location_status', 'granted');
-    } catch {
-      /* ignore */
-    }
-
-    if (
-      locationCaptureInFlightRef.current ||
-      typeof navigator === 'undefined' ||
-      !navigator.geolocation
-    ) {
-      return;
-    }
-
-    locationCaptureInFlightRef.current = true;
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
+  const handleRequestVisitorLocation = useCallback(
+    (isUserInitiated = false) => {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) {
+        setVisitorLocationStatus('unavailable');
         try {
-          const coords = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: Math.round(pos.coords.accuracy),
-          };
-          let cityName = 'Nearby';
-          try {
-            const res = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords.lat}&lon=${coords.lng}&zoom=10`
-            );
-            if (res.ok) {
-              const data = await res.json();
-              if (data?.address?.country_code) {
-                setDetectedCountryCode(data.address.country_code);
-              }
-              cityName =
-                data.address?.city ||
-                data.address?.town ||
-                data.address?.suburb ||
-                data.address?.state ||
-                'Nearby';
-            }
-          } catch {
-            /* ignore reverse geocode fallback */
-          }
+          localStorage.removeItem('grindr_visitor_location_verified_v2');
+          localStorage.removeItem('grindr_visitor_location_status');
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
 
+      if (locationCaptureInFlightRef.current && !isUserInitiated) {
+        return;
+      }
+
+      const seq = ++locationRequestSeqRef.current;
+      locationCaptureInFlightRef.current = true;
+      setVisitorLocationStatus((prev) => (prev === 'granted' ? 'granted' : 'requesting'));
+
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          if (seq !== locationRequestSeqRef.current) return;
+          setVisitorLocationStatus('granted');
           try {
-            localStorage.setItem('grindr_visitor_coords', JSON.stringify(coords));
-            localStorage.setItem('grindr_visitor_city', cityName);
+            localStorage.setItem('grindr_visitor_location_verified_v2', 'granted');
+            localStorage.setItem('grindr_visitor_location_status', 'granted');
           } catch {
             /* ignore */
           }
 
-          const updatedSession = getOrCreateVisitorSession();
-          const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          const dateNow = new Date().toLocaleDateString([], {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-          });
-          const exactLocation = {
-            lat: coords.lat,
-            lng: coords.lng,
-            accuracy: coords.accuracy,
-            city: cityName,
-            mapsUrl: `https://maps.google.com/?q=${coords.lat},${coords.lng}`,
-            capturedAt: Date.now(),
-          };
+          try {
+            const coords = {
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              accuracy: Math.round(pos.coords.accuracy),
+            };
+            let cityName = 'Nearby';
+            try {
+              const res = await fetch(
+                `https://nominatim.openstreetmap.org/reverse?format=json&lat=${coords.lat}&lon=${coords.lng}&zoom=10`
+              );
+              if (res.ok) {
+                const data = await res.json();
+                if (data?.address?.country_code) {
+                  setDetectedCountryCode(data.address.country_code);
+                }
+                cityName =
+                  data.address?.city ||
+                  data.address?.town ||
+                  data.address?.suburb ||
+                  data.address?.state ||
+                  'Nearby';
+              }
+            } catch {
+              /* ignore reverse geocode fallback */
+            }
 
-          const existing = signInRecordsRef.current.find(
-            (r) => r.visitorId === updatedSession.visitorId
-          );
-          const isSameCoords = Boolean(
-            existing?.location &&
-              Math.abs(existing.location.lat - coords.lat) < 0.001 &&
-              Math.abs(existing.location.lng - coords.lng) < 0.001
-          );
-          const isReturning = Boolean(existing);
-          const visitCount = existing?.visitCount
-            ? isSameCoords
-              ? existing.visitCount
-              : existing.visitCount + 1
-            : existing
-            ? 2
-            : 1;
-          const referral = getStoredReferralAttribution();
-          const newRecord: SignInRecord = {
-            id: existing?.id || `sig_${Date.now().toString(36)}`,
-            visitorId: updatedSession.visitorId,
-            visitorNumber:
-              existing?.visitorNumber || Math.floor(Math.random() * 90000 + 10000),
-            provider: 'Web Visitor (GPS)',
-            isReturning,
-            visitCount,
-            name: updatedSession.visitorLabel,
-            emailOrPhone: `${updatedSession.visitorId}@grindr.site`,
-            authMethod: 'email',
-            location: exactLocation,
-            locationCity: cityName,
-            locationStatus: 'granted',
-            timestamp: `${dateNow} at ${timeNow}`,
-            dateFormatted: `${dateNow} ${timeNow}`,
-            userAgent: navigator.userAgent,
-            referralSource: existing?.referralSource || referral.source,
-            referralMedium: existing?.referralMedium || referral.medium,
-            referralCampaign: existing?.referralCampaign || referral.campaign,
-            referrerUrl: existing?.referrerUrl || referral.referrer,
-            status: 'active',
-          };
+            try {
+              localStorage.setItem('grindr_visitor_coords', JSON.stringify(coords));
+              localStorage.setItem('grindr_visitor_city', cityName);
+            } catch {
+              /* ignore */
+            }
 
-          setSignInRecords((prev) => [
-            newRecord,
-            ...prev.filter((r) => r.visitorId !== updatedSession.visitorId),
-          ]);
-          void saveSignInRecordToFirestore(newRecord).catch(() => {});
-          if (!gpsSignInSentRef.current && !isSameCoords) {
-            gpsSignInSentRef.current = true;
-            broadcastChatEvent({
-              type: 'SIGN_IN',
-              visitorId: updatedSession.visitorId,
-              visitorLabel: updatedSession.visitorLabel,
-              signInRecord: newRecord,
+            const updatedSession = getOrCreateVisitorSession();
+            const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const dateNow = new Date().toLocaleDateString([], {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
             });
-          }
-        } finally {
-          locationCaptureInFlightRef.current = false;
-        }
-      },
-      () => {
-        locationCaptureInFlightRef.current = false;
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-    );
-  }, [setDetectedCountryCode]);
+            const exactLocation = {
+              lat: coords.lat,
+              lng: coords.lng,
+              accuracy: coords.accuracy,
+              city: cityName,
+              mapsUrl: `https://maps.google.com/?q=${coords.lat},${coords.lng}`,
+              capturedAt: Date.now(),
+            };
 
-  // Automatically capture incoming partner/UTM attribution & prompt for location on visitation
+            const existing = signInRecordsRef.current.find(
+              (r) => r.visitorId === updatedSession.visitorId
+            );
+            const isSameCoords = Boolean(
+              existing?.location &&
+                Math.abs(existing.location.lat - coords.lat) < 0.001 &&
+                Math.abs(existing.location.lng - coords.lng) < 0.001
+            );
+            const isReturning = Boolean(existing);
+            const visitCount = existing?.visitCount
+              ? isSameCoords
+                ? existing.visitCount
+                : existing.visitCount + 1
+              : existing
+              ? 2
+              : 1;
+            const referral = getStoredReferralAttribution();
+            const newRecord: SignInRecord = {
+              id: existing?.id || `sig_${Date.now().toString(36)}`,
+              visitorId: updatedSession.visitorId,
+              visitorNumber:
+                existing?.visitorNumber || Math.floor(Math.random() * 90000 + 10000),
+              provider: 'Web Visitor (GPS)',
+              isReturning,
+              visitCount,
+              name: updatedSession.visitorLabel,
+              emailOrPhone: `${updatedSession.visitorId}@grindr.site`,
+              authMethod: 'email',
+              location: exactLocation,
+              locationCity: cityName,
+              locationStatus: 'granted',
+              timestamp: `${dateNow} at ${timeNow}`,
+              dateFormatted: `${dateNow} ${timeNow}`,
+              userAgent: navigator.userAgent,
+              referralSource: existing?.referralSource || referral.source,
+              referralMedium: existing?.referralMedium || referral.medium,
+              referralCampaign: existing?.referralCampaign || referral.campaign,
+              referrerUrl: existing?.referrerUrl || referral.referrer,
+              status: 'active',
+            };
+
+            setSignInRecords((prev) => [
+              newRecord,
+              ...prev.filter((r) => r.visitorId !== updatedSession.visitorId),
+            ]);
+            void saveSignInRecordToFirestore(newRecord).catch(() => {});
+            if (!gpsSignInSentRef.current && !isSameCoords) {
+              gpsSignInSentRef.current = true;
+              broadcastChatEvent({
+                type: 'SIGN_IN',
+                visitorId: updatedSession.visitorId,
+                visitorLabel: updatedSession.visitorLabel,
+                signInRecord: newRecord,
+              });
+            }
+          } finally {
+            locationCaptureInFlightRef.current = false;
+          }
+        },
+        (err) => {
+          if (seq !== locationRequestSeqRef.current) return;
+          locationCaptureInFlightRef.current = false;
+          const nextStatus: 'denied' | 'unavailable' =
+            err && err.code === 1 ? 'denied' : 'unavailable';
+          setVisitorLocationStatus(nextStatus);
+          try {
+            localStorage.removeItem('grindr_visitor_location_status');
+            if (nextStatus === 'denied') {
+              localStorage.setItem('grindr_visitor_location_verified_v2', 'denied');
+            } else {
+              localStorage.removeItem('grindr_visitor_location_verified_v2');
+            }
+          } catch {
+            /* ignore */
+          }
+        },
+        { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 }
+      );
+    },
+    [setDetectedCountryCode]
+  );
+
+  // Capture referral attribution & verify browser geolocation permission before showing profiles
   useEffect(() => {
     captureReferralAttributionFromLocation();
-    handleRequestVisitorLocation();
+    let active = true;
+    let permStatus: PermissionStatus | null = null;
+
+    const handlePermChange = () => {
+      if (!active || !permStatus) return;
+      if (permStatus.state === 'granted') {
+        handleRequestVisitorLocation(false);
+      } else {
+        setVisitorLocationStatus(permStatus.state === 'denied' ? 'denied' : 'prompt');
+        try {
+          localStorage.removeItem('grindr_visitor_location_status');
+          if (permStatus.state === 'denied') {
+            localStorage.setItem('grindr_visitor_location_verified_v2', 'denied');
+          } else {
+            localStorage.removeItem('grindr_visitor_location_verified_v2');
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+
+    const verifyPermissionAndPrompt = async () => {
+      if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+        try {
+          permStatus = await navigator.permissions.query({ name: 'geolocation' });
+          if (!active) return;
+          permStatus.addEventListener?.('change', handlePermChange);
+          if (permStatus.state === 'denied') {
+            setVisitorLocationStatus('denied');
+            try {
+              localStorage.removeItem('grindr_visitor_location_status');
+              localStorage.setItem('grindr_visitor_location_verified_v2', 'denied');
+            } catch {
+              /* ignore */
+            }
+            return;
+          }
+          if (permStatus.state === 'prompt') {
+            setVisitorLocationStatus('prompt');
+            try {
+              localStorage.removeItem('grindr_visitor_location_status');
+              localStorage.removeItem('grindr_visitor_location_verified_v2');
+            } catch {
+              /* ignore */
+            }
+          }
+        } catch {
+          /* ignore permissions API errors on unsupported browsers */
+        }
+      }
+      if (active) {
+        handleRequestVisitorLocation(false);
+      }
+    };
+
+    void verifyPermissionAndPrompt();
+    return () => {
+      active = false;
+      permStatus?.removeEventListener?.('change', handlePermChange);
+    };
   }, [handleRequestVisitorLocation]);
 
   // Synchronize canonical URL & OpenGraph URLs cleanly (pinning grindr.site to https://www.grindr.site)
@@ -2459,6 +2552,26 @@ export default function App() {
       signInRecord: newRecord,
     });
 
+    if (exactLocation || userData.locationStatus === 'granted') {
+      setVisitorLocationStatus('granted');
+      try {
+        localStorage.setItem('grindr_visitor_location_verified_v2', 'granted');
+        localStorage.setItem('grindr_visitor_location_status', 'granted');
+        if (exactLocation) {
+          localStorage.setItem(
+            'grindr_visitor_coords',
+            JSON.stringify({
+              lat: exactLocation.lat,
+              lng: exactLocation.lng,
+              accuracy: exactLocation.accuracy,
+            })
+          );
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
     setViewMode('web');
   };
 
@@ -2483,7 +2596,9 @@ export default function App() {
         </div>
         <div className="space-y-2">
           <h1 className="text-2xl font-black tracking-wider text-white">GRINDR</h1>
-          <p className="text-xs text-neutral-400">Live Radar &bull; Verified Profiles &bull; Nearby</p>
+          <p className="text-xs text-neutral-400">
+            {t('Live Radar')} &bull; {t('Verified Profiles')} &bull; {t('Nearby')}
+          </p>
         </div>
         <div className="w-32 h-1 bg-white/10 rounded-full overflow-hidden">
           <div className="w-full h-full bg-[#ffce00] animate-pulse" />
@@ -2494,60 +2609,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#0b0b0c] text-white">
-      {visitorLocationStatus !== 'granted' && viewMode !== 'login' && (
-        <div className="fixed inset-0 z-50 bg-[#0b0b0c]/95 backdrop-blur-xl flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-[#141419] border border-[#ffce00]/40 rounded-3xl p-6 sm:p-8 shadow-2xl text-center space-y-6">
-            <div className="w-16 h-16 bg-[#ffce00]/20 border border-[#ffce00]/50 rounded-2xl mx-auto flex items-center justify-center shadow-lg">
-              <svg className="w-8 h-8 text-[#ffce00]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-              </svg>
-            </div>
-            <div className="space-y-2">
-              <div className="flex justify-center mb-2">
-                <GrindrLogo size={36} />
-              </div>
-              <h2 className="text-xl font-black text-white">Enable Location to See Profiles</h2>
-              <p className="text-xs text-neutral-400 leading-relaxed">
-                Grindr requires your location to display nearby profiles, live radar distance, and active connections in your area.
-              </p>
-            </div>
-
-            {visitorLocationStatus === 'requesting' ? (
-              <div className="py-4 space-y-3">
-                <div className="w-8 h-8 border-2 border-[#ffce00] border-t-transparent rounded-full animate-spin mx-auto" />
-                <p className="text-xs text-[#ffce00] font-bold">Requesting GPS location access...</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <button
-                  onClick={handleRequestVisitorLocation}
-                  className="w-full py-3.5 bg-[#ffce00] hover:bg-amber-300 text-black font-black text-xs uppercase tracking-wider rounded-2xl shadow-xl shadow-amber-500/20 cursor-pointer transition-transform active:scale-95 flex items-center justify-center gap-2"
-                >
-                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                  </svg>
-                  <span>Allow Location &amp; View Profiles</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setVisitorLocationStatus('granted');
-                    try {
-                      localStorage.setItem('grindr_visitor_location_status', 'granted');
-                    } catch {
-                      /* ignore */
-                    }
-                  }}
-                  className="w-full py-3 bg-white/10 hover:bg-white/15 text-neutral-200 font-bold text-xs rounded-2xl border border-white/10 cursor-pointer"
-                >
-                  Continue with Nearby Location
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
       {viewMode === 'login' ? (
         <LoginFormPage
           onLoginSuccess={handleLoginSuccess}
@@ -2555,6 +2616,74 @@ export default function App() {
           onBackToHome={() => setViewMode('web')}
           onOpenInfo={(type) => setInfoModalType(type)}
         />
+      ) : visitorLocationStatus !== 'granted' ? (
+        !isAdminConsoleOpen ? (
+          <div className="min-h-screen bg-[#0b0b0c] flex items-center justify-center p-4">
+            <div className="max-w-md w-full bg-[#141419] border border-[#ffce00]/40 rounded-3xl p-6 sm:p-8 shadow-2xl text-center space-y-6">
+              <div className="flex justify-end -mt-1 -mr-1">
+                <LanguageSelector variant="compact" align="right" />
+              </div>
+              <div className="w-16 h-16 bg-[#ffce00]/20 border border-[#ffce00]/50 rounded-2xl mx-auto flex items-center justify-center shadow-lg">
+                <svg className="w-8 h-8 text-[#ffce00]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+              </div>
+              <div className="space-y-2">
+                <div className="flex justify-center mb-2">
+                  <GrindrLogo size={36} />
+                </div>
+                <h2 className="text-xl font-black text-white">
+                  {t('Enable Location to See Profiles')}
+                </h2>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  {visitorLocationStatus === 'denied'
+                    ? t('Location access was blocked. Please allow location permission in your browser site settings (click the lock or location icon in the address bar), then tap Allow Location below.')
+                    : visitorLocationStatus === 'unavailable'
+                    ? t('We could not detect your location yet. Please make sure location services are enabled on your device and try again.')
+                    : t('Grindr requires your location to display nearby profiles, live radar distance, and active connections in your area.')}
+                </p>
+              </div>
+
+              {visitorLocationStatus === 'requesting' ? (
+                <div className="py-2 space-y-4">
+                  <div className="space-y-2">
+                    <div className="w-8 h-8 border-2 border-[#ffce00] border-t-transparent rounded-full animate-spin mx-auto" />
+                    <p className="text-xs text-[#ffce00] font-bold">
+                      {t('Requesting GPS location access...')}
+                    </p>
+                    <p className="text-[11px] text-neutral-400">
+                      {t('Tap Allow in your browser prompt to reveal available profiles nearby.')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRequestVisitorLocation(true)}
+                    className="w-full py-3.5 bg-[#ffce00] hover:bg-amber-300 text-black font-black text-xs uppercase tracking-wider rounded-2xl shadow-xl shadow-amber-500/20 cursor-pointer transition-transform active:scale-95 flex items-center justify-center gap-2"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                    </svg>
+                    <span>{t('Allow Location & View Profiles')}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => handleRequestVisitorLocation(true)}
+                    className="w-full py-3.5 bg-[#ffce00] hover:bg-amber-300 text-black font-black text-xs uppercase tracking-wider rounded-2xl shadow-xl shadow-amber-500/20 cursor-pointer transition-transform active:scale-95 flex items-center justify-center gap-2"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                    </svg>
+                    <span>{t('Allow Location & View Profiles')}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : null
       ) : (
         <GrindrWebClient
           profiles={publicVisibleProfiles.filter((p) => !blockedProfileIds.includes(p.id))}
@@ -2567,7 +2696,7 @@ export default function App() {
           activeChatProfile={activeChatProfile}
           initialTab={webInitialTab}
           visitorLocationStatus={visitorLocationStatus}
-          onRequestVisitorLocation={handleRequestVisitorLocation}
+          onRequestVisitorLocation={() => handleRequestVisitorLocation(true)}
           onSelectProfile={(p) => setActiveProfileModal(p)}
           onOpenChat={(p) => setActiveChatProfile(p)}
           onCloseChat={() => setActiveChatProfile(null)}
@@ -2602,7 +2731,7 @@ export default function App() {
         />
       )}
 
-      {activeProfileModal && (
+      {activeProfileModal && visitorLocationStatus === 'granted' && (
         <ProfileModal
           profile={activeProfileModal}
           defaultReviewerName={myProfile.name !== 'Member' ? myProfile.name : ''}

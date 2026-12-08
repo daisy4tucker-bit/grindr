@@ -35,7 +35,8 @@ import {
 import { Profile, ProfileReview, ChatMessage, TapType } from '../types';
 import { computeRatingSummary } from '../data/profileReviews';
 import { IdVerifiedBadge, ProfileTierBadge } from './IdVerifiedBadge';
-import { useTranslation } from '../utils/i18n';
+import { formatDistanceLabel, useTranslation } from '../utils/i18n';
+import { LanguageSelector } from './LanguageSelector';
 import {
   isProfilePhotoVerified,
   isProfileVip,
@@ -138,8 +139,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [alsoBlock, setAlsoBlock] = useState(true);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
+  const [showOriginalBio, setShowOriginalBio] = useState(false);
 
-  const { t, language, requestTranslations } = useTranslation();
+  const { t, language, requestTranslations, isTranslatingText } = useTranslation();
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
   const reviewsSectionRef = useRef<HTMLElement | null>(null);
@@ -148,6 +150,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setActivePhotoIdx(0);
     setIsScrolledPastPhoto(false);
     setConfirmBlock(false);
+    setShowOriginalBio(false);
     setIsReporting(false);
     setIsSubmitted(false);
     setIsWritingReview(false);
@@ -162,11 +165,36 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   useEffect(() => {
     if (!profile || language === 'en') return;
+    const reviewTexts = Array.isArray(profile.reviews)
+      ? profile.reviews.flatMap((rev) => [rev.comment, rev.tag || '', rev.dateFormatted || ''])
+      : [];
+
     requestTranslations(
       [
         profile.headline,
         profile.bio,
         profile.rates,
+        profile.lastActive,
+        profile.position,
+        profile.bodyType,
+        profile.ethnicity,
+        profile.relationshipStatus,
+        profile.locationCity,
+        ...(profile.tribes || []),
+        ...(profile.lookingFor || []),
+        profile.escortInfo?.orientation,
+        profile.escortInfo?.size,
+        profile.escortInfo?.foreskin,
+        profile.escortInfo?.bodyHair,
+        profile.escortInfo?.smoking,
+        profile.escortInfo?.zodiac,
+        profile.escortInfo?.tattoos,
+        profile.escortInfo?.safeBb,
+        ...(profile.escortInfo?.intoTags || []),
+        ...(profile.escortInfo?.services || []),
+        profile.health?.testedDate,
+        ...REPORT_REASONS.flatMap((r) => [r.label, r.desc]),
+        ...reviewTexts,
         'Send a Tap',
         'Album',
         'Replies in ~5m',
@@ -178,6 +206,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         'Wave',
         'Wet',
         'Coffee',
+        'Private Album',
+        'Locked Vault',
+        'About Me',
+        'Stats',
+        'Preferences',
+        'Health',
+        'Reviews',
       ].filter((s): s is string => Boolean(s && s.trim()))
     );
   }, [profile, language, requestTranslations]);
@@ -222,11 +257,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const handleTap = (type: TapType) => {
     onSendTap(profile, type);
     const tapLabels: Record<TapType, string> = {
-      flame: 'Flame sent 🔥',
-      devil: 'Looking sent 😈',
-      wave: 'Wave sent 👋',
-      water: 'Water sent 💦',
-      coffee: 'Coffee sent ☕',
+      flame: t('Flame sent 🔥'),
+      devil: t('Looking sent 😈'),
+      wave: t('Wave sent 👋'),
+      water: t('Water sent 💦'),
+      coffee: t('Coffee sent ☕'),
     };
     setTapSentMessage(tapLabels[type]);
     setTimeout(() => setTapSentMessage(null), 2400);
@@ -313,12 +348,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     e.preventDefault();
     const trimmed = reviewComment.trim();
     if (trimmed.length < 4) {
-      setReviewError('Please write a short comment (at least 4 characters).');
+      setReviewError(t('Please write a short comment (at least 4 characters).'));
       return;
     }
     setReviewError(null);
     onAddReview?.(profile.id, {
-      authorName: reviewAuthor.trim() || 'Verified Visitor',
+      authorName: reviewAuthor.trim() || t('Verified Visitor'),
       rating: reviewRating,
       comment: trimmed,
       tag: reviewTag,
@@ -356,14 +391,16 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 )}
                 <div className="flex items-center gap-2">
                   <ShieldAlert className="w-5 h-5 text-amber-400" />
-                  <h3 className="text-base font-bold text-white">Report {profile.name}</h3>
+                  <h3 className="text-base font-bold text-white">
+                    {t('Report')} {profile.name}
+                  </h3>
                 </div>
               </div>
 
               <button
                 onClick={onClose}
                 className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
-                aria-label="Close"
+                aria-label={t('Close')}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -375,21 +412,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <div className="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto border border-emerald-500/30">
                     <ShieldCheck className="w-8 h-8" />
                   </div>
-                  <h4 className="text-xl font-bold text-white">Report Submitted</h4>
+                  <h4 className="text-xl font-bold text-white">{t('Report Submitted')}</h4>
                   <p className="text-xs text-neutral-300 leading-relaxed">
-                    Thank you for helping keep the community safe. Our safety team has received your
-                    report regarding <strong>{profile.name}</strong>.
+                    {t('Thank you for helping keep the community safe. Our safety team has received your report regarding')}{' '}
+                    <strong>{profile.name}</strong>.
                   </p>
                   {alsoBlock && (
                     <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-xs text-red-300">
-                      ✓ {profile.name} has also been blocked and can no longer contact you.
+                      ✓ {profile.name} {t('has also been blocked and can no longer contact you.')}
                     </div>
                   )}
                   <button
                     onClick={onClose}
                     className="px-6 py-2.5 bg-[#ffce00] hover:bg-[#e6ba00] text-black font-bold text-xs rounded-full transition-transform active:scale-95 cursor-pointer"
                   >
-                    Done
+                    {t('Done')}
                   </button>
                 </div>
               ) : (
@@ -397,14 +434,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   <div className="p-3.5 bg-amber-500/10 border border-amber-500/20 rounded-2xl flex items-start gap-3">
                     <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
                     <div className="text-xs text-neutral-200 leading-relaxed">
-                      <p className="font-bold text-amber-300 mb-0.5">Community Safety Notice</p>
-                      Your report is anonymous. Select the reason that best describes the issue:
+                      <p className="font-bold text-amber-300 mb-0.5">{t('Community Safety Notice')}</p>
+                      {t('Your report is anonymous. Select the reason that best describes the issue:')}
                     </div>
                   </div>
 
                   <div className="space-y-2">
                     <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider block">
-                      Reason for Report
+                      {t('Reason for Report')}
                     </label>
                     <div className="space-y-2">
                       {REPORT_REASONS.map((reason) => {
@@ -428,10 +465,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                             />
                             <div className="flex-1">
                               <span className="text-xs font-bold block text-white">
-                                {reason.label}
+                                {t(reason.label)}
                               </span>
                               <span className="text-[11px] text-neutral-400 block mt-0.5">
-                                {reason.desc}
+                                {t(reason.desc)}
                               </span>
                             </div>
                           </label>
@@ -442,13 +479,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
                   <div className="space-y-1.5">
                     <label className="text-xs font-bold text-neutral-400 uppercase tracking-wider block">
-                      Additional Details (Optional)
+                      {t('Additional Details (Optional)')}
                     </label>
                     <textarea
                       rows={3}
                       value={reportDetails}
                       onChange={(e) => setReportDetails(e.target.value)}
-                      placeholder="Provide any additional context..."
+                      placeholder={t('Provide any additional context...')}
                       className="w-full bg-black/60 border border-white/15 rounded-2xl p-3 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 resize-none"
                     />
                   </div>
@@ -461,9 +498,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       className="accent-amber-400 w-4 h-4 rounded"
                     />
                     <div className="text-xs">
-                      <span className="font-bold text-white block">Also block {profile.name}</span>
+                      <span className="font-bold text-white block">
+                        {t('Also block')} {profile.name}
+                      </span>
                       <span className="text-[11px] text-neutral-400">
-                        Remove from grid and block messages
+                        {t('Remove from grid and block messages')}
                       </span>
                     </div>
                   </label>
@@ -474,14 +513,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       onClick={() => setIsReporting(false)}
                       className="px-4 py-2.5 text-xs font-bold text-neutral-300 hover:text-white cursor-pointer"
                     >
-                      Cancel
+                      {t('Cancel')}
                     </button>
                     <button
                       type="submit"
                       className="px-6 py-2.5 bg-red-600 hover:bg-red-500 text-white font-bold text-xs rounded-full transition-transform active:scale-95 flex items-center gap-1.5 cursor-pointer"
                     >
                       <Flag className="w-3.5 h-3.5 fill-current" />
-                      <span>Submit Report</span>
+                      <span>{t('Submit Report')}</span>
                     </button>
                   </div>
                 </form>
@@ -521,18 +560,20 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       </span>
                     </div>
                     <span className="text-[12px] text-neutral-300 block truncate">
-                      {profile.distance}
+                      {formatDistanceLabel(profile.distance, t)}
                     </span>
                   </div>
                 )}
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <LanguageSelector variant="inline" align="right" />
+
                 <button
                   onClick={() => setConfirmBlock((prev) => !prev)}
                   className="w-10 h-10 flex items-center justify-center text-white hover:text-red-400 transition-colors cursor-pointer"
-                  title="Block Profile"
-                  aria-label="Block Profile"
+                  title={t('Block Profile')}
+                  aria-label={t('Block Profile')}
                 >
                   <UserX className="w-5 h-5 drop-shadow" />
                 </button>
@@ -542,8 +583,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   className={`w-10 h-10 flex items-center justify-center transition-colors cursor-pointer ${
                     profile.isFavorite ? 'text-[#ffce00]' : 'text-white hover:text-[#ffce00]'
                   }`}
-                  title={profile.isFavorite ? 'Favorited' : 'Add to Favorites'}
-                  aria-label="Toggle Favorite"
+                  title={profile.isFavorite ? t('Favorited') : t('Add to Favorites')}
+                  aria-label={t('Toggle Favorite')}
                 >
                   <Star
                     className={`w-6 h-6 drop-shadow ${
@@ -558,7 +599,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             {confirmBlock && (
               <div className="absolute top-16 inset-x-4 z-40 bg-[#1a1a1d] border border-red-500/40 rounded-2xl p-3.5 shadow-2xl flex items-center justify-between gap-3 animate-in fade-in duration-150">
                 <span className="text-xs font-semibold text-white">
-                  Block {profile.name} from grid &amp; messages?
+                  {t('Block')} {profile.name} {t('from grid & messages?')}
                 </span>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
@@ -566,7 +607,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     onClick={() => setConfirmBlock(false)}
                     className="px-3 py-1.5 text-xs font-semibold text-neutral-300 hover:text-white rounded-full bg-white/10 cursor-pointer"
                   >
-                    Cancel
+                    {t('Cancel')}
                   </button>
                   <button
                     type="button"
@@ -576,7 +617,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     }}
                     className="px-3.5 py-1.5 text-xs font-bold text-white bg-red-600 hover:bg-red-500 rounded-full cursor-pointer"
                   >
-                    Block
+                    {t('Block')}
                   </button>
                 </div>
               </div>
@@ -629,15 +670,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
                       <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#ffce00]/15 border border-[#ffce00]/40 text-[#ffce00] text-[10.5px] font-black uppercase tracking-wider mb-2">
                         <Sparkles className="w-3 h-3 text-[#ffce00]" />
-                        <span>Private Photo Album · Locked</span>
+                        <span>{t('Private Photo Album · Locked')}</span>
                       </div>
 
                       <h3 className="text-xl sm:text-2xl font-black text-white tracking-tight leading-snug drop-shadow font-display">
-                        {profile.name}&apos;s Private Album
+                        {profile.name} · {t('Private Album')}
                       </h3>
 
                       <p className="text-xs sm:text-[13px] text-neutral-300 mt-1.5 leading-relaxed drop-shadow">
-                        Unlock {profile.name}&apos;s private photo vault, exclusive intimate galleries &amp; VIP messaging with Grindr UNLIMITED.
+                        {t('Unlock private photo vault, exclusive intimate galleries & VIP messaging with Grindr UNLIMITED.')}
                       </p>
 
                       <button
@@ -649,7 +690,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         className="mt-4 px-6 py-2.5 rounded-full bg-[#ffce00] hover:bg-amber-300 text-black font-black text-xs flex items-center gap-2 shadow-lg shadow-[#ffce00]/25 active:scale-95 transition-all cursor-pointer"
                       >
                         <Lock className="w-3.5 h-3.5 fill-black text-black" />
-                        <span>Unlock Private Album</span>
+                        <span>{t('Unlock Private Album')}</span>
                       </button>
                     </div>
                   </div>
@@ -729,13 +770,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                             ? t('In Session')
                             : isAvailable
                             ? t('Online now')
-                            : profile.lastActive}
+                            : t(profile.lastActive)}
                         </span>
                       </span>
 
                       <span className="inline-flex items-center gap-1 text-white/95 font-medium">
                         <Navigation className="w-3 h-3 fill-[#ffce00] text-[#ffce00]" />
-                        <span>{profile.distance}</span>
+                        <span>{formatDistanceLabel(profile.distance, t)}</span>
                       </span>
                     </div>
                   </div>
@@ -752,7 +793,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         goToMediaIndex(prevIdx);
                       }}
                       className="absolute left-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white shadow-lg transition-all cursor-pointer"
-                      aria-label="Previous photo"
+                      aria-label={t('Previous photo')}
                     >
                       <ChevronLeft className="w-5 h-5" />
                     </button>
@@ -765,7 +806,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         goToMediaIndex(nextIdx);
                       }}
                       className="absolute right-3 top-1/2 -translate-y-1/2 z-20 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white shadow-lg transition-all cursor-pointer"
-                      aria-label="Next photo"
+                      aria-label={t('Next photo')}
                     >
                       <ChevronRight className="w-5 h-5" />
                     </button>
@@ -777,7 +818,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               <div className="px-4 pt-3 pb-3.5 space-y-2 bg-[#111114] border-b border-white/10">
                 {/* Line 1: Position · Height · Weight · Body Type */}
                 <div className="flex items-center flex-wrap gap-x-2 gap-y-0.5 text-[13px] font-semibold text-white tabular-nums">
-                  {profile.position && <span>{profile.position}</span>}
+                  {profile.position && <span>{t(profile.position)}</span>}
                   {profile.height && (
                     <>
                       <span className="text-neutral-500">·</span>
@@ -793,7 +834,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   {profile.bodyType && (
                     <>
                       <span className="text-neutral-500">·</span>
-                      <span>{profile.bodyType}</span>
+                      <span>{t(profile.bodyType)}</span>
                     </>
                   )}
                 </div>
@@ -839,7 +880,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     }`}
                   >
                     <Lock className="w-2.5 h-2.5 fill-current" />
-                    <span>{isLockSlide ? 'Locked Vault' : 'Private Album'}</span>
+                    <span>{isLockSlide ? t('Locked Vault') : t('Private Album')}</span>
                   </button>
                 </div>
 
@@ -863,7 +904,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         </span>
                         <span className="text-neutral-500">·</span>
                         <span>
-                          {ratingSummary.count} {ratingSummary.count === 1 ? 'review' : 'reviews'}
+                          {ratingSummary.count}{' '}
+                          {ratingSummary.count === 1 ? t('review') : t('reviews')}
                         </span>
                       </button>
                       <span className="text-neutral-600">·</span>
@@ -905,7 +947,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     </span>
                     <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[9px] font-black text-[#ffce00]">
                       <Lock className="w-2.5 h-2.5" />
-                      <span>+1 PRIVATE</span>
+                      <span>+1 {t('PRIVATE').toUpperCase()}</span>
                     </span>
                   </div>
 
@@ -915,7 +957,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       const isActive = activePhotoIdx === idx;
                       const thumbLabel =
                         item.type === 'video'
-                          ? 'Video'
+                          ? t('Video')
                           : idx === 0
                           ? t('Main')
                           : idx === 1
@@ -935,7 +977,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                               ? 'border-2 border-[#ffce00] shadow-[0_0_12px_rgba(255,206,0,0.3)] ring-1 ring-[#ffce00]'
                               : 'border border-white/15 opacity-75 hover:opacity-100'
                           }`}
-                          aria-label={`Select media ${idx + 1}`}
+                          aria-label={`${t('Select media')} ${idx + 1}`}
                         >
                           <img
                             src={item.type === 'video' ? item.thumbnail || profile.image : item.url}
@@ -963,12 +1005,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           ? 'border-2 border-[#ffce00] shadow-[0_0_14px_rgba(255,206,0,0.45)] ring-2 ring-[#ffce00]/40'
                           : 'border border-amber-500/40 hover:border-[#ffce00] bg-black/70'
                       }`}
-                      aria-label="Private Album (Locked)"
-                      title="Private Album · Unlock with Unlimited"
+                      aria-label={t('Private Album (Locked)')}
+                      title={t('Private Album · Unlock with Unlimited')}
                     >
                       <img
                         src={profile.image}
-                        alt={`${profile.name} Private Album`}
+                        alt={`${profile.name} ${t('Private Album')}`}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover object-top filter blur-[3px] brightness-40 group-hover:brightness-50 transition-all"
                       />
@@ -977,7 +1019,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           <Lock className="w-3.5 h-3.5 text-[#ffce00]" />
                         </div>
                         <span className="text-[9px] font-black uppercase text-[#ffce00] tracking-wider leading-none mt-0.5">
-                          Private
+                          {t('Private')}
                         </span>
                       </div>
                     </button>
@@ -1021,22 +1063,45 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               <div className="px-4 pt-4 pb-8 space-y-6 bg-[#111114]">
                 {/* HEADLINE & BIO */}
                 {(profile.headline || profile.bio || profile.rates) && (
-                  <section className="space-y-2">
-                    {profile.headline && (
-                      <h3 className="text-[17px] font-bold text-white leading-snug">
-                        {t(profile.headline)}
+                  <section className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase">
+                        {t('About Me')}
                       </h3>
+                      <div className="flex items-center gap-2">
+                        {language !== 'en' && (isTranslatingText(profile.bio) || isTranslatingText(profile.headline)) && (
+                          <span className="text-[10.5px] font-medium text-[#ffce00] animate-pulse">
+                            {t('Translating...')}
+                          </span>
+                        )}
+                        {language !== 'en' && (profile.bio || profile.headline) && (
+                          <button
+                            type="button"
+                            onClick={() => setShowOriginalBio((prev) => !prev)}
+                            className="text-[10.5px] font-semibold text-neutral-400 hover:text-white underline underline-offset-2 cursor-pointer"
+                          >
+                            {showOriginalBio ? t('Show Translation') : t('Show Original')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {profile.headline && (
+                      <h4 className="text-[17px] font-bold text-white leading-snug">
+                        {showOriginalBio ? profile.headline : t(profile.headline)}
+                      </h4>
                     )}
                     {profile.bio && (
                       <p className="text-[14px] leading-relaxed text-neutral-300 whitespace-pre-line">
-                        {t(profile.bio)}
+                        {showOriginalBio ? profile.bio : t(profile.bio)}
                       </p>
                     )}
                     {profile.rates && (
                       <div className="pt-1.5">
                         <div className="bg-[#1a1a1d] border border-white/10 rounded-xl px-3.5 py-2.5 text-[13px] text-[#ffce00] font-semibold">
                           {t('Rates')}:{' '}
-                          <span className="text-white font-medium">{t(profile.rates)}</span>
+                          <span className="text-white font-medium">
+                            {showOriginalBio ? profile.rates : t(profile.rates)}
+                          </span>
                         </div>
                       </div>
                     )}
@@ -1047,7 +1112,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 {mergedTags.length > 0 && (
                   <section>
                     <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase mb-3">
-                      MY TAGS
+                      {t('My Tags').toUpperCase()}
                     </h3>
                     <div className="flex flex-wrap gap-2">
                       {mergedTags.map((tag, idx) => (
@@ -1055,7 +1120,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           key={idx}
                           className="px-4 py-1.5 rounded-full bg-[#202024] text-white text-[13px] font-medium"
                         >
-                          {tag}
+                          {t(tag)}
                         </span>
                       ))}
                     </div>
@@ -1065,7 +1130,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 {/* STATS */}
                 <section>
                   <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase mb-3.5">
-                    STATS
+                    {t('Stats').toUpperCase()}
                   </h3>
                   <div className="space-y-4 text-[14px] text-white">
                     <div className="flex items-center gap-3.5 tabular-nums">
@@ -1073,85 +1138,85 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       <span>
                         {profile.height} <span className="text-neutral-600 px-1.5">|</span>{' '}
                         {profile.weight} <span className="text-neutral-600 px-1.5">|</span>{' '}
-                        {profile.bodyType}
+                        {t(profile.bodyType)}
                       </span>
                     </div>
 
                     <div className="flex items-center gap-3.5">
                       <PositionIcon className="w-4 h-4 text-neutral-400 shrink-0" />
-                      <span>{profile.position}</span>
+                      <span>{t(profile.position)}</span>
                     </div>
 
                     <div className="flex items-center gap-3.5">
                       <Info className="w-4 h-4 text-neutral-400 shrink-0" />
                       <span>
-                        {profile.escortInfo?.orientation || 'Cis Man'}{' '}
-                        <span className="text-neutral-600 px-1.5">|</span> He/Him/His
+                        {t(profile.escortInfo?.orientation || 'Cis Man')}{' '}
+                        <span className="text-neutral-600 px-1.5">|</span> {t('He/Him/His')}
                       </span>
                     </div>
 
                     {profile.tribes && profile.tribes.length > 0 && (
                       <div className="flex items-center gap-3.5">
                         <Users className="w-4 h-4 text-neutral-400 shrink-0" />
-                        <span>{profile.tribes.join(', ')}</span>
+                        <span>{profile.tribes.map((tr) => t(tr)).join(', ')}</span>
                       </div>
                     )}
 
                     <div className="flex items-center gap-3.5">
                       <Globe className="w-4 h-4 text-neutral-400 shrink-0" />
-                      <span>{profile.ethnicity}</span>
+                      <span>{t(profile.ethnicity)}</span>
                     </div>
 
                     <div className="flex items-center gap-3.5">
                       <Heart className="w-4 h-4 text-neutral-400 shrink-0" />
-                      <span>{profile.relationshipStatus}</span>
+                      <span>{t(profile.relationshipStatus)}</span>
                     </div>
 
                     {profile.escortInfo && (
                       <div className="pt-2 grid grid-cols-2 gap-y-2.5 gap-x-4 text-xs text-neutral-300 border-t border-white/10">
                         {profile.escortInfo.size && (
                           <div>
-                            <span className="text-neutral-500 mr-1.5">Size:</span>
-                            <span className="text-white font-medium">{profile.escortInfo.size}</span>
+                            <span className="text-neutral-500 mr-1.5">{t('Size')}:</span>
+                            <span className="text-white font-medium">{t(profile.escortInfo.size)}</span>
                           </div>
                         )}
                         {profile.escortInfo.foreskin && (
                           <div>
-                            <span className="text-neutral-500 mr-1.5">Foreskin:</span>
+                            <span className="text-neutral-500 mr-1.5">{t('Foreskin')}:</span>
                             <span className="text-white font-medium">
-                              {profile.escortInfo.foreskin}
+                              {t(profile.escortInfo.foreskin)}
                             </span>
                           </div>
                         )}
                         {profile.escortInfo.bodyHair && (
                           <div>
-                            <span className="text-neutral-500 mr-1.5">Body Hair:</span>
+                            <span className="text-neutral-500 mr-1.5">{t('Body Hair')}:</span>
                             <span className="text-white font-medium">
-                              {profile.escortInfo.bodyHair}
+                              {t(profile.escortInfo.bodyHair)}
                             </span>
                           </div>
                         )}
                         {profile.escortInfo.smoking && (
                           <div>
-                            <span className="text-neutral-500 mr-1.5">Smoking:</span>
+                            <span className="text-neutral-500 mr-1.5">{t('Smoking')}:</span>
                             <span className="text-white font-medium">
-                              {profile.escortInfo.smoking}
+                              {t(profile.escortInfo.smoking)}
                             </span>
                           </div>
                         )}
                         {profile.escortInfo.zodiac && (
                           <div>
-                            <span className="text-neutral-500 mr-1.5">Zodiac:</span>
+                            <span className="text-neutral-500 mr-1.5">{t('Zodiac')}:</span>
                             <span className="text-white font-medium">
-                              {profile.escortInfo.zodiac}
+                              {t(profile.escortInfo.zodiac)}
                             </span>
                           </div>
                         )}
                         {profile.escortInfo.tattoos && (
                           <div>
-                            <span className="text-neutral-500 mr-1.5">Tattoos:</span>
+                            <span className="text-neutral-500 mr-1.5">{t('Tattoos')}:</span>
                             <span className="text-white font-medium">
-                              {profile.escortInfo.tattoos}
+                              {t(profile.escortInfo.tattoos)}
                             </span>
                           </div>
                         )}
@@ -1163,18 +1228,20 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 {/* PREFERENCES */}
                 <section>
                   <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase mb-3.5">
-                    PREFERENCES
+                    {t('Preferences').toUpperCase()}
                   </h3>
                   <div className="space-y-4 text-[14px]">
                     <div className="flex items-start gap-3.5">
                       <Users className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
                       <div>
-                        <span className="text-neutral-400 mr-1.5">I&apos;m into</span>
+                        <span className="text-neutral-400 mr-1.5">{t("I'm into")}</span>
                         <span className="text-white">
                           {(profile.escortInfo?.intoTags?.length
                             ? profile.escortInfo.intoTags
                             : profile.tribes
-                          ).join(', ')}
+                          )
+                            .map((tag) => t(tag))
+                            .join(', ')}
                         </span>
                       </div>
                     </div>
@@ -1183,8 +1250,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       <div className="flex items-start gap-3.5">
                         <Sparkles className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
                         <div>
-                          <span className="text-neutral-400 mr-1.5">Looking for</span>
-                          <span className="text-white">{profile.lookingFor.join(', ')}</span>
+                          <span className="text-neutral-400 mr-1.5">{t('Looking for')}</span>
+                          <span className="text-white">
+                            {profile.lookingFor.map((item) => t(item)).join(', ')}
+                          </span>
                         </div>
                       </div>
                     )}
@@ -1192,17 +1261,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     <div className="flex items-start gap-3.5">
                       <Home className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
                       <div>
-                        <span className="text-neutral-400 mr-1.5">Meet in</span>
-                        <span className="text-white">{profile.locationCity}</span>
+                        <span className="text-neutral-400 mr-1.5">{t('Meet in')}</span>
+                        <span className="text-white">{t(profile.locationCity)}</span>
                       </div>
                     </div>
 
                     <div className="flex items-start gap-3.5">
                       <Camera className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
                       <div>
-                        <span className="text-neutral-400 mr-1.5">NSFW pics?</span>
+                        <span className="text-neutral-400 mr-1.5">{t('NSFW pics?')}</span>
                         <span className="text-white">
-                          {profile.escortInfo?.safeBb || 'Yes Please'}
+                          {t(profile.escortInfo?.safeBb || 'Yes Please')}
                         </span>
                       </div>
                     </div>
@@ -1211,9 +1280,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       <div className="flex items-start gap-3.5">
                         <Info className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
                         <div>
-                          <span className="text-neutral-400 mr-1.5">Services</span>
+                          <span className="text-neutral-400 mr-1.5">{t('Services')}</span>
                           <span className="text-white">
-                            {profile.escortInfo.services.join(', ')}
+                            {profile.escortInfo.services.map((srv) => t(srv)).join(', ')}
                           </span>
                         </div>
                       </div>
@@ -1224,15 +1293,15 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 {/* HEALTH */}
                 <section>
                   <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase mb-3.5">
-                    HEALTH
+                    {t('Health').toUpperCase()}
                   </h3>
                   <div className="space-y-4 text-[14px]">
                     <div className="flex items-center gap-3.5">
                       <Ribbon className="w-4 h-4 text-neutral-400 shrink-0" />
                       <div>
-                        <span className="text-neutral-400 mr-1.5">HIV status</span>
+                        <span className="text-neutral-400 mr-1.5">{t('HIV status')}</span>
                         <span className="text-white">
-                          {profile.health.prep ? 'Negative, on PrEP' : 'Negative'}
+                          {profile.health.prep ? t('Negative, on PrEP') : t('Negative')}
                         </span>
                       </div>
                     </div>
@@ -1240,19 +1309,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     <div className="flex items-center gap-3.5">
                       <Clock className="w-4 h-4 text-neutral-400 shrink-0" />
                       <div>
-                        <span className="text-neutral-400 mr-1.5">Last tested</span>
-                        <span className="text-white">{profile.health.testedDate}</span>
+                        <span className="text-neutral-400 mr-1.5">{t('Last tested')}</span>
+                        <span className="text-white">{t(profile.health.testedDate)}</span>
                       </div>
                     </div>
 
                     <div className="flex items-start gap-3.5">
                       <Syringe className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
                       <div>
-                        <span className="text-neutral-400 mr-1.5">Vaccinated for</span>
+                        <span className="text-neutral-400 mr-1.5">{t('Vaccinated for')}</span>
                         <span className="text-white">
                           {profile.health.covidVaccinated
-                            ? 'COVID-19, Mpox, Meningitis'
-                            : 'Standard'}
+                            ? t('COVID-19, Mpox, Meningitis')
+                            : t('Standard')}
                         </span>
                       </div>
                     </div>
@@ -1263,7 +1332,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 <section ref={reviewsSectionRef} id="profile-reviews-section">
                   <div className="flex items-center justify-between mb-3">
                     <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase">
-                      REVIEWS ({ratingSummary.count})
+                      {t('Reviews').toUpperCase()} ({ratingSummary.count})
                     </h3>
                     {onAddReview && (
                       <button
@@ -1274,7 +1343,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         }}
                         className="text-xs font-bold text-[#ffce00] hover:text-amber-300 transition-colors cursor-pointer"
                       >
-                        {isWritingReview ? 'Cancel' : '+ Write a Review'}
+                        {isWritingReview ? t('Cancel') : `+ ${t('Write a Review')}`}
                       </button>
                     )}
                   </div>
@@ -1298,7 +1367,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         ))}
                       </div>
                       <div className="text-[11px] text-neutral-400 mt-1 tabular-nums">
-                        {ratingSummary.count} {ratingSummary.count === 1 ? 'review' : 'reviews'}
+                        {ratingSummary.count}{' '}
+                        {ratingSummary.count === 1 ? t('review') : t('reviews')}
                       </div>
                     </div>
 
@@ -1326,7 +1396,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
                   {reviewSuccess && (
                     <div className="mb-3 px-3.5 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300 font-medium">
-                      Thank you — your review is now live on {profile.name}&apos;s profile.
+                      {t('Thank you — your review is now live on')} {profile.name}.
                     </div>
                   )}
 
@@ -1337,7 +1407,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       className="bg-[#161618] border border-[#ffce00]/30 rounded-2xl p-4 mb-3 space-y-3 animate-in fade-in duration-150"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-white">Your Rating</span>
+                        <span className="text-xs font-bold text-white">{t('Your Rating')}</span>
                         <div className="flex items-center gap-1">
                           {[1, 2, 3, 4, 5].map((star) => (
                             <button
@@ -1345,7 +1415,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                               type="button"
                               onClick={() => setReviewRating(star)}
                               className="p-1 transition-transform hover:scale-110 active:scale-95 cursor-pointer"
-                              aria-label={`Rate ${star} stars`}
+                              aria-label={`${t('Rate')} ${star}`}
                             >
                               <Star
                                 className={`w-5 h-5 ${
@@ -1371,7 +1441,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                 : 'bg-white/10 text-neutral-300 hover:bg-white/15'
                             }`}
                           >
-                            {tagOption}
+                            {t(tagOption)}
                           </button>
                         ))}
                       </div>
@@ -1381,7 +1451,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         value={reviewAuthor}
                         onChange={(e) => setReviewAuthor(e.target.value)}
                         maxLength={60}
-                        placeholder="Your display name (e.g. Alex M.)"
+                        placeholder={t('Your display name (e.g. Alex M.)')}
                         className="w-full bg-black/70 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
                       />
 
@@ -1390,7 +1460,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         value={reviewComment}
                         onChange={(e) => setReviewComment(e.target.value)}
                         maxLength={600}
-                        placeholder={`Share your experience with ${profile.name}...`}
+                        placeholder={`${t('Share your experience with')} ${profile.name}...`}
                         className="w-full bg-black/70 border border-white/15 rounded-xl p-3 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00] resize-none"
                       />
 
@@ -1404,13 +1474,13 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           onClick={() => setIsWritingReview(false)}
                           className="px-3.5 py-1.5 text-xs font-semibold text-neutral-400 hover:text-white cursor-pointer"
                         >
-                          Cancel
+                          {t('Cancel')}
                         </button>
                         <button
                           type="submit"
                           className="px-4 py-1.5 bg-[#ffce00] hover:bg-[#ebd200] text-black font-bold text-xs rounded-full transition-transform active:scale-95 cursor-pointer"
                         >
-                          Post Review
+                          {t('Post Review')}
                         </button>
                       </div>
                     </form>
@@ -1419,7 +1489,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                   {/* Reviews List */}
                   {profileReviews.length === 0 ? (
                     <div className="bg-[#1c1c1e] rounded-2xl p-4 text-xs text-neutral-400">
-                      No reviews yet. Be the first to leave a review for {profile.name}.
+                      {t('No reviews yet. Be the first to leave a review for')} {profile.name}.
                     </div>
                   ) : (
                     <div className="space-y-2.5">
@@ -1437,7 +1507,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                   </span>
                                   {rev.tag && (
                                     <span className="text-[11px] text-neutral-400 shrink-0">
-                                      · {rev.tag}
+                                      · {t(rev.tag)}
                                     </span>
                                   )}
                                 </div>
@@ -1457,12 +1527,14 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                                   />
                                 ))}
                               </div>
-                              <span className="text-[11px] text-neutral-500">{rev.dateFormatted}</span>
+                              <span className="text-[11px] text-neutral-500">
+                                {t(rev.dateFormatted)}
+                              </span>
                             </div>
                           </div>
 
                           <p className="text-[13px] leading-relaxed text-neutral-200">
-                            {rev.comment}
+                            {t(rev.comment)}
                           </p>
                         </div>
                       ))}
@@ -1474,8 +1546,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-neutral-300 hover:text-white transition-colors cursor-pointer"
                         >
                           {showAllReviews
-                            ? 'Show fewer reviews'
-                            : `View all ${profileReviews.length} reviews`}
+                            ? t('Show fewer reviews')
+                            : `${t('View all')} ${profileReviews.length} ${t('reviews')}`}
                         </button>
                       )}
                     </div>
@@ -1508,7 +1580,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     className="inline-flex items-center gap-1.5 py-2 hover:text-amber-400 transition-colors cursor-pointer"
                   >
                     <Flag className="w-3.5 h-3.5" />
-                    <span>Report Profile</span>
+                    <span>{t('Report Profile')}</span>
                   </button>
                   <button
                     type="button"
@@ -1516,7 +1588,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     className="inline-flex items-center gap-1.5 py-2 hover:text-red-400 transition-colors cursor-pointer"
                   >
                     <UserX className="w-3.5 h-3.5" />
-                    <span>Block Profile</span>
+                    <span>{t('Block Profile')}</span>
                   </button>
                 </div>
               </div>
@@ -1528,8 +1600,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 type="button"
                 onClick={() => handleTap('flame')}
                 className="w-11 h-11 rounded-xl bg-[#1e1e22] hover:bg-[#27272c] border border-white/10 flex items-center justify-center text-orange-400 hover:scale-105 active:scale-95 transition-all cursor-pointer shrink-0"
-                title="Send Flame Tap"
-                aria-label="Send Flame Tap"
+                title={t('Send Flame Tap')}
+                aria-label={t('Send Flame Tap')}
               >
                 <Flame className="w-5 h-5 fill-orange-500 text-orange-500" />
               </button>
@@ -1540,8 +1612,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 className={`w-11 h-11 rounded-xl bg-[#1e1e22] hover:bg-[#27272c] border border-white/10 flex items-center justify-center hover:scale-105 active:scale-95 transition-all cursor-pointer shrink-0 ${
                   profile.isFavorite ? 'text-[#ffce00]' : 'text-neutral-300 hover:text-[#ffce00]'
                 }`}
-                title={profile.isFavorite ? 'Favorited' : 'Add to Favorites'}
-                aria-label="Toggle Favorite"
+                title={profile.isFavorite ? t('Favorited') : t('Add to Favorites')}
+                aria-label={t('Toggle Favorite')}
               >
                 <Star
                   className={`w-5 h-5 ${profile.isFavorite ? 'fill-[#ffce00] text-[#ffce00]' : ''}`}

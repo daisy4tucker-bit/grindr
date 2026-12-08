@@ -66,7 +66,7 @@ export const ProfileTierBadge: React.FC<TierBadgeProps> = ({
     const label = t('VIP');
     return (
       <span
-        title={`${label} Member`}
+        title={`${label} ${t('Member')}`}
         className={`inline-flex items-center gap-0.5 ${
           compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'
         } rounded-md bg-gradient-to-r from-[#ffce00] to-amber-500 text-black font-black tracking-wider uppercase shadow-sm pointer-events-none select-none shrink-0 ${className}`}

@@ -31,6 +31,7 @@ import { FormattedMessageText } from './FormattedMessageText';
 import { PaymentCheckoutModal } from './PaymentCheckoutModal';
 import { broadcastChatEvent } from '../utils/chatSync';
 import { sortMessagesByTime } from '../utils/timeUtils';
+import { formatDistanceLabel, useTranslation } from '../utils/i18n';
 
 interface ChatViewProps {
   profile: Profile;
@@ -66,6 +67,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onMarkConversationAsRead,
   isPopup = false,
 }) => {
+  const { t, language, requestTranslations } = useTranslation();
   const safeMessages = sortMessagesByTime(Array.isArray(messages) ? messages : []);
   const [inputText, setInputText] = useState('');
 
@@ -105,6 +107,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
   useEffect(() => {
     scrollToBottom();
   }, [safeMessages.length, isTyping]);
+
+  useEffect(() => {
+    if (language === 'en') return;
+    const strings: string[] = [];
+    if (profile.distance) strings.push('away');
+    for (const m of safeMessages) {
+      if (m.senderId !== 'me' && m.text && m.translatedLang !== language) {
+        strings.push(m.text);
+      }
+      if (m.locationName) {
+        strings.push(m.locationName);
+      }
+    }
+    if (strings.length > 0) {
+      requestTranslations(strings);
+    }
+  }, [profile.id, profile.distance, safeMessages.length, language, requestTranslations]);
 
   useEffect(() => {
     return () => {
@@ -237,7 +256,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       !navigator.mediaDevices.getUserMedia ||
       typeof MediaRecorder === 'undefined'
     ) {
-      setMicError('Voice recording is not supported in this browser.');
+      setMicError(t('Voice recording is not supported in this browser.'));
       return;
     }
 
@@ -266,7 +285,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         setRecordingSeconds(recordingSecondsRef.current);
       }, 1000);
     } catch {
-      setMicError('Microphone permission is required to record a voice note.');
+      setMicError(t('Microphone permission is required to record a voice note.'));
     }
   };
 
@@ -362,7 +381,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <button
               onClick={onClose}
               className="w-9 h-9 flex items-center justify-center text-white hover:text-[#ffce00] rounded-full transition-colors shrink-0 cursor-pointer"
-              aria-label="Back"
+              aria-label={t('Back')}
             >
               <ChevronLeft className="w-6 h-6" />
             </button>
@@ -396,7 +415,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 </span>
               </div>
               <span className="text-[12px] text-neutral-300 block truncate leading-tight">
-                {profile.distance}
+                {formatDistanceLabel(profile.distance, t)}
               </span>
             </div>
           </button>
@@ -408,7 +427,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             type="button"
             onClick={() => setShowHeaderMenu((prev) => !prev)}
             className="w-9 h-9 flex items-center justify-center text-white hover:text-[#ffce00] rounded-full transition-colors cursor-pointer"
-            aria-label="Chat options"
+            aria-label={t('Chat options')}
           >
             <MoreHorizontal className="w-5 h-5" />
           </button>
@@ -418,7 +437,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               type="button"
               onClick={onClose}
               className="w-9 h-9 flex items-center justify-center text-neutral-300 hover:text-white hover:bg-white/10 rounded-full transition-colors cursor-pointer"
-              aria-label="Close Customer Service chat"
+              aria-label={t('Close Customer Service chat')}
             >
               <X className="w-5 h-5" />
             </button>
@@ -435,7 +454,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 className="w-full px-3.5 py-2.5 text-left text-[#ffce00] font-bold hover:bg-white/10 flex items-center gap-2.5 cursor-pointer border-b border-white/10"
               >
                 <CreditCard className="w-4 h-4" />
-                <span>⚡ Price List &amp; Offers</span>
+                <span>⚡ {t('Price List & Offers')}</span>
               </button>
               <button
                 type="button"
@@ -446,7 +465,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 className="w-full px-3.5 py-2.5 text-left text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer border-b border-white/10"
               >
                 <CreditCard className="w-4 h-4" />
-                <span>💳 Visa / MC Checkout</span>
+                <span>💳 {t('Visa / MC Checkout')}</span>
               </button>
               {onViewProfile && (
                 <button
@@ -458,7 +477,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   className="w-full px-3.5 py-2.5 text-left text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
                 >
                   <User className="w-4 h-4 text-[#ffce00]" />
-                  <span>View Profile</span>
+                  <span>{t('View Profile')}</span>
                 </button>
               )}
               <button
@@ -470,7 +489,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 className="w-full px-3.5 py-2.5 text-left text-white hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
               >
                 <MapPin className="w-4 h-4 text-[#ffce00]" />
-                <span>Send Location Pin</span>
+                <span>{t('Send Location Pin')}</span>
               </button>
               <button
                 type="button"
@@ -481,7 +500,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 className="w-full px-3.5 py-2.5 text-left text-neutral-300 hover:bg-white/10 flex items-center gap-2.5 cursor-pointer"
               >
                 <X className="w-4 h-4" />
-                <span>Close Chat</span>
+                <span>{t('Close Chat')}</span>
               </button>
             </div>
           )}
@@ -500,12 +519,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
         {/* Subtle Private Notice */}
         <div className="flex items-center justify-center gap-1.5 text-[11px] text-neutral-500 py-1">
           <Lock className="w-3 h-3 text-[#ffce00]/75" />
-          <span>End-to-end encrypted chat with {profile.name}</span>
+          <span>{t('End-to-end encrypted chat with')} {profile.name}</span>
         </div>
 
         {/* Messages */}
         {safeMessages.map((msg) => {
           const isMe = msg.senderId === 'me';
+          const displayMsgText =
+            !isMe && msg.text && language !== 'en' && msg.translatedLang !== language
+              ? t(msg.text)
+              : msg.text;
 
           return (
             <div
@@ -528,7 +551,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   {msg.tapType === 'wave' && <span>👋</span>}
                   {msg.tapType === 'water' && <span>💦</span>}
                   {msg.tapType === 'coffee' && <span>☕</span>}
-                  <span>{isMe ? 'You sent a tap' : `${profile.name} sent a tap`}</span>
+                  <span>{isMe ? t('You sent a tap') : `${profile.name} ${t('sent a tap')}`}</span>
                 </div>
               ) : msg.isExpiring && msg.isExpired ? (
                 /* EXPIRED VIEW-ONCE */
@@ -536,9 +559,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <Eye className="w-4 h-4 text-neutral-500" />
                   <div>
                     <p className="font-bold">
-                      {msg.mediaType === 'video' ? 'Video Expired' : 'Photo Expired'}
+                      {msg.mediaType === 'video' ? t('Video Expired') : t('Photo Expired')}
                     </p>
-                    <p className="text-[10px]">Opened &amp; vanished</p>
+                    <p className="text-[10px]">{t('Opened & vanished')}</p>
                   </div>
                 </div>
               ) : msg.isExpiring ? (
@@ -557,11 +580,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <div className="text-left">
                     <div className="flex items-center gap-1.5 font-bold text-xs">
                       <span>
-                        {msg.mediaType === 'video' ? 'View-Once Video' : 'View-Once Photo'}
+                        {msg.mediaType === 'video' ? t('View-Once Video') : t('View-Once Photo')}
                       </span>
                       <span className="text-[9px] px-1 bg-black/20 rounded">10s</span>
                     </div>
-                    <p className="text-[10px] opacity-85 mt-0.5">Tap to view before it vanishes</p>
+                    <p className="text-[10px] opacity-85 mt-0.5">{t('Tap to view before it vanishes')}</p>
                   </div>
                 </button>
               ) : msg.mediaType === 'video' || msg.videoUrl ? (
@@ -595,9 +618,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       </span>
                     )}
                   </div>
-                  {msg.text && (
+                  {displayMsgText && (
                     <div className="p-3 text-xs text-white">
-                      <FormattedMessageText text={msg.text} />
+                      <FormattedMessageText text={displayMsgText} />
                     </div>
                   )}
                 </div>
@@ -617,9 +640,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     referrerPolicy="no-referrer"
                     className="w-full max-h-60 object-cover hover:opacity-95 transition-opacity"
                   />
-                  {msg.text && (
+                  {displayMsgText && (
                     <div className="p-3 text-xs text-white">
-                      <FormattedMessageText text={msg.text} />
+                      <FormattedMessageText text={displayMsgText} />
                     </div>
                   )}
                 </div>
@@ -659,7 +682,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       ))}
                     </div>
                     <div className="flex items-center justify-between text-[10px] opacity-80">
-                      <span>{msg.audioUrl ? 'Voice note' : 'Voice note (expired)'}</span>
+                      <span>{msg.audioUrl ? t('Voice note') : t('Voice note (expired)')}</span>
                       <span>{msg.audioDuration || '0:01'}</span>
                     </div>
                   </div>
@@ -681,9 +704,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     <MapPin className="w-5 h-5" />
                   </div>
                   <div>
-                    <span className="font-bold block">Location Shared</span>
+                    <span className="font-bold block">{t('Location Shared')}</span>
                     <span className="text-[11px] opacity-85">
-                      {msg.locationName || 'Nearby Location'}
+                      {msg.locationName ? t(msg.locationName) : t('Nearby Location')}
                     </span>
                   </div>
                 </div>
@@ -696,7 +719,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                       : 'bg-[#1e1e21] text-white rounded-bl-sm'
                   }`}
                 >
-                  <FormattedMessageText text={msg.text} />
+                  <FormattedMessageText text={displayMsgText} />
                 </div>
               )}
 
@@ -704,19 +727,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <div className="flex items-center gap-1.5 mt-1 px-1 text-[10px]">
                 <span className="text-neutral-500">
                   {msg.timestamp}
-                  {msg.editedAt ? ' · edited' : ''}
+                  {msg.editedAt ? ` · ${t('edited')}` : ''}
                 </span>
                 {isMe && (
                   <div className="flex items-center gap-1">
                     {msg.read || msg.deliveryStatus === 'read' ? (
                       <span className="flex items-center gap-0.5 text-[#ffce00] font-semibold">
                         <CheckCheck className="w-3.5 h-3.5 text-[#ffce00]" />
-                        <span>Read</span>
+                        <span>{t('Read')}</span>
                       </span>
                     ) : (
                       <span className="flex items-center gap-0.5 text-neutral-500">
                         <Check className="w-3 h-3" />
-                        <span>Delivered</span>
+                        <span>{t('Delivered')}</span>
                       </span>
                     )}
                   </div>
@@ -738,7 +761,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <span className="w-2 h-2 rounded-full bg-[#ffce00] animate-bounce [animation-delay:-0.32s]" />
               <span className="w-2 h-2 rounded-full bg-[#ffce00] animate-bounce [animation-delay:-0.16s]" />
               <span className="w-2 h-2 rounded-full bg-[#ffce00] animate-bounce" />
-              <span className="text-[11px] text-neutral-400 font-bold ml-1">{profile.name} is typing...</span>
+              <span className="text-[11px] text-neutral-400 font-bold ml-1">{profile.name} {t('is typing...')}</span>
             </div>
           </div>
         )}
@@ -768,7 +791,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               className="flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-medium text-white active:scale-95 transition-all cursor-pointer"
             >
               <span className="text-base">{tap.icon}</span>
-              <span className="text-[10px] text-neutral-300">{tap.label}</span>
+              <span className="text-[10px] text-neutral-300">{t(tap.label)}</span>
             </button>
           ))}
         </div>
@@ -779,11 +802,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ImageIcon className="w-4 h-4 text-[#ffce00]" />
-              <span className="font-bold text-sm text-white">Send Photo</span>
+              <span className="font-bold text-sm text-white">{t('Send Photo')}</span>
             </div>
             <button
               onClick={() => setShowImagePicker(false)}
               className="p-1 text-neutral-400 hover:text-white cursor-pointer"
+              aria-label={t('Close')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -793,7 +817,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             type="text"
             value={mediaCaption}
             onChange={(e) => setMediaCaption(e.target.value)}
-            placeholder="Optional photo caption..."
+            placeholder={t('Optional photo caption...')}
             className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
           />
 
@@ -806,7 +830,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             />
             <Eye className="w-4 h-4 text-[#ffce00]" />
             <span className="text-xs font-semibold text-white">
-              Send as Expiring View-Once (10s)
+              {t('Send as Expiring View-Once (10s)')}
             </span>
           </label>
 
@@ -823,7 +847,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             className="w-full py-2.5 px-4 bg-[#ffce00] hover:bg-[#ebd200] rounded-full text-xs font-bold text-black flex items-center justify-center gap-2 cursor-pointer"
           >
             <Upload className="w-4 h-4" />
-            <span>Choose Photo from Device</span>
+            <span>{t('Choose Photo from Device')}</span>
           </button>
         </div>
       )}
@@ -833,11 +857,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Video className="w-4 h-4 text-[#ffce00]" />
-              <span className="font-bold text-sm text-white">Send Video Clip</span>
+              <span className="font-bold text-sm text-white">{t('Send Video Clip')}</span>
             </div>
             <button
               onClick={() => setShowVideoPicker(false)}
               className="p-1 text-neutral-400 hover:text-white cursor-pointer"
+              aria-label={t('Close')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -847,7 +872,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             type="text"
             value={mediaCaption}
             onChange={(e) => setMediaCaption(e.target.value)}
-            placeholder="Optional video caption..."
+            placeholder={t('Optional video caption...')}
             className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
           />
 
@@ -860,7 +885,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             />
             <Eye className="w-4 h-4 text-[#ffce00]" />
             <span className="text-xs font-semibold text-white">
-              Send as Expiring View-Once Video
+              {t('Send as Expiring View-Once Video')}
             </span>
           </label>
 
@@ -877,7 +902,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             className="w-full py-2.5 px-4 bg-[#ffce00] hover:bg-[#ebd200] rounded-full text-xs font-bold text-black flex items-center justify-center gap-2 cursor-pointer"
           >
             <Upload className="w-4 h-4" />
-            <span>Choose Video File from Device</span>
+            <span>{t('Choose Video File from Device')}</span>
           </button>
         </div>
       )}
@@ -898,7 +923,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div className="px-4 py-2.5 bg-red-950/50 border-t border-red-500/30 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 text-xs font-bold text-red-300">
             <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-            <span>Recording · {formatDuration(recordingSeconds)}</span>
+            <span>{t('Recording')} · {formatDuration(recordingSeconds)}</span>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -907,7 +932,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               className="px-2.5 py-1 bg-white/10 hover:bg-white/15 text-neutral-300 text-xs font-bold rounded-full flex items-center gap-1 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Cancel</span>
+              <span>{t('Cancel')}</span>
             </button>
             <button
               type="button"
@@ -915,7 +940,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               className="px-3.5 py-1 bg-[#ffce00] hover:bg-[#ebd200] text-black text-xs font-bold rounded-full flex items-center gap-1 cursor-pointer"
             >
               <Square className="w-3 h-3 fill-black" />
-              <span>Send</span>
+              <span>{t('Send')}</span>
             </button>
           </div>
         </div>
@@ -933,7 +958,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             type="text"
             value={inputText}
             onChange={(e) => handleInputChange(e.target.value)}
-            placeholder="Say something..."
+            placeholder={t('Say something...')}
             className="flex-1 bg-transparent text-[15px] text-white placeholder-neutral-400 focus:outline-none"
           />
 
@@ -941,7 +966,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <button
               type="submit"
               className="w-8 h-8 rounded-full bg-[#ffce00] hover:bg-[#e6ba00] text-black flex items-center justify-center shrink-0 cursor-pointer transition-transform active:scale-95"
-              aria-label="Send message"
+              aria-label={t('Send message')}
             >
               <Send className="w-4 h-4 fill-black" />
             </button>
@@ -952,8 +977,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
               className={`w-8 h-8 flex items-center justify-center rounded-full shrink-0 cursor-pointer transition-colors ${
                 isRecording ? 'text-red-500 animate-pulse' : 'text-white/90 hover:text-[#ffce00]'
               }`}
-              title={isRecording ? 'Stop & send voice note' : 'Record voice note'}
-              aria-label="Voice message"
+              title={isRecording ? t('Stop & send voice note') : t('Record voice note')}
+              aria-label={t('Voice message')}
             >
               <Mic className="w-5 h-5" />
             </button>
@@ -972,8 +997,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
             className={`h-9 flex items-center justify-center transition-colors cursor-pointer ${
               showImagePicker ? 'text-[#ffce00]' : 'text-white hover:text-[#ffce00]'
             }`}
-            title="Send photo"
-            aria-label="Send photo"
+            title={t('Send photo')}
+            aria-label={t('Send photo')}
           >
             <Camera className="w-5 h-5" />
           </button>
@@ -988,8 +1013,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
             className={`h-9 flex items-center justify-center transition-colors cursor-pointer ${
               showTapsDrawer ? 'text-[#ffce00]' : 'text-white hover:text-[#ffce00]'
             }`}
-            title="Send tap"
-            aria-label="Send tap"
+            title={t('Send tap')}
+            aria-label={t('Send tap')}
           >
             <Smile className="w-5 h-5" />
           </button>
@@ -1003,8 +1028,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
               onSendLocation(profile.id);
             }}
             className="h-9 flex items-center justify-center text-white hover:text-[#ffce00] transition-colors cursor-pointer"
-            title="Send location pin"
-            aria-label="Send location pin"
+            title={t('Send location pin')}
+            aria-label={t('Send location pin')}
           >
             <Send className="w-5 h-5" />
           </button>
@@ -1019,8 +1044,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
             className={`h-9 flex items-center justify-center transition-colors cursor-pointer ${
               showVideoPicker ? 'text-[#ffce00]' : 'text-white hover:text-[#ffce00]'
             }`}
-            title="Send video clip"
-            aria-label="Send video clip"
+            title={t('Send video clip')}
+            aria-label={t('Send video clip')}
           >
             <MessageSquarePlus className="w-5 h-5" />
           </button>

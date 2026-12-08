@@ -3,7 +3,7 @@ import {
   Grid, MessageSquare, Star, Sparkles,
   SlidersHorizontal, Volume2,
   Flame, Lock, QrCode,
-  Video, Image as ImageIcon, Plus, Home, MapPin, Globe
+  Video, Image as ImageIcon, Plus, Home, MapPin
 } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
 import { Profile, ChatMessage, Conversation, FilterState, TapType } from '../types';
@@ -12,7 +12,8 @@ import { MyProfileData } from './MyProfileModal';
 import { IdVerifiedBadge, ProfileTierBadge } from './IdVerifiedBadge';
 import { ProfileCarousel } from './ProfileCarousel';
 import { getConversationRecencyScore } from '../utils/timeUtils';
-import { useTranslation, LANGUAGE_OPTIONS } from '../utils/i18n';
+import { formatDistanceLabel, useTranslation } from '../utils/i18n';
+import { LanguageSelector } from './LanguageSelector';
 import {
   isProfilePhotoVerified,
   isProfileVip,
@@ -88,7 +89,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   onOpenAdmin,
   onOpenInfo,
 }) => {
-  const { t, language, langPref, setLangPref, requestTranslations } = useTranslation();
+  const { t, language, requestTranslations } = useTranslation();
   const [activeTab, setActiveTab] = useState<WebTab>(initialTab || 'grid');
 
   useEffect(() => {
@@ -102,8 +103,6 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   }, [activeTab, onActiveTabChange]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewChatPicker, setShowNewChatPicker] = useState(false);
-  const [showLangMenu, setShowLangMenu] = useState(false);
-  const langMenuRef = useRef<HTMLDivElement>(null);
   const secretClickCountRef = useRef(0);
   const secretResetTimerRef = useRef<number | null>(null);
 
@@ -144,22 +143,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
     if (language !== 'en') {
       requestTranslations(
         profiles
-          .map((p) => p.headline)
+          .flatMap((p) => [p.headline, p.locationCity, p.lastActive, ...(p.tribes || [])])
           .filter((h): h is string => Boolean(h && h.trim()))
       );
     }
   }, [language, profiles, requestTranslations]);
-
-  useEffect(() => {
-    if (!showLangMenu) return;
-    const onOutsideClick = (e: MouseEvent) => {
-      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
-        setShowLangMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', onOutsideClick);
-    return () => document.removeEventListener('mousedown', onOutsideClick);
-  }, [showLangMenu]);
 
   // Calculate unread message count across dating profile chats
   const totalUnread = Object.values(conversations).reduce(
@@ -303,7 +291,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           <button
             onClick={() => setActiveTab('grid')}
             className="w-12 h-12 rounded-2xl bg-[#ffce00] flex items-center justify-center shadow-lg shadow-[#ffce00]/20 transition-transform active:scale-95 group"
-            title="Grindr Radar Grid"
+            title={t('Grindr Radar Grid')}
           >
             <GrindrLogo iconOnly size={28} color="#000" />
           </button>
@@ -317,10 +305,10 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   ? 'bg-white/10 text-[#ffce00]'
                   : 'text-neutral-400 hover:text-white hover:bg-white/5'
               }`}
-              title="Nearby Radar"
+              title={t('Nearby Radar')}
             >
               <Grid className="w-5 h-5" />
-              <span className="text-[10px] font-bold">Nearby</span>
+              <span className="text-[10px] font-bold">{t('Nearby')}</span>
             </button>
 
             <button
@@ -330,7 +318,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   ? 'bg-white/10 text-[#ffce00]'
                   : 'text-neutral-400 hover:text-white hover:bg-white/5'
               }`}
-              title="Messages"
+              title={t('Messages')}
             >
               <div className="relative">
                 <MessageSquare className="w-5 h-5" />
@@ -340,7 +328,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   </span>
                 )}
               </div>
-              <span className="text-[9px] font-extrabold tracking-tight">Messages</span>
+              <span className="text-[9px] font-extrabold tracking-tight">{t('Messages')}</span>
             </button>
 
             <button
@@ -350,10 +338,10 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   ? 'bg-white/10 text-[#ffce00]'
                   : 'text-neutral-400 hover:text-white hover:bg-white/5'
               }`}
-              title="Favorites"
+              title={t('Favorites')}
             >
               <Star className="w-5 h-5" />
-              <span className="text-[10px] font-bold">Starred</span>
+              <span className="text-[10px] font-bold">{t('Starred')}</span>
             </button>
 
           </nav>
@@ -365,7 +353,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           <button
             onClick={onOpenUnlimited}
             className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#ffce00] to-amber-300 text-black flex items-center justify-center shadow transition-transform active:scale-95"
-            title="Grindr Unlimited"
+            title={t('Grindr Unlimited')}
           >
             <Sparkles className="w-5 h-5" />
           </button>
@@ -378,7 +366,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
               onCloseChat();
             }}
             className="w-10 h-10 rounded-xl text-neutral-400 hover:text-white hover:bg-white/5 flex items-center justify-center transition-colors"
-            title="Reset Home View"
+            title={t('Reset Home View')}
           >
             <Home className="w-5 h-5" />
           </button>
@@ -413,67 +401,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
 
           {/* Filter, Language & Unlimited tools */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Compact Language Switcher */}
-            <div className="relative" ref={langMenuRef}>
-              <button
-                type="button"
-                onClick={() => setShowLangMenu((prev) => !prev)}
-                className={`px-2 sm:px-2.5 py-2 min-h-[40px] rounded-xl border flex items-center gap-1 text-xs font-bold transition-all cursor-pointer ${
-                  language !== 'en'
-                    ? 'bg-sky-500/20 text-sky-300 border-sky-400/40'
-                    : 'bg-white/5 text-neutral-300 border-white/10 hover:bg-white/10'
-                }`}
-                title={t('Language')}
-                aria-label={t('Language')}
-              >
-                <Globe className="w-4 h-4 shrink-0" />
-                <span className="uppercase text-[11px] font-black">{language}</span>
-              </button>
-
-              {showLangMenu && (
-                <div className="absolute right-0 mt-2 w-52 max-h-72 overflow-y-auto rounded-2xl bg-[#18181d] border border-white/15 shadow-2xl p-1.5 z-50 animate-in fade-in duration-150">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setLangPref('auto');
-                      setShowLangMenu(false);
-                    }}
-                    className={`w-full text-left px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between cursor-pointer ${
-                      langPref === 'auto'
-                        ? 'bg-[#ffce00] text-black'
-                        : 'text-neutral-200 hover:bg-white/10'
-                    }`}
-                  >
-                    <span>🌐 {t('Auto')}</span>
-                    <span className="text-[10px] opacity-80 uppercase">{language}</span>
-                  </button>
-                  <div className="my-1 border-t border-white/10" />
-                  {LANGUAGE_OPTIONS.map((opt) => {
-                    const isSelected = langPref === opt.code;
-                    return (
-                      <button
-                        key={opt.code}
-                        type="button"
-                        onClick={() => {
-                          setLangPref(opt.code);
-                          setShowLangMenu(false);
-                        }}
-                        className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between cursor-pointer ${
-                          isSelected
-                            ? 'bg-[#ffce00] text-black font-bold'
-                            : 'text-neutral-200 hover:bg-white/10'
-                        }`}
-                      >
-                        <span className="truncate">{opt.nativeName}</span>
-                        <span className="text-[10px] opacity-70 uppercase ml-2 shrink-0">
-                          {opt.code}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <LanguageSelector variant="compact" align="right" />
 
             <button
               onClick={onOpenFilters}
@@ -493,11 +421,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                 type="button"
                 onClick={onOpenQr}
                 className="px-2.5 sm:px-3 py-2 min-h-[40px] bg-white/5 hover:bg-white/10 text-white border border-white/15 hover:border-[#ffce00]/50 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
-                title="Web QR Barcode"
-                aria-label="Generate Web QR Barcode"
+                title={t('Web QR Barcode')}
+                aria-label={t('Generate Web QR Barcode')}
               >
                 <QrCode className="w-4 h-4 text-[#ffce00]" />
-                <span className="hidden sm:inline">QR Code</span>
+                <span className="hidden sm:inline">{t('QR Code')}</span>
               </button>
             )}
 
@@ -542,10 +470,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-baseline gap-2">
                       <h1 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                        {activeTab === 'favorites' ? 'Starred' : t('Nearby')}
+                        {activeTab === 'favorites' ? t('Starred') : t('Nearby')}
                       </h1>
                       <span className="text-xs text-neutral-400 tabular-nums">
-                        {nearbyGridProfiles.length} {nearbyGridProfiles.length === 1 ? 'profile' : 'profiles'}
+                        {nearbyGridProfiles.length}{' '}
+                        {nearbyGridProfiles.length === 1 ? t('profile') : t('profiles')}
                       </span>
                     </div>
 
@@ -573,7 +502,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   {/* Single Clean Category Filter Bar */}
                   <div
                     role="tablist"
-                    aria-label="Profile categories"
+                    aria-label={t('Profile categories')}
                     className="flex items-center gap-1 p-1 rounded-xl bg-[#161619] border border-white/10 overflow-x-auto no-scrollbar w-full sm:w-fit"
                   >
                     {(
@@ -617,8 +546,8 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     <div className="text-center py-16 rounded-2xl border border-white/10 bg-[#141417] p-6 space-y-3">
                       <p className="text-neutral-400 text-sm">
                         {activeTab === 'favorites'
-                          ? 'No starred profiles in this category yet.'
-                          : 'No profiles match your current filter settings.'}
+                          ? t('No starred profiles in this category yet.')
+                          : t('No profiles match your current filter settings.')}
                       </p>
                       <div className="flex items-center justify-center gap-2">
                         {selectedCategory !== 'all' && (
@@ -627,7 +556,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                             onClick={() => setSelectedCategory('all')}
                             className="px-4 py-2 min-h-[40px] bg-white/10 hover:bg-white/15 text-white font-semibold text-xs rounded-xl cursor-pointer transition-colors"
                           >
-                            Show All Categories
+                            {t('Show All Categories')}
                           </button>
                         )}
                         <button
@@ -635,7 +564,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                           onClick={onOpenFilters}
                           className="px-4 py-2 min-h-[40px] bg-[#ffce00] hover:bg-[#ebd200] text-black font-bold text-xs rounded-xl cursor-pointer transition-colors"
                         >
-                          Adjust Filters
+                          {t('Adjust Filters')}
                         </button>
                       </div>
                     </div>
@@ -672,12 +601,12 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                               {isOnlineNow ? (
                                 <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 border border-emerald-400/35 text-[9px] font-bold text-[#00e676] whitespace-nowrap">
                                   <span className="w-1.5 h-1.5 rounded-full bg-[#00e676] shrink-0" />
-                                  <span>Online Now</span>
+                                  <span>{t('Online Now')}</span>
                                 </span>
                               ) : isInSession ? (
                                 <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 border border-amber-400/35 text-[9px] font-bold text-amber-300 whitespace-nowrap">
                                   <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
-                                  <span>Busy</span>
+                                  <span>{t('Busy')}</span>
                                 </span>
                               ) : (
                                 <span />
@@ -702,7 +631,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                 {isProfilePhotoVerified(p) && <IdVerifiedBadge variant="icon" />}
                               </div>
                               <div className="flex items-center justify-between gap-1.5 mt-0.5 text-[11px] text-neutral-300">
-                                <span className="truncate">{p.distance}</span>
+                                <span className="truncate">{formatDistanceLabel(p.distance, t)}</span>
                                 {typeof p.rating === 'number' && (
                                   <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#ffce00] shrink-0 tabular-nums">
                                     <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
@@ -720,12 +649,12 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
 
                 {activeTab === 'grid' && (
                   <footer className="mt-5 sm:mt-8 pt-4 sm:pt-6 pb-2 border-t border-white/10 space-y-3 sm:space-y-4 text-[11px] text-neutral-500">
-                    <section aria-label="About Grindr Web on www.grindr.site" className="space-y-1.5 text-left max-w-3xl">
+                    <section aria-label={t('About Grindr Web on www.grindr.site')} className="space-y-1.5 text-left max-w-3xl">
                       <h2 className="text-xs font-semibold text-neutral-300">
-                        www.grindr.site · Live Radar, Verified Profiles &amp; Private Web Chat
+                        {t('www.grindr.site · Live Radar, Verified Profiles & Private Web Chat')}
                       </h2>
                       <p className="text-[11px] text-neutral-400 leading-relaxed">
-                        Browse photo-verified nearby profiles on <strong className="text-neutral-200">www.grindr.site</strong> with real-time proximity radar, live availability updates, verified member reviews, and instant private messaging across mobile and desktop browsers.
+                        {t('Browse photo-verified nearby profiles on www.grindr.site with real-time proximity radar, live availability updates, verified member reviews, and instant private messaging across mobile and desktop browsers.')}
                       </p>
                     </section>
 
@@ -735,7 +664,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                         onClick={handleSecretAccessClick}
                         className="text-center sm:text-left hover:text-neutral-400 transition-colors cursor-default select-none bg-transparent border-0 p-0 text-[11px] text-neutral-500"
                       >
-                        © 2026 Grindr LLC · www.grindr.site. All rights reserved.
+                        {t('© 2026 Grindr LLC · www.grindr.site. All rights reserved.')}
                       </button>
                       {onOpenInfo && (
                         <div className="flex items-center flex-wrap justify-center gap-4">
@@ -744,21 +673,21 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                             onClick={() => onOpenInfo('guidelines')}
                             className="hover:text-[#ffce00] transition-colors cursor-pointer"
                           >
-                            Guidelines
+                            {t('Guidelines')}
                           </button>
                           <button
                             type="button"
                             onClick={() => onOpenInfo('terms')}
                             className="hover:text-[#ffce00] transition-colors cursor-pointer"
                           >
-                            Terms
+                            {t('Terms')}
                           </button>
                           <button
                             type="button"
                             onClick={() => onOpenInfo('privacy')}
                             className="hover:text-[#ffce00] transition-colors cursor-pointer"
                           >
-                            Privacy
+                            {t('Privacy')}
                           </button>
                         </div>
                       )}
@@ -804,22 +733,24 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     </div>
                     <div>
                       <h2 className="text-sm font-black text-white flex items-center gap-1.5">
-                        <span>Private Chat</span>
+                        <span>{t('Private Chat')}</span>
                         <span className="px-1.5 py-0.2 bg-[#ffce00] text-black text-[9px] font-black rounded-full">
                           {allMergedChats.length}
                         </span>
                       </h2>
-                      <span className="text-[10px] text-neutral-400">Expiring media · Video · Taps</span>
+                      <span className="text-[10px] text-neutral-400">
+                        {t('Expiring media · Video · Taps')}
+                      </span>
                     </div>
                   </div>
 
                   <button
                     onClick={() => setShowNewChatPicker(!showNewChatPicker)}
                     className="p-1.5 px-2.5 bg-white/5 hover:bg-white/10 text-neutral-200 hover:text-white rounded-xl border border-white/10 text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer"
-                    title="Start new private chat"
+                    title={t('Start new private chat')}
                   >
                     <Plus className="w-3.5 h-3.5 text-[#ffce00]" />
-                    <span>New Chat</span>
+                    <span>{t('New Chat')}</span>
                   </button>
                 </div>
 
@@ -828,7 +759,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   <div className="p-3 bg-neutral-900 border-b border-white/10 animate-in slide-in-from-top-2 duration-150 shrink-0">
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-[11px] font-extrabold text-[#ffce00] uppercase tracking-wider">
-                        Start Chat With Nearby Guy
+                        {t('Start Chat With Nearby Guy')}
                       </span>
                       <button
                         onClick={() => setShowNewChatPicker(false)}
@@ -865,7 +796,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                 {allMergedChats.some((p) => p.isOnline) && (
                   <div className="px-3 py-2 border-b border-white/5 bg-black/20 shrink-0">
                     <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-1.5">
-                      Online in Your Chats
+                      {t('Online in Your Chats')}
                     </span>
                     <div className="flex items-center gap-2 overflow-x-auto pb-1">
                       {allMergedChats
@@ -875,7 +806,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                             key={p.id}
                             onClick={() => onOpenChat(p)}
                             className="flex flex-col items-center shrink-0 group cursor-pointer"
-                            title={`Chat with ${p.name}`}
+                            title={`${t('Chat with')} ${p.name}`}
                           >
                             <div className="relative">
                               <img
@@ -905,16 +836,16 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                       <div className="w-12 h-12 rounded-2xl bg-[#ffce00]/10 border border-[#ffce00]/25 flex items-center justify-center text-[#ffce00] mb-3">
                         <MessageSquare className="w-6 h-6" />
                       </div>
-                      <h4 className="text-sm font-extrabold text-white">No Active Chats Yet</h4>
+                      <h4 className="text-sm font-extrabold text-white">{t('No Active Chats Yet')}</h4>
                       <p className="text-xs text-neutral-400 mt-1 max-w-xs leading-relaxed">
-                        Only providers you message will appear in your Private Chat session.
+                        {t('Only providers you message will appear in your Private Chat session.')}
                       </p>
                       <button
                         type="button"
                         onClick={() => setActiveTab('grid')}
                         className="mt-4 px-4 py-2 bg-[#ffce00] hover:bg-[#ebd200] text-black text-xs font-black rounded-xl shadow cursor-pointer transition-transform active:scale-95"
                       >
-                        Browse Nearby Profiles
+                        {t('Browse Nearby Profiles')}
                       </button>
                     </div>
                   ) : (
@@ -960,7 +891,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                               {isProfilePhotoVerified(prof) && <IdVerifiedBadge variant="icon" />}
                             </div>
                             <span className={`text-[10px] shrink-0 ${hasUnread ? 'text-[#ffce00] font-bold' : 'text-neutral-400'}`}>
-                              {hasMessages && lastMsg?.timestamp ? lastMsg.timestamp : prof.distance}
+                              {hasMessages && lastMsg?.timestamp ? lastMsg.timestamp : formatDistanceLabel(prof.distance, t)}
                             </span>
                           </div>
                           <p className="text-xs text-neutral-300 truncate flex items-center gap-1">
@@ -968,29 +899,39 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                               lastMsg?.tapType ? (
                                 <span className="text-[#ffce00] font-semibold flex items-center gap-1">
                                   <Flame className="w-3 h-3 fill-orange-500 text-orange-500" />
-                                  <span>Sent a tap</span>
+                                  <span>{t('Sent a tap')}</span>
                                 </span>
                               ) : lastMsg?.mediaType === 'video' || lastMsg?.videoUrl ? (
                                 <span className="text-[#ffce00] font-semibold flex items-center gap-1">
                                   <Video className="w-3 h-3" />
-                                  <span>Video clip {lastMsg?.text ? `· ${lastMsg.text}` : ''}</span>
+                                  <span>
+                                    {t('Video clip')} {lastMsg?.text ? `· ${t(lastMsg.text)}` : ''}
+                                  </span>
                                 </span>
                               ) : lastMsg?.mediaType === 'image' || lastMsg?.imageUrl ? (
                                 <span className="text-white font-medium flex items-center gap-1">
                                   <ImageIcon className="w-3 h-3 text-[#ffce00]" />
-                                  <span>{lastMsg?.isExpiring ? 'View-once photo' : 'Photo'}</span>
+                                  <span>
+                                    {lastMsg?.isExpiring ? t('View-once photo') : t('Photo')}
+                                  </span>
                                 </span>
                               ) : lastMsg?.isAudio ? (
                                 <span className="text-neutral-300 flex items-center gap-1">
                                   <Volume2 className="w-3 h-3 text-[#ffce00]" />
-                                  <span>Voice note ({lastMsg?.audioDuration || '0:14'})</span>
+                                  <span>
+                                    {t('Voice note')} ({lastMsg?.audioDuration || '0:14'})
+                                  </span>
                                 </span>
                               ) : (
-                                <span>{lastMsg?.text}</span>
+                                <span>
+                                  {language !== 'en' && lastMsg?.text && lastMsg.senderId !== 'me'
+                                    ? t(lastMsg.text)
+                                    : lastMsg?.text}
+                                </span>
                               )
                             ) : (
                               <span className="text-neutral-500 italic">
-                                {prof.headline ? t(prof.headline) : 'Tap to chat'}
+                                {prof.headline ? t(prof.headline) : t('Tap to chat')}
                               </span>
                             )}
                           </p>
@@ -1029,18 +970,18 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     <div className="w-16 h-16 rounded-3xl bg-[#ffce00]/10 border border-[#ffce00]/30 flex items-center justify-center text-[#ffce00] mb-4">
                       <Lock className="w-8 h-8" />
                     </div>
-                    <h3 className="text-lg font-black text-white">Private Chat Room</h3>
+                    <h3 className="text-lg font-black text-white">{t('Private Chat Room')}</h3>
                     <p className="text-xs text-neutral-400 max-w-sm mt-1 mb-6">
                       {allMergedChats.length > 0
-                        ? 'Select a conversation on the left to continue exchanging private photos, videos, view-once media, and taps.'
-                        : 'You have no active conversations yet. Browse nearby profiles or tap New Chat to message a provider.'}
+                        ? t('Select a conversation on the left to continue exchanging private photos, videos, view-once media, and taps.')
+                        : t('You have no active conversations yet. Browse nearby profiles or tap New Chat to message a provider.')}
                     </p>
                     <button
                       type="button"
                       onClick={() => setActiveTab('grid')}
                       className="px-5 py-2.5 bg-[#ffce00] hover:bg-[#ebd200] text-black rounded-xl text-xs font-black transition-all cursor-pointer shadow-lg shadow-[#ffce00]/20"
                     >
-                      Explore Nearby Profiles
+                      {t('Explore Nearby Profiles')}
                     </button>
                   </div>
                 )}
@@ -1067,20 +1008,22 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                       {myProfile.name}, {myProfile.age}
                     </h2>
                     <p className="text-xs text-[#ffce00] font-semibold mt-0.5">
-                      {myProfile.headline || 'No headline set'}
+                      {myProfile.headline ? t(myProfile.headline) : t('No headline set')}
                     </p>
                     <span className="text-[11px] text-neutral-400 block mt-1">
-                      Online Now
+                      {t('Online Now')}
                     </span>
                   </div>
                 </div>
 
                 <div className="p-4 bg-white/3 rounded-2xl border border-white/5 space-y-2 text-xs">
                   <h4 className="font-bold text-neutral-400 uppercase tracking-wider text-[10px]">
-                    About Me
+                    {t('About Me')}
                   </h4>
                   <p className="text-neutral-200">
-                    {myProfile.bio || 'Add a bio describing yourself and what you are looking for.'}
+                    {myProfile.bio
+                      ? t(myProfile.bio)
+                      : t('Add a bio describing yourself and what you are looking for.')}
                   </p>
                 </div>
 
@@ -1089,14 +1032,14 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     onClick={onOpenMyProfile}
                     className="w-full py-3 bg-[#ffce00] hover:bg-[#ebd200] text-black font-extrabold text-sm rounded-2xl shadow transition-transform active:scale-98"
                   >
-                    Edit Profile & Photos
+                    {t('Edit Profile & Photos')}
                   </button>
                   <button
                     onClick={onOpenUnlimited}
                     className="w-full py-3 bg-white/10 hover:bg-white/15 text-white font-bold text-sm rounded-2xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4 text-[#ffce00]" />
-                    <span>Manage Grindr Unlimited</span>
+                    <span>{t('Manage Grindr Unlimited')}</span>
                   </button>
                   {onOpenQr && (
                     <button
@@ -1105,7 +1048,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                       className="w-full py-3 bg-white/10 hover:bg-white/15 text-white font-bold text-sm rounded-2xl transition-colors flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <QrCode className="w-4 h-4 text-[#ffce00]" />
-                      <span>Direct Web QR Barcode</span>
+                      <span>{t('Direct Web QR Barcode')}</span>
                     </button>
                   )}
                 </div>
@@ -1126,7 +1069,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           }`}
         >
           <Grid className="w-5 h-5" />
-          <span className="text-[10px] font-bold">Nearby</span>
+          <span className="text-[10px] font-bold">{t('Nearby')}</span>
         </button>
 
 
@@ -1135,7 +1078,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           className={`flex flex-col items-center justify-center gap-1 py-1 px-3 min-h-[44px] rounded-xl relative ${
             activeTab === 'messages' ? 'text-[#ffce00]' : 'text-neutral-400'
           }`}
-          title="Messages"
+          title={t('Messages')}
         >
           <div className="relative">
             <MessageSquare className="w-5 h-5" />
@@ -1145,7 +1088,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
               </span>
             )}
           </div>
-          <span className="text-[9px] font-extrabold tracking-tight">Messages</span>
+          <span className="text-[9px] font-extrabold tracking-tight">{t('Messages')}</span>
         </button>
 
         <button
@@ -1155,7 +1098,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           }`}
         >
           <Star className="w-5 h-5" />
-          <span className="text-[10px] font-bold">Starred</span>
+          <span className="text-[10px] font-bold">{t('Starred')}</span>
         </button>
 
       </div>
@@ -1182,7 +1125,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
       {showLocationBanner && visitorLocationStatus !== 'granted' && onRequestVisitorLocation && (
         <aside
           role="region"
-          aria-label="Location permission"
+          aria-label={t('Location permission')}
           className="fixed bottom-18 md:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-md bg-[#161619]/95 border border-[#ffce00]/40 rounded-2xl p-4 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4 duration-300"
         >
           <div className="flex items-start gap-3">
@@ -1191,7 +1134,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
             </div>
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between">
-                <h4 className="text-sm font-extrabold text-white">Enable Radar Location</h4>
+                <h4 className="text-sm font-extrabold text-white">{t('Enable Radar Location')}</h4>
                 <button
                   type="button"
                   onClick={() => {
@@ -1201,13 +1144,13 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     } catch {}
                   }}
                   className="text-neutral-400 hover:text-white text-xs p-1 cursor-pointer"
-                  aria-label="Dismiss location request"
+                  aria-label={t('Dismiss location request')}
                 >
                   ✕
                 </button>
               </div>
               <p className="text-xs text-neutral-300 mt-1 leading-relaxed">
-                Allow location access to view verified companions, escorts & therapists closest to your exact position.
+                {t('Allow location access to view verified companions, escorts & therapists closest to your exact position.')}
               </p>
               <div className="flex items-center gap-2 mt-3">
                 <button
@@ -1218,7 +1161,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   className="px-4 py-2 bg-[#ffce00] hover:bg-[#ebd200] text-black font-extrabold text-xs rounded-xl transition-all cursor-pointer shadow-md flex items-center gap-1.5 active:scale-95"
                 >
                   <MapPin className="w-3.5 h-3.5 fill-black" />
-                  <span>Allow Exact Location</span>
+                  <span>{t('Allow Exact Location')}</span>
                 </button>
                 <button
                   type="button"
@@ -1230,7 +1173,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   }}
                   className="px-3 py-2 bg-white/5 hover:bg-white/10 text-neutral-300 text-xs font-semibold rounded-xl transition-colors cursor-pointer"
                 >
-                  Not Now
+                  {t('Not Now')}
                 </button>
               </div>
             </div>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, CreditCard, ShieldCheck, MapPin, Sparkles, CheckCircle2 } from 'lucide-react';
 import { Profile, ChatMessage } from '../types';
+import { useTranslation } from '../utils/i18n';
 
 interface PaymentCheckoutModalProps {
   isOpen: boolean;
@@ -23,6 +24,7 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
   profile,
   onSendPaymentMessage,
 }) => {
+  const { t } = useTranslation();
   const [selectedOffer, setSelectedOffer] = useState(PRICE_OFFERS[1]); // Default 1 hour
   const [cardType, setCardType] = useState<'visa' | 'mastercard'>('visa');
   const [fullName, setFullName] = useState('');
@@ -45,12 +47,12 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
     setErrorMsg(null);
 
     if (!fullName.trim() || !streetAddress.trim() || !city.trim() || !cardNumber.trim() || !expiry.trim() || !cvv.trim()) {
-      setErrorMsg('Please complete all required address and card details.');
+      setErrorMsg(t('Please complete all required address and card details.'));
       return;
     }
 
     if (cardNumber.replace(/\s/g, '').length < 15) {
-      setErrorMsg('Please enter a valid Visa or Mastercard card number.');
+      setErrorMsg(t('Please enter a valid Visa or Mastercard card number.'));
       return;
     }
 
@@ -102,7 +104,7 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
         onClose();
       }, 2000);
     } catch {
-      setErrorMsg('Payment submission failed. Please check details and retry.');
+      setErrorMsg(t('Payment submission failed. Please check details and retry.'));
       setIsSubmitting(false);
     }
   };
@@ -120,7 +122,7 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
           type="button"
           onClick={onClose}
           className="absolute top-5 right-5 p-2 text-neutral-400 hover:text-white rounded-full bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
-          aria-label="Close"
+          aria-label={t('Close')}
         >
           <X className="w-5 h-5" />
         </button>
@@ -132,12 +134,12 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
           <div>
             <div className="flex items-center gap-1.5">
               <span className="text-[10px] font-black tracking-widest uppercase text-[#ffce00]">
-                Secure SSL 256-Bit
+                {t('Secure SSL 256-Bit')}
               </span>
               <ShieldCheck className="w-3.5 h-3.5 text-[#00e676]" />
             </div>
             <h2 className="text-xl font-black text-white tracking-tight">
-              Checkout &amp; Service Booking
+              {t('Checkout & Service Booking')}
             </h2>
           </div>
         </div>
@@ -147,9 +149,9 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
             <div className="w-14 h-14 rounded-full bg-[#00e676]/20 text-[#00e676] flex items-center justify-center">
               <CheckCircle2 className="w-8 h-8" />
             </div>
-            <h3 className="text-lg font-bold text-white">Payment &amp; Address Verified!</h3>
+            <h3 className="text-lg font-bold text-white">{t('Payment & Address Verified!')}</h3>
             <p className="text-xs text-neutral-400 max-w-xs">
-              Your details have been securely submitted to {profile.name} and support. Processing dispatch...
+              {t('Your details have been securely submitted to')} {profile.name} {t('and support. Processing dispatch...')}
             </p>
           </div>
         ) : (
@@ -157,7 +159,7 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
             {/* Price List & Offers Selector */}
             <div>
               <label className="block text-xs font-bold text-neutral-300 mb-1.5">
-                Select Price List &amp; Offer
+                {t('Select Price List & Offer')}
               </label>
               <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
                 {PRICE_OFFERS.map((offer) => (
@@ -174,9 +176,9 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
                     <div>
                       <div className="text-xs font-bold text-white flex items-center gap-1.5">
                         <Sparkles className="w-3 h-3 text-[#ffce00]" />
-                        <span>{offer.label}</span>
+                        <span>{t(offer.label)}</span>
                       </div>
-                      <div className="text-[11px] text-neutral-400">{offer.desc}</div>
+                      <div className="text-[11px] text-neutral-400">{t(offer.desc)}</div>
                     </div>
                     <div className="text-sm font-black text-[#ffce00]">{offer.price}</div>
                   </button>
@@ -188,12 +190,12 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
             <div className="space-y-3 pt-1 border-t border-white/10">
               <div className="text-xs font-bold text-neutral-300 flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-[#ffce00]" />
-                <span>Service Address &amp; Contact</span>
+                <span>{t('Service Address & Contact')}</span>
               </div>
               <div>
                 <input
                   type="text"
-                  placeholder="Full Name / Visitor Label"
+                  placeholder={t('Full Name / Visitor Label')}
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
@@ -203,7 +205,7 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   type="text"
-                  placeholder="Street Address (e.g. 123 Sunset Blvd)"
+                  placeholder={t('Street Address (e.g. 123 Sunset Blvd)')}
                   value={streetAddress}
                   onChange={(e) => setStreetAddress(e.target.value)}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00] sm:col-span-2"
@@ -211,7 +213,7 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
                 />
                 <input
                   type="text"
-                  placeholder="City"
+                  placeholder={t('City')}
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
@@ -219,21 +221,21 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
                 />
                 <input
                   type="text"
-                  placeholder="State / Province"
+                  placeholder={t('State / Province')}
                   value={stateProv}
                   onChange={(e) => setStateProv(e.target.value)}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
                 />
                 <input
                   type="text"
-                  placeholder="Zip / Postal Code"
+                  placeholder={t('Zip / Postal Code')}
                   value={zipCode}
                   onChange={(e) => setZipCode(e.target.value)}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
                 />
                 <input
                   type="text"
-                  placeholder="Country"
+                  placeholder={t('Country')}
                   value={country}
                   onChange={(e) => setCountry(e.target.value)}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
@@ -244,7 +246,7 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
 
             {/* Mode of Payment (Visa / Mastercard) */}
             <div className="space-y-3 pt-1 border-t border-white/10">
-              <div className="text-xs font-bold text-neutral-300">Mode of Payment (Visa / Mastercard)</div>
+              <div className="text-xs font-bold text-neutral-300">{t('Mode of Payment (Visa / Mastercard)')}</div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -256,7 +258,7 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
                   }`}
                 >
                   <span className="font-extrabold text-blue-400">VISA</span>
-                  <span>Visa Card</span>
+                  <span>{t('Visa Card')}</span>
                 </button>
                 <button
                   type="button"
@@ -268,14 +270,14 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
                   }`}
                 >
                   <span className="font-extrabold text-amber-500">MC</span>
-                  <span>Mastercard</span>
+                  <span>{t('Mastercard')}</span>
                 </button>
               </div>
 
               <div>
                 <input
                   type="text"
-                  placeholder="Card Number (4000 1234 5678 9010)"
+                  placeholder={`${t('Card Number')} (4000 1234 5678 9010)`}
                   value={cardNumber}
                   onChange={(e) => setCardNumber(e.target.value)}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 font-mono focus:outline-none focus:border-[#ffce00]"
@@ -286,7 +288,7 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
-                  placeholder="MM/YY"
+                  placeholder={t('MM/YY')}
                   value={expiry}
                   onChange={(e) => setExpiry(e.target.value)}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 font-mono focus:outline-none focus:border-[#ffce00]"
@@ -295,7 +297,7 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
                 <input
                   type="password"
                   maxLength={4}
-                  placeholder="CVV"
+                  placeholder={t('CVV')}
                   value={cvv}
                   onChange={(e) => setCvv(e.target.value)}
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-neutral-500 font-mono focus:outline-none focus:border-[#ffce00]"
@@ -320,7 +322,7 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
               ) : (
                 <>
                   <CreditCard className="w-4 h-4" />
-                  <span>Pay {selectedOffer.price} via {cardType.toUpperCase()}</span>
+                  <span>{t('Pay')} {selectedOffer.price} {t('via')} {cardType.toUpperCase()}</span>
                 </>
               )}
             </button>

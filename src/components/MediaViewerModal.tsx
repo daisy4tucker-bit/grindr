@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Lock, Eye, Volume2, VolumeX, AlertTriangle } from 'lucide-react';
 import { ChatMessage, Profile } from '../types';
+import { useTranslation } from '../utils/i18n';
 
 interface MediaViewerModalProps {
   message: ChatMessage;
@@ -15,6 +16,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   onClose,
   onExpire,
 }) => {
+  const { t, language } = useTranslation();
   const isExpiring = Boolean(message.isExpiring);
   const [timeLeft, setTimeLeft] = useState<number>(message.viewOnceSeconds || 10);
   const [isMuted, setIsMuted] = useState(false);
@@ -51,7 +53,11 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   const isVideo = message.mediaType === 'video' || Boolean(message.videoUrl);
   const mediaUrl = isVideo ? message.videoUrl : (message.imageUrl || profile.image);
   const isMe = message.senderId === 'me';
-  const senderName = isMe ? 'You' : profile.name;
+  const senderName = isMe ? t('You') : profile.name;
+  const displayCaption =
+    !isMe && message.text && language !== 'en' && message.translatedLang !== language
+      ? t(message.text)
+      : message.text;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex flex-col items-center justify-between p-4 select-none animate-in fade-in duration-200">
@@ -74,7 +80,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               <span className="font-extrabold text-white text-sm">{senderName}</span>
               {isExpiring && (
                 <span className="px-2 py-0.5 bg-[#ffce00] text-black text-[10px] font-black rounded-full uppercase tracking-wider flex items-center gap-1">
-                  <Eye className="w-3 h-3" /> View Once
+                  <Eye className="w-3 h-3" /> {t('View Once')}
                 </span>
               )}
             </div>
@@ -87,7 +93,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
           {isExpiring && (
             <div className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600/30 border border-red-500/50 rounded-full text-red-300 text-xs font-black animate-pulse">
               <AlertTriangle className="w-3.5 h-3.5 text-red-400" />
-              <span>Expires in {timeLeft}s</span>
+              <span>{t('Expires in')} {timeLeft}s</span>
             </div>
           )}
 
@@ -99,7 +105,8 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               onClose();
             }}
             className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
-            title="Close viewer"
+            title={t('Close viewer')}
+            aria-label={t('Close viewer')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -149,14 +156,14 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
       {/* Bottom Caption & Privacy Shield */}
       <div className="w-full max-w-2xl pt-3 pb-2 text-center space-y-1 z-10">
-        {message.text && (
+        {displayCaption && (
           <p className="text-white text-sm font-medium bg-black/60 px-4 py-2 rounded-xl inline-block max-w-md border border-white/10">
-            {message.text}
+            {displayCaption}
           </p>
         )}
         <div className="flex items-center justify-center gap-1.5 text-[11px] text-neutral-400">
           <Lock className="w-3 h-3 text-[#ffce00]" />
-          <span>Encrypted Private Chat Session</span>
+          <span>{t('Encrypted Private Chat Session')}</span>
         </div>
       </div>
     </div>
