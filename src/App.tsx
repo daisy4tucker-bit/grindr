@@ -1127,7 +1127,7 @@ export default function App() {
     let cancelled = false;
     let inFlight = false;
     const pollMs =
-      activeChatProfile || isCustomerServiceOpen ? 650 : viewMode === 'web' ? 1400 : 2000;
+      activeChatProfile || isCustomerServiceOpen ? 450 : viewMode === 'web' ? 1100 : 1500;
 
     const pullVisitorSync = async () => {
       if (cancelled || inFlight || (typeof document !== 'undefined' && document.hidden)) return;
@@ -1411,7 +1411,7 @@ export default function App() {
     };
 
     void pullAdminState();
-    const intervalId = window.setInterval(pullAdminState, 900);
+    const intervalId = window.setInterval(pullAdminState, 500);
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);

@@ -156,6 +156,28 @@ function isPurelyNonTranslatable(text: string): boolean {
   return false;
 }
 
+const NON_ENGLISH_ASCII_HINT_RE =
+  /\b(hola|gracias|buenas|buenos|cuanto|donde|estas|estoy|quiero|cita|precio|hermosa|guapa|porfa|bonjour|salut|merci|combien|comment|allez|vous|avec|pour|quoi|je|suis|obrigado|obrigada|tudo|bem|quanto|voce|guten|danke|wie|geht|hallo|ciao|grazie|prego|selamat|terima|kasih|czesc|dziekuje|privet|spasibo|merhaba|nasilsin)\b/i;
+
+const ENGLISH_COMMON_WORD_RE =
+  /\b(hi|hey|hello|yo|sup|how|what|when|where|who|why|are|is|am|you|your|me|my|we|i|im|i'm|can|could|would|will|yes|no|yeah|yep|nah|ok|okay|please|pls|plz|thanks|thank|much|free|available|tonight|today|now|here|location|addr|address|rate|rates|price|hour|hr|hrs|min|mins|incall|outcall|meet|meeting|book|booking|support|help|test|good|great|nice|hot|cute|sexy|pic|pics|photo|photos|video|send|cash|venmo|zelle|card|pay|payment|paid|real|verified|wait|waiting|come|coming|soon|minutes|time|open|close|closed|looking|interested|around|near|nearby|hotel|place|room|door|ready|there|still|down|want|need|tell|let|see|check|know|sure|sorry|love|babe|baby|handsome|gorgeous|dm|text|call|reply|msg|message|asap|fast)\b/i;
+
+function isLikelyFastEnglish(text: string, hintNorm: string): boolean {
+  if (hintNorm && hintNorm !== 'en') return false;
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.length > 600) return false;
+  // Strip emojis, variation selectors, and common smart punctuation before checking ASCII-only
+  const withoutEmoji = trimmed
+    .replace(/[\u200D\uFE0F]/g, '')
+    .replace(/[\u2018\u2019\u201C\u201D\u2013\u2014\u2026]/g, "'")
+    .replace(/\p{Extended_Pictographic}/gu, '');
+  if (/[^\x00-\x7F]/.test(withoutEmoji)) return false;
+  if (NON_ENGLISH_ASCII_HINT_RE.test(withoutEmoji)) return false;
+  if (ENGLISH_COMMON_WORD_RE.test(withoutEmoji)) return true;
+  // Short alphanumeric phrases/greetings (e.g. "120?", "on my way") without foreign markers
+  return withoutEmoji.length <= 28;
+}
+
 async function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -187,7 +209,7 @@ async function translateSingleViaPublicFallback(
   const tl = toGtxLangCode(targetLangCode);
   const sl = sourceLangCode === 'auto' ? 'auto' : toGtxLangCode(sourceLangCode);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), 3500);
 
   try {
     const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
@@ -255,8 +277,14 @@ export async function detectAndTranslateToEnglish(
     translated: false,
   };
 
-  if (isPurelyNonTranslatable(safeText)) {
-    return defaultResult;
+  if (isPurelyNonTranslatable(safeText) || isLikelyFastEnglish(safeText, hintNorm)) {
+    return {
+      isEnglish: true,
+      languageCode: 'en',
+      languageName: 'English',
+      englishText: safeText,
+      translated: false,
+    };
   }
 
   const cacheKey = `${hintNorm || 'auto'}::${safeText}`;
@@ -326,7 +354,7 @@ export async function detectAndTranslateToEnglish(
       return result;
     })();
 
-    return await withTimeout(task, 15000, defaultResult);
+    return await withTimeout(task, 4200, defaultResult);
   } catch (err) {
     console.warn('[translation] detectAndTranslateToEnglish fallback:', err);
     return defaultResult;
@@ -428,7 +456,7 @@ export async function translateFromEnglishToLanguage(
       };
     })();
 
-    const res = await withTimeout(task, 18000, fallback);
+    const res = await withTimeout(task, 5000, fallback);
     if (!res.translated) {
       const publicTr = await translateSingleViaPublicFallback(safeText, code, 'en');
       if (publicTr && publicTr !== safeText) {

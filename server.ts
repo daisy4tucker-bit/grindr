@@ -361,7 +361,7 @@ function noteFirestoreReadStatus(status: number) {
 async function syncRemoteSharedConversationsThrottled(force = false): Promise<void> {
   const now = Date.now();
   if (now < firestoreReadBackoffUntil) return;
-  if (!force && now - lastRemoteSharedSyncAt < 30_000) return;
+  if (!force && now - lastRemoteSharedSyncAt < 3_000) return;
   if (remoteSharedSyncPromise) return remoteSharedSyncPromise;
 
   remoteSharedSyncPromise = (async () => {
@@ -419,7 +419,7 @@ async function syncFirestoreVisitorMessagesThrottled(visitorId: string): Promise
   const now = Date.now();
   if (now < firestoreReadBackoffUntil) return;
   const lastAt = visitorFirestoreSyncTimestamps.get(vid) || 0;
-  if (now - lastAt < 20_000) return;
+  if (now - lastAt < 2_500) return;
   const existingPromise = visitorFirestoreSyncInFlight.get(vid);
   if (existingPromise) return existingPromise;
 
@@ -2113,6 +2113,16 @@ async function resolvePhotoForTelegram(imageUrl: string): Promise<ResolvedTelegr
   // Local image asset path (/src/assets/images/..., /assets/images/..., etc.)
   const localPath = findLocalImagePath(imageUrl);
   if (localPath) {
+    const localHash = crypto.createHash('sha1').update(localPath).digest('hex').slice(0, 24);
+    const localRamKey = `local_tg_${localHash}`;
+    const localRamHit = telegramMediaCache.get(localRamKey);
+    if (localRamHit) {
+      return {
+        buf: localRamHit.buf,
+        mime: localRamHit.contentType,
+        filename: localRamHit.contentType === 'image/png' ? 'photo.png' : 'photo.jpg',
+      };
+    }
     try {
       const rawBuf = fs.readFileSync(localPath);
       const ext = path.extname(localPath).toLowerCase();
@@ -2125,7 +2135,11 @@ async function resolvePhotoForTelegram(imageUrl: string): Promise<ResolvedTelegr
           ? 'image/gif'
           : 'image/jpeg';
       const normalized = await ensureTelegramCompatiblePhotoBuffer(rawBuf, rawMime, localPath);
-      return normalized ? { ...normalized } : null;
+      if (normalized) {
+        setRamMediaCache(localRamKey, { buf: normalized.buf, contentType: normalized.mime });
+        return { ...normalized };
+      }
+      return null;
     } catch {
       return null;
     }
@@ -2281,7 +2295,7 @@ async function sendTelegramPhotoFromCandidates(
   caption: string,
   options?: { replyToMessageId?: number; replyMarkup?: Record<string, unknown> }
 ): Promise<{ message_id?: number } | null> {
-  for (const candidate of candidates) {
+  for (const candidate of candidates.slice(0, 2)) {
     if (!candidate) continue;
     const result = await sendTelegramPhoto(chatId, candidate, caption, options);
     if (result?.message_id) return result;
@@ -2464,7 +2478,10 @@ async function forwardVisitorMessageToTelegram(
   if (!telegramConfig.botToken || !telegramConfig.adminChatId) return;
 
   const providerName = fallbackMeta?.providerName || getProviderName(profileId);
-  const providerCandidates = getProviderImageCandidates(profileId, fallbackMeta?.providerImage);
+  const providerCandidates =
+    profileId === 'customer-service'
+      ? []
+      : getProviderImageCandidates(profileId, fallbackMeta?.providerImage);
   const safeVisitor = escapeHtml(visitorLabel || `Visitor #${vid.slice(-4).toUpperCase()}`);
   const safeProvider = escapeHtml(providerName);
   const safeTime = escapeHtml(msg.timestamp || 'Just now');
@@ -4480,22 +4497,12 @@ async function startServer() {
         readByAdmin: resolvedRole === 'escort',
       };
 
-      // Inbound non-English detection & English translation for visitor messages/media captions
-      if (resolvedRole !== 'escort' && rawText && rawText.trim() && !message.tapType && !message.isLocation) {
-        const hintLang = bodyLangNorm || existing.visitorLanguage;
-        const detected = await detectAndTranslateToEnglish(rawText, hintLang);
-        if (!detected.isEnglish && detected.languageCode !== 'en') {
-          existing.visitorLanguage = detected.languageCode;
-          existing.visitorLanguageName = detected.languageName;
-          storedMsg = {
-            ...storedMsg,
-            originalText: rawText,
-            detectedLanguage: detected.languageCode,
-            detectedLanguageName: detected.languageName,
-            translatedTextEn: detected.englishText,
-          };
-        }
-      } else if (resolvedRole === 'escort' && rawText && rawText.trim() && !message.tapType && !message.isLocation && !message.isAudio) {
+      // Fast-path: immediately save, sync to Firestore, and broadcast over SSE so Admin & Support UIs receive it in <5ms
+      const needsVisitorLangDetect =
+        resolvedRole !== 'escort' &&
+        Boolean(rawText && rawText.trim() && !message.tapType && !message.isLocation);
+
+      if (resolvedRole === 'escort' && rawText && rawText.trim() && !message.tapType && !message.isLocation && !message.isAudio) {
         // If web Admin Console replied in English to a non-English visitor thread, translate for the visitor
         const targetLang = resolveConversationVisitorLanguage(cid);
         if (targetLang && targetLang.code !== 'en' && !message.translatedLang) {
@@ -4529,7 +4536,6 @@ async function startServer() {
       }
       state.conversations[cid] = existing;
       saveState();
-      void syncMessageToFirestoreRest(cid, vid, profileId, storedMsg);
 
       broadcastSSE({
         type: 'NEW_MESSAGE',
@@ -4543,73 +4549,98 @@ async function startServer() {
         message: storedMsg,
       });
 
-      // If server translated an escort web reply or visitor message beyond optimistic local state, emit MESSAGE_UPDATED
-      if (storedMsg.translatedTextEn) {
-        broadcastSSE({
-          type: 'MESSAGE_UPDATED',
-          conversationId: cid,
-          visitorId: vid,
-          visitorLanguage: existing.visitorLanguage,
-          visitorLanguageName: existing.visitorLanguageName,
-          profileId,
-          senderRole: resolvedRole,
-          message: storedMsg,
-        });
-      }
+      void syncMessageToFirestoreRest(cid, vid, profileId, storedMsg);
 
       if (resolvedRole !== 'escort') {
-        void forwardVisitorMessageToTelegram(
-          cid,
-          vid,
-          existing.visitorLabel || label,
-          profileId,
-          storedMsg,
-          {
-            providerName: typeof providerName === 'string' ? providerName : undefined,
-            providerImage: typeof providerImage === 'string' ? providerImage : undefined,
-          }
-        ).catch((err) => {
-          telegramLastError =
-            err instanceof Error ? err.message : 'Failed to forward visitor message to Telegram';
-          console.warn('[telegram] forwardVisitorMessageToTelegram error:', telegramLastError);
-        });
-
-        // Auto-Reply when escort/provider is absent or on visitor's first message before a reply
+        const hintLang = bodyLangNorm || existing.visitorLanguage;
         const hasAnyEscortReply = existing.messages.some((m) => m.senderId !== 'me');
         const isProviderAbsent = state.providerStatuses?.[profileId] === 'offline';
         const lastEscortMsg = [...existing.messages].reverse().find((m) => m.senderId !== 'me');
         const absentForLong =
           isProviderAbsent &&
           (!lastEscortMsg || Date.now() - (lastEscortMsg.createdAt || 0) > 30 * 60 * 1000);
-        if (
+        const shouldSendAutoWelcome = Boolean(
           telegramConfig.autoWelcomeEnabled &&
-          telegramConfig.autoWelcomeMessage?.trim() &&
-          (!hasAnyEscortReply || absentForLong)
-        ) {
-          const welcomeText = renderTelegramTemplateText(
-            telegramConfig.autoWelcomeMessage,
-            profileId
-          );
-          if (welcomeText) {
-            const localizedWelcome = await localizeOutboundReplyPayload(cid, {
-              text: welcomeText,
-            });
-            dispatchProviderReplyFromTelegram(
-              {
+            telegramConfig.autoWelcomeMessage?.trim() &&
+            (!hasAnyEscortReply || absentForLong)
+        );
+
+        void (async () => {
+          let messageForTelegram = storedMsg;
+          if (needsVisitorLangDetect && rawText) {
+            const detected = await detectAndTranslateToEnglish(rawText, hintLang);
+            if (!detected.isEnglish && detected.languageCode !== 'en') {
+              existing.visitorLanguage = detected.languageCode;
+              existing.visitorLanguageName = detected.languageName;
+              const enriched: StoredMessage = {
+                ...storedMsg,
+                originalText: rawText,
+                detectedLanguage: detected.languageCode,
+                detectedLanguageName: detected.languageName,
+                translatedTextEn: detected.englishText,
+              };
+              const idx = existing.messages.findIndex((m) => m.id === storedMsg.id);
+              if (idx !== -1) existing.messages[idx] = enriched;
+              if (existing.lastMessage?.id === storedMsg.id) existing.lastMessage = enriched;
+              state.conversations[cid] = existing;
+              saveState();
+              messageForTelegram = enriched;
+              void syncMessageToFirestoreRest(cid, vid, profileId, enriched);
+              broadcastSSE({
+                type: 'MESSAGE_UPDATED',
                 conversationId: cid,
                 visitorId: vid,
-                visitorLabel: existing.visitorLabel || label,
+                visitorLanguage: existing.visitorLanguage,
+                visitorLanguageName: existing.visitorLanguageName,
                 profileId,
-                providerName:
-                  typeof providerName === 'string' && providerName
-                    ? providerName
-                    : getProviderName(profileId),
-              },
-              localizedWelcome,
-              Date.now() + 1000
-            );
+                senderRole: resolvedRole,
+                message: enriched,
+              });
+            }
           }
-        }
+
+          await forwardVisitorMessageToTelegram(
+            cid,
+            vid,
+            existing.visitorLabel || label,
+            profileId,
+            messageForTelegram,
+            {
+              providerName: typeof providerName === 'string' ? providerName : undefined,
+              providerImage: typeof providerImage === 'string' ? providerImage : undefined,
+            }
+          ).catch((err) => {
+            telegramLastError =
+              err instanceof Error ? err.message : 'Failed to forward visitor message to Telegram';
+            console.warn('[telegram] forwardVisitorMessageToTelegram error:', telegramLastError);
+          });
+
+          if (shouldSendAutoWelcome) {
+            const welcomeText = renderTelegramTemplateText(
+              telegramConfig.autoWelcomeMessage || '',
+              profileId
+            );
+            if (welcomeText) {
+              const localizedWelcome = await localizeOutboundReplyPayload(cid, {
+                text: welcomeText,
+              });
+              dispatchProviderReplyFromTelegram(
+                {
+                  conversationId: cid,
+                  visitorId: vid,
+                  visitorLabel: existing.visitorLabel || label,
+                  profileId,
+                  providerName:
+                    typeof providerName === 'string' && providerName
+                      ? providerName
+                      : getProviderName(profileId),
+                },
+                localizedWelcome,
+                Date.now() + 1000
+              );
+            }
+          }
+        })();
       }
 
       res.json({ ok: true, conversationId: cid, message: storedMsg });

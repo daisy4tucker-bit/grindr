@@ -1593,7 +1593,7 @@ async function callTelegramApi<T = unknown>(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(5000),
   });
   return (await res.json()) as { ok: boolean; result?: T; description?: string };
 }
@@ -1860,7 +1860,7 @@ async function ensureVercelTelegramWebhook(
   const maxAgeMs =
     typeof forceOrOpts === 'object' && typeof forceOrOpts?.maxAgeMs === 'number'
       ? forceOrOpts.maxAgeMs
-      : 20_000;
+      : 300_000;
   const now = Date.now();
   if (!force && lastRegisteredWebhookUrl === webhookUrl && lastWebhookSecretSynced === getTelegramWebhookSecret() && now - lastWebhookVerifiedAt < maxAgeMs) {
     return webhookUrl;
@@ -3527,7 +3527,7 @@ async function fetchRemotePhotoForTelegram(targetUrl: string): Promise<ResolvedT
     const resp = await fetch(safeUrl.toString(), {
       headers: { Accept: 'image/*,*/*;q=0.8' },
       redirect: 'manual',
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(2200),
     });
     if (resp.ok) {
       const contentLen = Number(resp.headers.get('content-length') || 0);
@@ -3665,7 +3665,7 @@ async function sendTelegramPhoto(
       const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
         method: 'POST',
         body: form,
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(3500),
       });
       const json = (await res.json()) as {
         ok: boolean;
@@ -3720,7 +3720,7 @@ async function sendTelegramPhotoFromCandidates(
   caption: string,
   options?: { replyToMessageId?: number; replyMarkup?: Record<string, unknown> }
 ): Promise<{ message_id?: number } | null> {
-  for (const candidate of candidates) {
+  for (const candidate of candidates.slice(0, 2)) {
     if (!candidate) continue;
     const result = await sendTelegramPhoto(chatId, candidate, caption, options);
     if (result?.message_id) return result;
@@ -3739,7 +3739,7 @@ async function sendTelegramMediaGroupWithCaption(
 
   let resolvedProvider: ResolvedTelegramPhoto | null = null;
   let chosenProviderUrl = '';
-  for (const cand of providerCandidates) {
+  for (const cand of providerCandidates.slice(0, 2)) {
     const res = await resolvePhotoForTelegram(cand);
     if (res && (res.fileId || res.buf || res.externalUrl)) {
       resolvedProvider = res;
@@ -3823,7 +3823,10 @@ async function forwardVisitorMessageToTelegram(
   ensureDataDir();
 
   const providerName = fallbackMeta?.providerName || getProviderName(profileId);
-  const providerCandidates = getProviderImageCandidates(profileId, fallbackMeta?.providerImage);
+  const providerCandidates =
+    profileId === 'customer-service'
+      ? []
+      : getProviderImageCandidates(profileId, fallbackMeta?.providerImage);
   const safeVisitor = escapeHtml(visitorLabel || `Visitor #${vid.slice(-4).toUpperCase()}`);
   const safeProvider = escapeHtml(providerName);
   const safeTime = escapeHtml(msg.timestamp || 'Just now');
@@ -4235,12 +4238,12 @@ app.get('/api/chat/state', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
   const isAdminQuery = req.query.admin === 'true';
   const isRealtime = req.query.realtime === '1';
-  await hydrateSharedState(isAdminQuery ? 800 : isRealtime ? 350 : 4000);
+  await hydrateSharedState(isRealtime ? 150 : isAdminQuery ? 250 : 2500);
   if (isAdminQuery && !(await isAdminRequestAsync(req))) {
     res.status(401).json({ error: 'Unauthorized: admin authentication required' });
     return;
   }
-  await ensureVercelTelegramWebhook(req, { maxAgeMs: 45_000 });
+  await ensureVercelTelegramWebhook(req, { maxAgeMs: 300_000 });
   const visitorId = typeof req.query.visitorId === 'string' ? req.query.visitorId : '';
 
   if (isAdminQuery) {
@@ -4518,9 +4521,9 @@ app.post('/api/chat/message', async (req, res) => {
             }
           )
         : Promise.resolve(false),
-      ensureVercelTelegramWebhook(req, { maxAgeMs: 15_000 }),
+      ensureVercelTelegramWebhook(req, { maxAgeMs: 300_000 }),
+      persistSharedState({ skipRemoteRefetchIfRecentMs: 10_000 }),
     ]);
-    await persistSharedState();
     res.json({
       ok: true,
       conversationId: cid,
@@ -4531,7 +4534,7 @@ app.post('/api/chat/message', async (req, res) => {
     });
     return;
   } else {
-    await ensureVercelTelegramWebhook(req, { maxAgeMs: 15_000 });
+    await ensureVercelTelegramWebhook(req, { maxAgeMs: 300_000 });
   }
 
   res.json({ ok: true, conversationId: cid, message: savedMessage });
@@ -4583,7 +4586,7 @@ app.post('/api/chat/read', async (req, res) => {
   }
   if (targetKeys.length > 0) {
     saveState();
-    await persistSharedState();
+    await persistSharedState({ skipRemoteRefetchIfRecentMs: 10_000 });
   }
   res.json({ ok: true });
 });
@@ -4608,7 +4611,7 @@ app.post('/api/chat/expire', async (req, res) => {
   }
   if (changed) {
     saveState();
-    await persistSharedState();
+    await persistSharedState({ skipRemoteRefetchIfRecentMs: 10_000 });
   }
   res.json({ ok: true });
 });
@@ -4639,7 +4642,7 @@ app.post('/api/admin/conversation-meta', requireAdminAuth, async (req, res) => {
     existing.updatedAt = Date.now();
     state.conversations[cid] = existing;
     saveState();
-    await persistSharedState();
+    await persistSharedState({ skipRemoteRefetchIfRecentMs: 10_000 });
   }
   res.json({ ok: true });
 });

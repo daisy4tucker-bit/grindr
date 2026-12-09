@@ -259,13 +259,13 @@ async function postJSON(url: string, body: unknown, method: 'POST' | 'PUT' | 'DE
       setAdminAuthToken('');
     }
     if (!res.ok && res.status >= 500 && method === 'POST') {
-      await new Promise((r) => setTimeout(r, 550));
+      await new Promise((r) => setTimeout(r, 250));
       await sendOnce(false);
     }
   } catch {
     if (method === 'POST') {
       try {
-        await new Promise((r) => setTimeout(r, 550));
+        await new Promise((r) => setTimeout(r, 250));
         await sendOnce(false);
       } catch {
         // Fallback to local sync if network temporarily unavailable

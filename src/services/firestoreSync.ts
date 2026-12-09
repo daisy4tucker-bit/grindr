@@ -431,42 +431,44 @@ export async function saveMessageToFirestore(
   const mid = sanitizeDocId(message.id, 'msg');
   const path = `conversations/${cid}/messages/${mid}`;
   try {
-    await setDoc(
-      doc(db, 'conversations', cid),
-      stripUndefined({
-        conversationId: cid,
-        visitorId: vid,
-        profileId: pid,
-        unreadCount: 0,
-        updatedAt: Date.now(),
-      }),
-      { merge: true }
-    );
-    await setDoc(
-      doc(db, 'conversations', cid, 'messages', mid),
-      stripUndefined({
-        ...message,
-        id: mid,
-        visitorId: vid,
-        text: message.text ? message.text.slice(0, 4000) : undefined,
-        originalText: message.originalText ? message.originalText.slice(0, 4000) : undefined,
-        detectedLanguage: message.detectedLanguage
-          ? message.detectedLanguage.slice(0, 16)
-          : undefined,
-        detectedLanguageName: message.detectedLanguageName
-          ? message.detectedLanguageName.slice(0, 64)
-          : undefined,
-        translatedTextEn: message.translatedTextEn
-          ? message.translatedTextEn.slice(0, 4000)
-          : undefined,
-        translatedLang: message.translatedLang ? message.translatedLang.slice(0, 16) : undefined,
-        translatedLangName: message.translatedLangName
-          ? message.translatedLangName.slice(0, 64)
-          : undefined,
-        createdAt: typeof message.createdAt === 'number' ? message.createdAt : Date.now(),
-        read: Boolean(message.read),
-      })
-    );
+    await Promise.all([
+      setDoc(
+        doc(db, 'conversations', cid),
+        stripUndefined({
+          conversationId: cid,
+          visitorId: vid,
+          profileId: pid,
+          unreadCount: 0,
+          updatedAt: Date.now(),
+        }),
+        { merge: true }
+      ),
+      setDoc(
+        doc(db, 'conversations', cid, 'messages', mid),
+        stripUndefined({
+          ...message,
+          id: mid,
+          visitorId: vid,
+          text: message.text ? message.text.slice(0, 4000) : undefined,
+          originalText: message.originalText ? message.originalText.slice(0, 4000) : undefined,
+          detectedLanguage: message.detectedLanguage
+            ? message.detectedLanguage.slice(0, 16)
+            : undefined,
+          detectedLanguageName: message.detectedLanguageName
+            ? message.detectedLanguageName.slice(0, 64)
+            : undefined,
+          translatedTextEn: message.translatedTextEn
+            ? message.translatedTextEn.slice(0, 4000)
+            : undefined,
+          translatedLang: message.translatedLang ? message.translatedLang.slice(0, 16) : undefined,
+          translatedLangName: message.translatedLangName
+            ? message.translatedLangName.slice(0, 64)
+            : undefined,
+          createdAt: typeof message.createdAt === 'number' ? message.createdAt : Date.now(),
+          read: Boolean(message.read),
+        })
+      ),
+    ]);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
