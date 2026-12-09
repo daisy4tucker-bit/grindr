@@ -821,42 +821,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       )}
 
       {showImagePicker && (
-        <div className="p-4 bg-[#121215] border-t border-white/10 shrink-0 space-y-3 animate-in slide-in-from-bottom-2 duration-150">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <ImageIcon className="w-4 h-4 text-[#ffce00]" />
-              <span className="font-bold text-sm text-white">{t('Send Photo')}</span>
-            </div>
-            <button
-              onClick={() => setShowImagePicker(false)}
-              className="p-1 text-neutral-400 hover:text-white cursor-pointer"
-              aria-label={t('Close')}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <input
-            type="text"
-            value={mediaCaption}
-            onChange={(e) => setMediaCaption(e.target.value)}
-            placeholder={t('Optional photo caption...')}
-            className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
-          />
-
-          <label className="flex items-center gap-2 px-3 py-2 bg-black/40 rounded-xl border border-white/10 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isViewOnceChecked}
-              onChange={(e) => setIsViewOnceChecked(e.target.checked)}
-              className="accent-[#ffce00] w-4 h-4 rounded"
-            />
-            <Eye className="w-4 h-4 text-[#ffce00]" />
-            <span className="text-xs font-semibold text-white">
-              {t('Send as Expiring View-Once (10s)')}
-            </span>
-          </label>
-
+        <div className="px-3.5 py-2.5 bg-[#141417] border-t border-white/10 shrink-0 flex items-center gap-2.5 animate-in slide-in-from-bottom-2 duration-150">
           <input
             ref={fileInputRef}
             type="file"
@@ -864,54 +829,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
             onChange={handleImageFileUpload}
             className="hidden"
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="w-full py-2.5 px-4 bg-[#ffce00] hover:bg-[#ebd200] rounded-full text-xs font-bold text-black flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <Upload className="w-4 h-4" />
-            <span>{t('Choose Photo from Device')}</span>
-          </button>
-        </div>
-      )}
-
-      {showVideoPicker && (
-        <div className="p-4 bg-[#121215] border-t border-white/10 shrink-0 space-y-3 animate-in slide-in-from-bottom-2 duration-150">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Video className="w-4 h-4 text-[#ffce00]" />
-              <span className="font-bold text-sm text-white">{t('Send Video Clip')}</span>
-            </div>
-            <button
-              onClick={() => setShowVideoPicker(false)}
-              className="p-1 text-neutral-400 hover:text-white cursor-pointer"
-              aria-label={t('Close')}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <input
-            type="text"
-            value={mediaCaption}
-            onChange={(e) => setMediaCaption(e.target.value)}
-            placeholder={t('Optional video caption...')}
-            className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
-          />
-
-          <label className="flex items-center gap-2 px-3 py-2 bg-black/40 rounded-xl border border-white/10 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isViewOnceChecked}
-              onChange={(e) => setIsViewOnceChecked(e.target.checked)}
-              className="accent-[#ffce00] w-4 h-4 rounded"
-            />
-            <Eye className="w-4 h-4 text-[#ffce00]" />
-            <span className="text-xs font-semibold text-white">
-              {t('Send as Expiring View-Once Video')}
-            </span>
-          </label>
-
           <input
             ref={videoInputRef}
             type="file"
@@ -919,13 +836,53 @@ export const ChatView: React.FC<ChatViewProps> = ({
             onChange={handleVideoFileUpload}
             className="hidden"
           />
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="px-3 py-2 bg-[#ffce00] hover:bg-[#ebd200] rounded-xl text-xs font-black text-black flex items-center gap-1 cursor-pointer shadow"
+              title={t('Select Photo')}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{t('Photo')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => videoInputRef.current?.click()}
+              className="px-3 py-2 bg-white/15 hover:bg-white/20 rounded-xl text-xs font-bold text-white flex items-center gap-1 cursor-pointer shadow"
+              title={t('Select Video')}
+            >
+              <Video className="w-3.5 h-3.5 text-[#ffce00]" />
+              <span>{t('Video')}</span>
+            </button>
+          </div>
+
+          <input
+            type="text"
+            value={mediaCaption}
+            onChange={(e) => setMediaCaption(e.target.value)}
+            placeholder={t('Add caption...')}
+            className="flex-1 bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
+          />
+
+          <label className="flex items-center gap-1 px-2 py-2 bg-black/50 rounded-xl border border-white/10 cursor-pointer shrink-0" title={t('Send as View-Once')}>
+            <input
+              type="checkbox"
+              checked={isViewOnceChecked}
+              onChange={(e) => setIsViewOnceChecked(e.target.checked)}
+              className="accent-[#ffce00] w-3.5 h-3.5 rounded"
+            />
+            <Eye className="w-3.5 h-3.5 text-[#ffce00]" />
+            <span className="text-[10px] font-bold text-white hidden sm:inline">10s</span>
+          </label>
+
           <button
-            type="button"
-            onClick={() => videoInputRef.current?.click()}
-            className="w-full py-2.5 px-4 bg-[#ffce00] hover:bg-[#ebd200] rounded-full text-xs font-bold text-black flex items-center justify-center gap-2 cursor-pointer"
+            onClick={() => setShowImagePicker(false)}
+            className="p-1.5 text-neutral-400 hover:text-white cursor-pointer shrink-0"
+            aria-label={t('Close')}
           >
-            <Upload className="w-4 h-4" />
-            <span>{t('Choose Video File from Device')}</span>
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
