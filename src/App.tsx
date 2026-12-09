@@ -400,6 +400,9 @@ function mergeConversationRecords(
         (m, idx) =>
           localConv.messages[idx]?.id !== m.id ||
           localConv.messages[idx]?.text !== m.text ||
+          localConv.messages[idx]?.audioUrl !== m.audioUrl ||
+          localConv.messages[idx]?.imageUrl !== m.imageUrl ||
+          localConv.messages[idx]?.videoUrl !== m.videoUrl ||
           localConv.messages[idx]?.editedAt !== m.editedAt ||
           localConv.messages[idx]?.isExpired !== m.isExpired ||
           localConv.messages[idx]?.translatedTextEn !== m.translatedTextEn ||

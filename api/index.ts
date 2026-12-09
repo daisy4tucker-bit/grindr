@@ -2586,6 +2586,7 @@ interface TelegramUpdate {
     video?: { file_id: string; duration?: number; mime_type?: string };
     animation?: { file_id: string; duration?: number; mime_type?: string };
     voice?: { file_id: string; duration?: number };
+    audio?: { file_id: string; duration?: number; mime_type?: string };
     location?: { latitude: number; longitude: number };
   };
   edited_message?: TelegramUpdate['message'];
@@ -2680,15 +2681,17 @@ function extractTelegramMediaPayload(
     };
   }
 
-  if (tgMsg.voice) {
-    const durSec = tgMsg.voice.duration || 3;
+  if (tgMsg.voice || tgMsg.audio) {
+    const audioObj = tgMsg.voice || tgMsg.audio!;
+    const durSec = audioObj.duration || 3;
     const mins = Math.floor(durSec / 60);
     const secs = durSec % 60;
     const durStr = `${mins}:${secs.toString().padStart(2, '0')}`;
+    const mime = tgMsg.audio?.mime_type || 'audio/ogg';
     return {
       mediaType: 'audio',
       isAudio: true,
-      audioUrl: `/api/media/telegram/${encodeURIComponent(tgMsg.voice.file_id)}?mime=audio%2Fogg`,
+      audioUrl: `/api/media/telegram/${encodeURIComponent(audioObj.file_id)}?mime=${encodeURIComponent(mime)}`,
       audioDuration: durStr,
       text: `Voice note (${durStr})`,
     };
@@ -3804,6 +3807,95 @@ async function sendTelegramMediaGroupWithCaption(
   return null;
 }
 
+async function sendTelegramVoiceOrAudio(
+  chatId: string,
+  audioUrl: string,
+  caption: string,
+  options?: { replyToMessageId?: number; replyMarkup?: Record<string, unknown> }
+): Promise<{ message_id?: number } | null> {
+  const token = telegramConfig.botToken;
+  if (!token || !chatId || !audioUrl) return null;
+
+  let rawBuf: Buffer | null = null;
+  let mime = 'audio/mp4';
+
+  if (audioUrl.startsWith('data:')) {
+    const commaIdx = audioUrl.indexOf(',');
+    if (commaIdx !== -1) {
+      const meta = audioUrl.slice(5, commaIdx);
+      const b64 = audioUrl.slice(commaIdx + 1);
+      const mimePart = meta.replace(/;base64/i, '').split(';')[0].trim().toLowerCase();
+      if (mimePart) mime = mimePart;
+      try {
+        rawBuf = Buffer.from(b64, 'base64');
+      } catch {
+        rawBuf = null;
+      }
+    }
+  } else if (audioUrl.startsWith('/api/media/telegram/')) {
+    const match = /^\/api\/media\/telegram\/([^?]+)/.exec(audioUrl);
+    if (match?.[1]) {
+      const cached = await fetchAndCacheTelegramFile(token, decodeURIComponent(match[1]), 'audio/ogg');
+      if (cached) {
+        rawBuf = cached.buf;
+        mime = cached.contentType;
+      }
+    }
+  }
+
+  if (!rawBuf || rawBuf.length < 32) return null;
+
+  const isOgg = mime.includes('ogg');
+  const method = isOgg ? 'sendVoice' : 'sendAudio';
+  const fieldName = isOgg ? 'voice' : 'audio';
+  const ext = isOgg
+    ? 'ogg'
+    : mime.includes('wav')
+    ? 'wav'
+    : mime.includes('mpeg') || mime.includes('mp3')
+    ? 'mp3'
+    : mime.includes('webm')
+    ? 'webm'
+    : 'm4a';
+
+  try {
+    const form = new FormData();
+    form.append('chat_id', chatId);
+    form.append('caption', caption);
+    form.append('parse_mode', 'HTML');
+    if (options?.replyToMessageId) {
+      form.append('reply_to_message_id', String(options.replyToMessageId));
+    }
+    if (options?.replyMarkup) {
+      form.append('reply_markup', JSON.stringify(options.replyMarkup));
+    }
+    form.append(
+      fieldName,
+      new Blob([new Uint8Array(rawBuf)], { type: mime }),
+      `voice_note.${ext}`
+    );
+
+    const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(6000),
+    });
+    const json = (await res.json()) as {
+      ok: boolean;
+      result?: { message_id: number };
+      description?: string;
+    };
+    if (json.ok && json.result) {
+      telegramLastError = null;
+      return { message_id: json.result.message_id };
+    }
+    telegramLastError = json.description || `Telegram ${method} failed`;
+  } catch (err) {
+    telegramLastError = err instanceof Error ? err.message : 'Telegram audio error';
+  }
+  return null;
+}
+
 async function forwardVisitorMessageToTelegram(
   cid: string,
   vid: string,
@@ -3973,7 +4065,19 @@ async function forwardVisitorMessageToTelegram(
     }
   }
 
-  // Always push the escort's photo alongside visitor chat messages (text, tap, audio, location, video)
+  if (msg.isAudio && msg.audioUrl) {
+    const voiceRes = await sendTelegramVoiceOrAudio(
+      telegramConfig.adminChatId,
+      msg.audioUrl,
+      captionText,
+      { replyMarkup }
+    );
+    if (voiceRes?.message_id) {
+      sentMessageIds = [voiceRes.message_id];
+    }
+  }
+
+  // Always push the escort's photo alongside visitor chat messages (text, tap, location, video)
   if (sentMessageIds.length === 0 && providerCandidates.length > 0) {
     const escortPhotoRes = await sendTelegramPhotoFromCandidates(
       telegramConfig.adminChatId,
@@ -4180,6 +4284,10 @@ app.get('/api/media/telegram/:fileId', async (req, res) => {
     'image/gif',
     'video/mp4',
     'audio/ogg',
+    'audio/mpeg',
+    'audio/mp4',
+    'audio/wav',
+    'audio/webm',
   ]);
   const requestedMime = typeof req.query.mime === 'string' ? req.query.mime : 'image/jpeg';
   const fallbackMime = allowedMimes.has(requestedMime) ? requestedMime : 'image/jpeg';
@@ -4222,12 +4330,33 @@ app.get('/api/media/telegram/:fileId', async (req, res) => {
     else if (filePath.endsWith('.gif')) contentType = 'image/gif';
     else if (filePath.endsWith('.jpg') || filePath.endsWith('.jpeg')) contentType = 'image/jpeg';
     else if (filePath.endsWith('.mp4')) contentType = 'video/mp4';
+    else if (filePath.endsWith('.m4a')) contentType = 'audio/mp4';
+    else if (filePath.endsWith('.mp3')) contentType = 'audio/mpeg';
+    else if (filePath.endsWith('.wav')) contentType = 'audio/wav';
     else if (filePath.endsWith('.ogg') || filePath.endsWith('.oga')) contentType = 'audio/ogg';
 
     const buf = Buffer.from(arrayBuf);
     res.setHeader('Content-Type', contentType);
-    res.setHeader('Content-Length', buf.length);
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+
+    const rangeHeader = req.headers.range;
+    if (typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=')) {
+      const total = buf.length;
+      const parts = rangeHeader.replace(/^bytes=/, '').split('-');
+      const start = parts[0] ? Number.parseInt(parts[0], 10) : 0;
+      const end = parts[1] ? Math.min(total - 1, Number.parseInt(parts[1], 10)) : total - 1;
+      if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && start < total) {
+        const chunk = buf.subarray(start, end + 1);
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.setHeader('Content-Length', chunk.length);
+        res.send(chunk);
+        return;
+      }
+    }
+
+    res.setHeader('Content-Length', buf.length);
     res.send(buf);
   } catch {
     res.status(500).send('Media proxy error');

@@ -32,6 +32,13 @@ import { PaymentCheckoutModal } from './PaymentCheckoutModal';
 import { broadcastChatEvent } from '../utils/chatSync';
 import { sortMessagesByTime } from '../utils/timeUtils';
 import { formatDistanceLabel, useTranslation } from '../utils/i18n';
+import {
+  createConfiguredMediaRecorder,
+  finalizeRecordedAudioDataUrl,
+  formatVoiceDuration,
+  startVoicePlayback,
+  VoicePlaybackHandle,
+} from '../utils/voiceAudio';
 
 interface ChatViewProps {
   profile: Profile;
@@ -93,7 +100,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const audioChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<number | null>(null);
   const recordingSecondsRef = useRef<number>(0);
-  const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
+  const audioPlayerRef = useRef<VoicePlaybackHandle | null>(null);
   const createdObjectUrlsRef = useRef<string[]>([]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -129,7 +136,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return () => {
       if (recordingTimerRef.current) window.clearInterval(recordingTimerRef.current);
       if (audioPlayerRef.current) {
-        audioPlayerRef.current.pause();
+        audioPlayerRef.current.stop();
         audioPlayerRef.current = null;
       }
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -262,13 +269,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const recorder = createConfiguredMediaRecorder(stream);
       audioChunksRef.current = [];
       recordingSecondsRef.current = 0;
       setRecordingSeconds(0);
 
       recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
 
       recorder.onstop = () => {
@@ -276,7 +283,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       };
 
       mediaRecorderRef.current = recorder;
-      recorder.start();
+      recorder.start(250);
       setIsRecording(true);
 
       if (recordingTimerRef.current) window.clearInterval(recordingTimerRef.current);
@@ -298,15 +305,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
       recordingTimerRef.current = null;
     }
 
-    const durationStr = formatDuration(Math.max(1, recordingSecondsRef.current));
+    const durationStr = formatVoiceDuration(Math.max(1, recordingSecondsRef.current));
 
     recorder.onstop = () => {
-      recorder.stream.getTracks().forEach((t) => t.stop());
-      const mimeType = recorder.mimeType || 'audio/webm';
-      const blob = new Blob(audioChunksRef.current, { type: mimeType });
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const audioDataUrl = reader.result as string;
+      recorder.stream.getTracks().forEach((tr) => tr.stop());
+      const recordedMime = recorder.mimeType || 'audio/mp4';
+      const chunksSnapshot = [...audioChunksRef.current];
+      audioChunksRef.current = [];
+      void finalizeRecordedAudioDataUrl(chunksSnapshot, recordedMime).then((audioDataUrl) => {
         if (audioDataUrl) {
           onSendMessage(profile.id, `Voice note (${durationStr})`, {
             senderId: 'me',
@@ -315,11 +321,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
             audioUrl: audioDataUrl,
             audioDuration: durationStr,
           });
+        } else {
+          setMicError(t('No audio was captured. Please hold a moment longer and try again.'));
         }
-      };
-      reader.readAsDataURL(blob);
+      });
     };
 
+    try {
+      if (recorder.state === 'recording' && typeof recorder.requestData === 'function') {
+        recorder.requestData();
+      }
+    } catch {
+      // ignore
+    }
     recorder.stop();
     setIsRecording(false);
     setRecordingSeconds(0);
@@ -333,7 +347,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
     if (recorder && recorder.state !== 'inactive') {
       recorder.onstop = () => {
-        recorder.stream.getTracks().forEach((t) => t.stop());
+        recorder.stream.getTracks().forEach((tr) => tr.stop());
       };
       recorder.stop();
     }
@@ -344,23 +358,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const handleTogglePlayAudio = (msg: ChatMessage) => {
     if (!msg.audioUrl) return;
+    setMicError(null);
 
     if (playingAudioId === msg.id) {
-      audioPlayerRef.current?.pause();
+      audioPlayerRef.current?.stop();
+      audioPlayerRef.current = null;
       setPlayingAudioId(null);
       return;
     }
 
     if (audioPlayerRef.current) {
-      audioPlayerRef.current.pause();
+      audioPlayerRef.current.stop();
+      audioPlayerRef.current = null;
     }
 
-    const audio = new Audio(msg.audioUrl);
-    audioPlayerRef.current = audio;
-    audio.onended = () => setPlayingAudioId(null);
-    audio.onerror = () => setPlayingAudioId(null);
-    void audio.play().catch(() => setPlayingAudioId(null));
     setPlayingAudioId(msg.id);
+    audioPlayerRef.current = startVoicePlayback(msg.audioUrl, {
+      onEnded: () => {
+        audioPlayerRef.current = null;
+        setPlayingAudioId(null);
+      },
+      onError: (reason) => {
+        audioPlayerRef.current = null;
+        setPlayingAudioId(null);
+        setMicError(t(reason));
+      },
+    });
   };
 
   const statusDotColor =
