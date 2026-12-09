@@ -1381,7 +1381,7 @@ export default function App() {
     let inFlight = false;
 
     const pullAdminState = async () => {
-      if (cancelled || inFlight || (typeof document !== 'undefined' && document.hidden)) return;
+      if (cancelled || inFlight) return;
       inFlight = true;
       try {
         const adminState = await fetchServerChatState({ admin: true, realtime: true });
@@ -1415,9 +1415,18 @@ export default function App() {
 
     void pullAdminState();
     const intervalId = window.setInterval(pullAdminState, 500);
+
+    const onWake = () => {
+      void pullAdminState();
+    };
+    window.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+
     return () => {
       cancelled = true;
       window.clearInterval(intervalId);
+      window.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
     };
   }, [isAdminConsoleOpen, isAdminAuthenticated]);
 

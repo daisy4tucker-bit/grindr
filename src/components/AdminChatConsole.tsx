@@ -1457,19 +1457,19 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
             </div>
 
             <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-              {authNeedsSetup ? 'Initialize Admin Passcode' : 'Provider Absence Dispatch Desk'}
+              {authNeedsSetup ? 'Initialize Admin Passcode' : 'Admin Desk'}
             </h2>
             <p className="text-xs text-neutral-400 mt-1 max-w-xs mx-auto leading-relaxed">
               {authNeedsSetup
-                ? 'Set a strong operator passcode (8+ characters) or sign in with your verified Google admin account.'
-                : 'Authorized admin area to manage live profiles, isolated visitor threads, and provider replies.'}
+                ? 'Set a strong admin passcode (8+ characters) or sign in with your verified Google admin account.'
+                : 'Authorized admin area to manage live profiles, visitor threads, and responses.'}
             </p>
           </div>
 
           <form onSubmit={handleAdminLogin} autoComplete="off" className="space-y-4">
             <div>
               <label className="text-[11px] font-black uppercase tracking-wider text-neutral-300 block mb-1.5">
-                Operator Username / ID
+                Admin Username / ID
               </label>
               <div className="relative">
                 <User className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -1538,8 +1538,8 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                   : authBusy
                   ? 'Verifying...'
                   : authNeedsSetup
-                  ? 'Claim & Unlock Dispatch Desk'
-                  : 'Unlock Admin Dispatch Desk'}
+                  ? 'Claim & Unlock Admin Desk'
+                  : 'Unlock Admin Desk'}
               </span>
             </button>
           </form>
@@ -1603,13 +1603,12 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   return (
     <div className="fixed inset-0 h-[100dvh] z-[60] bg-[#09090c] text-neutral-100 flex flex-col font-sans select-none overflow-hidden">
       {/* 1. TOP SECURE DISPATCH HEADER */}
-      <header className="px-3 sm:px-4 py-2 sm:py-2.5 bg-[#121216] border-b border-white/10 flex items-center justify-between shrink-0 z-20 gap-2">
+      <header className={`${mobileChatView === 'chat' && mainTab === 'chats' ? 'hidden md:flex' : 'flex'} px-3 sm:px-4 py-2 sm:py-2.5 bg-[#121216] border-b border-white/10 items-center justify-between shrink-0 z-20 gap-2`}>
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 bg-amber-500/15 border border-amber-500/40 rounded-xl shrink-0">
             <Shield className="w-4 h-4 text-[#ffce00]" />
             <span className="text-[11px] sm:text-xs font-black text-[#ffce00] uppercase tracking-wider whitespace-nowrap">
-              <span className="sm:hidden">Admin Desk</span>
-              <span className="hidden sm:inline">Operator Dispatch</span>
+              Admin Desk
             </span>
           </div>
 
@@ -1725,7 +1724,7 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
       </header>
 
       {/* 2. SUB-NAVIGATION TOOLBAR */}
-      <div className="bg-[#141419] border-b border-white/10 px-3 sm:px-4 py-1.5 flex items-center justify-between shrink-0 overflow-x-auto no-scrollbar">
+      <div className={`${mobileChatView === 'chat' && mainTab === 'chats' ? 'hidden md:flex' : 'flex'} bg-[#141419] border-b border-white/10 px-3 sm:px-4 py-1.5 items-center justify-between shrink-0 overflow-x-auto no-scrollbar`}>
         <div className="flex items-center gap-1 sm:gap-2">
           <button
             onClick={() => setMainTab('chats')}
@@ -2153,8 +2152,8 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                 </div>
               </div>
 
-              {/* Stealth Reply Banner */}
-              <div className="px-4 py-2 bg-gradient-to-r from-emerald-950/40 via-emerald-900/20 to-transparent border-b border-emerald-500/20 flex items-center justify-between gap-2 flex-wrap text-xs text-emerald-300 shrink-0">
+              {/* Stealth Reply Banner - Desktop only */}
+              <div className="hidden sm:flex px-4 py-2 bg-gradient-to-r from-emerald-950/40 via-emerald-900/20 to-transparent border-b border-emerald-500/20 items-center justify-between gap-2 flex-wrap text-xs text-emerald-300 shrink-0">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>
@@ -2176,8 +2175,8 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                 </div>
               </div>
 
-              {/* 1-Click Canned Presets */}
-              <div className="px-4 py-2 bg-[#141419] border-b border-white/5 flex items-center gap-1.5 overflow-x-auto shrink-0">
+              {/* 1-Click Canned Presets - Desktop only */}
+              <div className="hidden sm:flex px-4 py-2 bg-[#141419] border-b border-white/5 items-center gap-1.5 overflow-x-auto shrink-0">
                 <span className="text-[11px] font-black text-amber-400 uppercase tracking-tight shrink-0 flex items-center gap-1">
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>1-Click:</span>
@@ -2201,8 +2200,8 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
               </div>
 
               {/* Messages Timeline */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
-                <div className="max-w-md mx-auto p-2.5 bg-black/40 border border-white/10 rounded-2xl text-center text-xs text-neutral-400">
+              <div className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3">
+                <div className="hidden sm:block max-w-md mx-auto p-2.5 bg-black/40 border border-white/10 rounded-2xl text-center text-xs text-neutral-400">
                   <p className="font-semibold text-neutral-300 flex items-center justify-center gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-amber-400" />
                     <span>Isolated Thread: {selectedVisitorLabel}</span>
@@ -2516,9 +2515,9 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
               )}
 
               {/* Composer Input Bar */}
-              <div className="p-3 bg-[#16161b] border-t border-white/10 shrink-0">
-                <div className="flex items-center gap-1.5 mb-2 overflow-x-auto pb-1">
-                  <span className="text-[11px] font-bold text-neutral-400 shrink-0">Tools:</span>
+              <div className="p-2.5 sm:p-3 bg-[#16161b] border-t border-white/10 shrink-0 pb-[max(0.65rem,env(safe-area-inset-bottom))]">
+                <div className="flex items-center gap-1 sm:gap-1.5 mb-2 overflow-x-auto no-scrollbar">
+                  <span className="hidden sm:inline text-[11px] font-bold text-neutral-400 shrink-0">Tools:</span>
 
                   <button
                     onClick={() =>
@@ -2529,38 +2528,41 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                         selectedThreadKey
                       )
                     }
-                    className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                    className="px-2.5 py-1.5 sm:py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                    title="Send Flame Tap"
                   >
-                    <Flame className="w-3 h-3 text-orange-500 fill-orange-500" />
-                    <span>Flame Tap</span>
+                    <Flame className="w-3.5 h-3.5 text-orange-500 fill-orange-500" />
+                    <span className="text-[11px]">Flame</span>
                   </button>
 
                   <button
                     onClick={() => setActiveMediaTab(activeMediaTab === 'photo' ? 'none' : 'photo')}
-                    className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                    className="px-2.5 py-1.5 sm:py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                    title="Send Photo"
                   >
-                    <ImageIcon className="w-3 h-3 text-amber-400" />
-                    <span>Photo</span>
+                    <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
+                    <span className="text-[11px]">Photo</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={isRecording ? handleStopAndSendAdminRecording : handleStartAdminRecording}
-                    className={`px-2 py-1 border rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0 ${
+                    className={`px-2.5 py-1.5 sm:py-1 border rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0 ${
                       isRecording
                         ? 'bg-red-600 border-red-500 text-white animate-pulse'
                         : 'bg-white/5 hover:bg-white/10 border-white/10 text-white'
                     }`}
+                    title={isRecording ? 'Stop recording' : 'Record Voice Note'}
                   >
-                    <Mic className="w-3 h-3 text-amber-400" />
-                    <span>{isRecording ? `Stop (${formatDurationStr(recordingSeconds)})` : 'Voice Note'}</span>
+                    <Mic className="w-3.5 h-3.5 text-amber-400" />
+                    <span className="text-[11px]">{isRecording ? `Stop (${formatDurationStr(recordingSeconds)})` : 'Voice'}</span>
                   </button>
 
                   {isRecording && (
                     <button
                       type="button"
                       onClick={handleCancelAdminRecording}
-                      className="px-2 py-1 bg-white/10 hover:bg-white/15 border border-white/10 rounded-lg text-[11px] font-bold text-neutral-300 cursor-pointer shrink-0"
+                      className="px-2 py-1 bg-white/10 hover:bg-white/15 border border-white/10 rounded-xl text-xs font-bold text-neutral-300 cursor-pointer shrink-0"
                     >
                       Cancel
                     </button>
@@ -2572,10 +2574,20 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                         'Here is my verified incall address & parking instructions - see you soon!'
                       )
                     }
-                    className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-lg text-[11px] font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                    className="px-2.5 py-1.5 sm:py-1 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-xs font-bold text-white flex items-center gap-1 cursor-pointer shrink-0"
+                    title="Send Incall Address Pin"
                   >
-                    <MapPin className="w-3 h-3 text-emerald-400" />
-                    <span>Address Pin</span>
+                    <MapPin className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="text-[11px]">Address</span>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveMediaTab(activeMediaTab === 'canned' ? 'none' : 'canned')}
+                    className="px-2.5 py-1.5 sm:py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                    title="Quick Canned Replies"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#ffce00]" />
+                    <span className="text-[11px]">Quick</span>
                   </button>
 
                   {onMarkConversationAsRead && (
@@ -2588,10 +2600,10 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
                           selectedThreadKey
                         )
                       }
-                      className="px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer ml-auto shrink-0"
+                      className="px-2.5 py-1.5 sm:py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer ml-auto shrink-0"
                     >
                       <CheckCheck className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Mark Read</span>
+                      <span className="hidden sm:inline text-[11px]">Mark Read</span>
                     </button>
                   )}
                 </div>
@@ -4323,6 +4335,79 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
           </div>
         )}
       </div>
+
+      {/* 4. MOBILE BOTTOM DOCK (Hidden when in active chat for maximum screen height) */}
+      {!(mainTab === 'chats' && mobileChatView === 'chat') && (
+        <nav
+          aria-label="Admin Navigation"
+          className="md:hidden bg-[#111115]/95 backdrop-blur-md border-t border-white/10 px-2 py-1 flex items-center justify-around shrink-0 z-30 pb-[max(0.45rem,env(safe-area-inset-bottom))]"
+        >
+          <button
+            type="button"
+            onClick={() => setMainTab('chats')}
+            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-colors relative cursor-pointer ${
+              mainTab === 'chats' ? 'text-[#ffce00]' : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <MessageSquare className="w-5 h-5" />
+            <span className="text-[10px] font-bold mt-0.5">Chats</span>
+            {totalUnreadAcrossAll > 0 && (
+              <span className="absolute top-0.5 right-1.5 px-1 py-0.2 rounded-full text-[9px] font-black bg-[#ffce00] text-black">
+                {totalUnreadAcrossAll}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMainTab('profiles')}
+            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-colors cursor-pointer ${
+              mainTab === 'profiles' ? 'text-[#ffce00]' : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Edit3 className="w-5 h-5" />
+            <span className="text-[10px] font-bold mt-0.5">Profiles</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMainTab('roster')}
+            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-colors cursor-pointer ${
+              mainTab === 'roster' ? 'text-[#ffce00]' : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <UserCheck className="w-5 h-5" />
+            <span className="text-[10px] font-bold mt-0.5">Roster</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMainTab('logins')}
+            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-colors relative cursor-pointer ${
+              mainTab === 'logins' ? 'text-[#ffce00]' : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <KeyRound className="w-5 h-5" />
+            <span className="text-[10px] font-bold mt-0.5">Logins</span>
+            {signInRecords.length > 0 && (
+              <span className="absolute top-0.5 right-1.5 px-1 py-0.2 rounded-full text-[9px] font-black bg-amber-400 text-black">
+                {signInRecords.length}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMainTab('settings')}
+            className={`flex flex-col items-center justify-center py-1 px-3 rounded-xl transition-colors cursor-pointer ${
+              mainTab === 'settings' ? 'text-[#ffce00]' : 'text-neutral-400 hover:text-white'
+            }`}
+          >
+            <Settings className="w-5 h-5" />
+            <span className="text-[10px] font-bold mt-0.5">Settings</span>
+          </button>
+        </nav>
+      )}
     </div>
   );
 };
