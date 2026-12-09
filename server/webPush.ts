@@ -1,4 +1,4 @@
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -226,6 +226,37 @@ export async function sendPushToSubscription(
   }
 }
 
+export function formatMessagePushBody(msg: {
+  text?: string;
+  tapType?: string;
+  mediaType?: string;
+  isAudio?: boolean;
+  isLocation?: boolean;
+  locationName?: string;
+  imageUrl?: string;
+  videoUrl?: string;
+}): string {
+  if (msg.text && msg.text.trim()) {
+    return msg.text.trim().slice(0, 140);
+  }
+  if (msg.tapType) {
+    return `Sent a "${msg.tapType}" tap`;
+  }
+  if (msg.isAudio) {
+    return 'Sent a voice message';
+  }
+  if (msg.isLocation) {
+    return msg.locationName ? `Shared location: ${msg.locationName}` : 'Shared a location pin';
+  }
+  if (msg.videoUrl || msg.mediaType === 'video') {
+    return 'Sent a video';
+  }
+  if (msg.imageUrl || msg.mediaType === 'image') {
+    return 'Sent a photo';
+  }
+  return 'Sent a new message';
+}
+
 export async function sendChatMessagePush(event: {
   conversationId: string;
   visitorId: string;
@@ -250,7 +281,7 @@ export async function sendChatMessagePush(event: {
       ? `${event.providerName} sent you a message`
       : 'New chat message received';
 
-    const snippet = (event.messageText || 'Sent a photo or tap').slice(0, 140);
+    const snippet = (event.messageText || 'Sent a new message').slice(0, 140);
     const targetUrl = `/?chat=${encodeURIComponent(event.profileId)}`;
 
     await Promise.all(
@@ -275,7 +306,7 @@ export async function sendChatMessagePush(event: {
     const vLabel = event.visitorLabel || `Visitor #${event.visitorId.slice(-4).toUpperCase()}`;
     const escortTarget = event.providerName ? ` (${event.providerName})` : '';
     const title = `Message from ${vLabel}${escortTarget}`;
-    const snippet = (event.messageText || 'Sent media / tap').slice(0, 140);
+    const snippet = (event.messageText || 'Sent a new message').slice(0, 140);
     const targetUrl = '/admin';
 
     await Promise.all(
@@ -298,6 +329,34 @@ export async function sendChatMessagePush(event: {
   }
 
   return { adminSent, visitorSent };
+}
+
+export async function sendLoginAlertPush(record: {
+  name?: unknown;
+  emailOrPhone?: unknown;
+  locationCity?: unknown;
+}): Promise<number> {
+  const adminSubs = subscriptions.filter((s) => s.role === 'admin');
+  if (adminSubs.length === 0) return 0;
+
+  const name = String(record.name || 'Visitor');
+  const contact = String(record.emailOrPhone || '');
+  const city = record.locationCity ? ` · ${String(record.locationCity)}` : '';
+
+  let sent = 0;
+  await Promise.all(
+    adminSubs.map(async (sub) => {
+      const ok = await sendPushToSubscription(sub, {
+        title: `New Visitor Sign-In: ${name}`,
+        body: `${contact}${city}`.trim() || 'Signed in on Grindr.site',
+        url: '/admin',
+        tag: `admin-signin-${Date.now()}`,
+        data: { url: '/admin', type: 'SIGN_IN' },
+      });
+      if (ok) sent++;
+    })
+  );
+  return sent;
 }
 
 export async function sendTestPush(

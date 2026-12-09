@@ -137,7 +137,7 @@ export function updateDocumentTitleBadge(unreadCount: number, isConsoleOpen: boo
   if (unreadCount > 0) {
     document.title = `(${unreadCount}) New Message${unreadCount === 1 ? '' : 's'} · Admin Desk`;
   } else {
-    document.title = `Admin Dispatch Desk · ${ORIGINAL_TITLE}`;
+    document.title = `Admin Desk · ${ORIGINAL_TITLE}`;
   }
 }
 
@@ -153,13 +153,11 @@ export async function requestDesktopNotificationPermission(): Promise<Notificati
   }
 }
 
-export function sendDesktopNotification(title: string, body: string): void {
+export function sendDesktopNotification(title: string, body: string, url: string = '/admin', tag?: string): void {
   if (typeof window === 'undefined' || !('Notification' in window)) return;
   if (Notification.permission !== 'granted') return;
   if (typeof document !== 'undefined' && !document.hidden) return;
-  try {
-    new Notification(title, { body });
-  } catch {
-    // Ignore notification restrictions inside iframes
-  }
+  void import('./webPushClient').then(({ showServiceWorkerNotification }) => {
+    void showServiceWorkerNotification(title, body, url, tag);
+  });
 }

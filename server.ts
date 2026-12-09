@@ -15,6 +15,16 @@ import {
   translateFromEnglishToLanguage,
   translateUiStringsBatch,
 } from './server/translation.ts';
+import {
+  formatMessagePushBody,
+  getActiveSubscriptionsCount,
+  getVapidPublicKey,
+  removeSubscription,
+  saveSubscription,
+  sendChatMessagePush,
+  sendLoginAlertPush,
+  sendTestPush,
+} from './server/webPush.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -3211,6 +3221,17 @@ function dispatchProviderReplyFromTelegram(
   // Sync to persistent Firestore for immediate cross-device web client delivery
   void syncMessageToFirestoreRest(target.conversationId, target.visitorId, target.profileId, storedMsg);
 
+  // Trigger Web Push notification to the visitor's subscribed browser/device
+  void sendChatMessagePush({
+    conversationId: target.conversationId,
+    visitorId: target.visitorId,
+    profileId: target.profileId,
+    senderRole: 'escort',
+    messageText: formatMessagePushBody(storedMsg),
+    providerName: target.providerName || getProviderName(target.profileId),
+    visitorLabel: existing.visitorLabel || target.visitorLabel,
+  });
+
   saveState();
   return storedMsg;
 }
@@ -4439,6 +4460,86 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // Web Push Notification API routes (VAPID + Service Worker PushManager)
+  app.get('/api/push/vapid-public-key', (_req, res) => {
+    res.json({ publicKey: getVapidPublicKey() });
+  });
+
+  app.get('/api/push/status', async (req, res) => {
+    const isAdmin = await isAdminRequestAsync(req);
+    const counts = getActiveSubscriptionsCount();
+    res.json({
+      enabled: true,
+      publicKey: getVapidPublicKey(),
+      counts: isAdmin ? counts : { visitor: counts.visitor },
+    });
+  });
+
+  app.post('/api/push/subscribe', async (req, res) => {
+    const { subscription, role, visitorId } = req.body || {};
+    if (
+      !subscription ||
+      typeof subscription.endpoint !== 'string' ||
+      !subscription.keys ||
+      typeof subscription.keys.p256dh !== 'string' ||
+      typeof subscription.keys.auth !== 'string'
+    ) {
+      res.status(400).json({ error: 'Valid PushSubscription with endpoint and keys is required' });
+      return;
+    }
+
+    const requestedRole: 'admin' | 'visitor' = role === 'admin' ? 'admin' : 'visitor';
+    if (requestedRole === 'admin') {
+      if (!(await isAdminRequestAsync(req))) {
+        res.status(401).json({ error: 'Unauthorized: admin authentication required for admin push alerts' });
+        return;
+      }
+    }
+
+    const cleanVisitorId =
+      requestedRole === 'visitor'
+        ? sanitizeIdPart(typeof visitorId === 'string' ? visitorId : 'visitor_default', 'visitor_default')
+        : undefined;
+
+    const record = saveSubscription({
+      endpoint: subscription.endpoint,
+      keys: {
+        p256dh: subscription.keys.p256dh,
+        auth: subscription.keys.auth,
+      },
+      role: requestedRole,
+      visitorId: cleanVisitorId,
+      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 300) : undefined,
+    });
+
+    res.json({ ok: true, id: record.id, role: record.role });
+  });
+
+  app.post('/api/push/unsubscribe', (req, res) => {
+    const { endpoint } = req.body || {};
+    if (!endpoint || typeof endpoint !== 'string') {
+      res.status(400).json({ error: 'endpoint is required' });
+      return;
+    }
+    const removed = removeSubscription(endpoint);
+    res.json({ ok: true, removed });
+  });
+
+  app.post('/api/push/test', async (req, res) => {
+    const { role, visitorId } = req.body || {};
+    const targetRole: 'admin' | 'visitor' = role === 'admin' ? 'admin' : 'visitor';
+    if (targetRole === 'admin' && !(await isAdminRequestAsync(req))) {
+      res.status(401).json({ error: 'Unauthorized: admin authentication required' });
+      return;
+    }
+    const cleanVisitorId =
+      targetRole === 'visitor' && typeof visitorId === 'string'
+        ? sanitizeIdPart(visitorId, 'visitor_default')
+        : undefined;
+    const result = await sendTestPush(targetRole, cleanVisitorId);
+    res.json(result);
+  });
+
   // Scoped state: visitors only receive their own visitorId conversations + public profiles/statuses;
   // Admin receives all conversations keyed by conversationId, signInRecords, reports, etc.
   app.get('/api/chat/state', async (req, res) => {
@@ -4699,6 +4800,17 @@ async function startServer() {
       });
 
       void syncMessageToFirestoreRest(cid, vid, profileId, storedMsg);
+
+      // Dispatch instant Web Push Notification to admin or visitor devices
+      void sendChatMessagePush({
+        conversationId: cid,
+        visitorId: vid,
+        profileId,
+        senderRole: resolvedRole === 'escort' ? 'escort' : 'visitor',
+        messageText: formatMessagePushBody(storedMsg),
+        providerName: typeof providerName === 'string' && providerName ? providerName : getProviderName(profileId),
+        visitorLabel: existing.visitorLabel || label,
+      });
 
       if (resolvedRole !== 'escort') {
         const hintLang = bodyLangNorm || existing.visitorLanguage;
@@ -4986,6 +5098,7 @@ async function startServer() {
         visitorId: enrichedRecord.visitorId,
       });
       void forwardSignInToTelegram(enrichedRecord);
+      void sendLoginAlertPush(enrichedRecord);
     }
     res.json({ ok: true, signInRecord: enrichedRecord });
   });
