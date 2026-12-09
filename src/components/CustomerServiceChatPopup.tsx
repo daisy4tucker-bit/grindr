@@ -189,8 +189,11 @@ export const CustomerServiceChatPopup: React.FC<CustomerServiceChatPopupProps> =
     <div
       role="dialog"
       aria-label={t('24/7 Support Real-Time Chat')}
-      className={`fixed ${positionClass} z-[60] w-[calc(100vw-1.5rem)] sm:w-[400px] h-[min(74dvh,560px)] rounded-3xl bg-black border border-[#ffce00]/55 shadow-[0_24px_70px_rgba(0,0,0,0.92)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-200`}
+      className={`fixed ${positionClass} z-[60] w-[calc(100vw-1.5rem)] sm:w-[410px] h-[min(76dvh,580px)] rounded-[28px] bg-gradient-to-b from-[#14120c] via-[#09090b] to-[#040405] border-2 border-[#0fb4c3] shadow-[0_24px_80px_rgba(15,180,195,0.35)] overflow-hidden flex flex-col animate-in fade-in slide-in-from-bottom-5 duration-250`}
     >
+      {/* Unique Cyber-Turquoise Top Glow Bar */}
+      <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-transparent via-[#0fb4c3] to-transparent opacity-80 pointer-events-none" />
+
       {planBanner && (
         <div className="px-3.5 py-2 bg-[#ffce00]/12 border-b border-[#ffce00]/30 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
