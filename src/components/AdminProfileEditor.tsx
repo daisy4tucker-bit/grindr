@@ -17,6 +17,7 @@ import {
   Sparkles,
   Save,
   Dices,
+  ExternalLink,
 } from 'lucide-react';
 import { Profile, AvailabilityStatus } from '../types';
 import {
@@ -1122,6 +1123,44 @@ export const AdminProfileEditor: React.FC<AdminProfileEditorProps> = ({
                   >
                     Offline
                   </button>
+                </div>
+
+                {/* Direct Profile Link */}
+                <div className="p-2.5 bg-black/50 border border-white/10 rounded-xl space-y-1.5">
+                  <div className="flex items-center justify-between text-[10px]">
+                    <span className="font-bold text-neutral-400">Direct Profile Link</span>
+                    <a
+                      href={`/?profile=${p.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#ffce00] hover:underline font-bold flex items-center gap-1"
+                    >
+                      <span>Open</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      readOnly
+                      value={`${window.location.origin}/?profile=${p.id}`}
+                      className="w-full bg-black/60 border border-white/10 rounded-lg px-2 py-1 text-[11px] font-mono text-amber-300 select-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const link = `${window.location.origin}/?profile=${p.id}`;
+                        if (navigator?.clipboard) {
+                          void navigator.clipboard.writeText(link).then(() => {
+                            showSuccessToast(`Copied direct link for ${p.name}`);
+                          });
+                        }
+                      }}
+                      className="px-2.5 py-1 bg-white/10 hover:bg-white/15 text-white font-bold text-[11px] rounded-lg cursor-pointer shrink-0"
+                    >
+                      Copy
+                    </button>
+                  </div>
                 </div>
 
                 {/* Action Row */}

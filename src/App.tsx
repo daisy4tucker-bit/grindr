@@ -743,7 +743,7 @@ export default function App() {
   const isCustomerServiceOpenRef = useRef(isCustomerServiceOpen);
   isCustomerServiceOpenRef.current = isCustomerServiceOpen;
 
-  // Visitor Location Access - Strictly required before revealing any escort profiles
+  // Visitor Location Access - Optional GPS or voluntary city/no-location browse
   const [visitorLocationStatus, setVisitorLocationStatus] = useState<
     'prompt' | 'requesting' | 'granted' | 'denied' | 'unavailable'
   >(() => {
@@ -757,6 +757,86 @@ export default function App() {
     }
     return 'prompt';
   });
+
+  const [locationGateBypassed, setLocationGateBypassed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('grindr_visitor_location_bypassed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [showManualCityBox, setShowManualCityBox] = useState(false);
+  const [manualCityInput, setManualCityInput] = useState(() => {
+    try {
+      return localStorage.getItem('grindr_visitor_city') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const handleManualCitySubmit = (e?: React.FormEvent, presetCity?: string) => {
+    if (e) e.preventDefault();
+    const chosenCity = (presetCity ?? manualCityInput).trim().slice(0, 80);
+    if (!chosenCity) return;
+    setManualCityInput(chosenCity);
+    try {
+      localStorage.setItem('grindr_visitor_city', chosenCity);
+      localStorage.setItem('grindr_visitor_location_bypassed', '1');
+    } catch {
+      /* ignore */
+    }
+    setLocationGateBypassed(true);
+
+    const updatedSession = getOrCreateVisitorSession();
+    const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const dateNow = new Date().toLocaleDateString([], {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    const referral = getStoredReferralAttribution();
+    const newRecord: SignInRecord = {
+      id: `sig_${Date.now().toString(36)}`,
+      visitorId: updatedSession.visitorId,
+      visitorNumber: Math.floor(Math.random() * 90000 + 10000),
+      provider: 'Manual City',
+      isReturning: false,
+      visitCount: 1,
+      name: updatedSession.visitorLabel,
+      emailOrPhone: `${updatedSession.visitorId}@grindr.site`,
+      authMethod: 'email',
+      locationCity: chosenCity,
+      locationStatus: 'unavailable',
+      timestamp: `${dateNow} at ${timeNow}`,
+      dateFormatted: `${dateNow} ${timeNow}`,
+      userAgent: navigator.userAgent,
+      referralSource: referral.source,
+      referralMedium: referral.medium,
+      referralCampaign: referral.campaign,
+      referrerUrl: referral.referrer,
+      status: 'active',
+    };
+    setSignInRecords((prev) => [
+      newRecord,
+      ...prev.filter((r) => r.visitorId !== updatedSession.visitorId),
+    ]);
+    void saveSignInRecordToFirestore(newRecord).catch(() => {});
+    broadcastChatEvent({
+      type: 'SIGN_IN',
+      visitorId: updatedSession.visitorId,
+      visitorLabel: updatedSession.visitorLabel,
+      signInRecord: newRecord,
+    });
+  };
+
+  const handleContinueWithoutLocation = () => {
+    try {
+      localStorage.setItem('grindr_visitor_location_bypassed', '1');
+    } catch {
+      /* ignore */
+    }
+    setLocationGateBypassed(true);
+  };
 
   const locationCaptureInFlightRef = useRef(false);
   const locationRequestSeqRef = useRef(0);
@@ -2663,10 +2743,10 @@ export default function App() {
           onBackToHome={() => setViewMode('web')}
           onOpenInfo={(type) => setInfoModalType(type)}
         />
-      ) : visitorLocationStatus !== 'granted' ? (
+      ) : visitorLocationStatus !== 'granted' && !locationGateBypassed ? (
         !isAdminConsoleOpen ? (
           <div className="min-h-screen bg-[#0b0b0c] flex items-center justify-center p-4">
-            <div className="max-w-md w-full bg-[#141419] border border-[#ffce00]/40 rounded-3xl p-6 sm:p-8 shadow-2xl text-center space-y-6">
+            <div className="max-w-md w-full bg-[#141419] border border-[#ffce00]/40 rounded-3xl p-6 sm:p-8 shadow-2xl text-center space-y-5">
               <div className="flex justify-end -mt-1 -mr-1">
                 <LanguageSelector variant="compact" align="right" />
               </div>
@@ -2688,10 +2768,10 @@ export default function App() {
                 </h2>
                 <p className="text-xs text-neutral-400 leading-relaxed">
                   {visitorLocationStatus === 'denied'
-                    ? t('Location access was blocked. Please allow location permission in your browser site settings (click the lock or location icon in the address bar), then tap Allow Location below.')
+                    ? t('Location access was blocked. Allow GPS in your browser settings, or enter your city manually / continue without location below.')
                     : visitorLocationStatus === 'unavailable'
-                    ? t('We could not detect your location yet. Please make sure location services are enabled on your device and try again.')
-                    : t('Grindr requires your location to display nearby profiles, live radar distance, and active connections in your area.')}
+                    ? t('We could not detect your location automatically. Try again, enter your city manually, or continue without location.')
+                    : t('Allow location to view live nearby distances, or browse privately by entering a city or continuing without location.')}
                 </p>
               </div>
 
@@ -2716,6 +2796,16 @@ export default function App() {
                     </svg>
                     <span>{t('Allow Location & View Profiles')}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={handleContinueWithoutLocation}
+                    className="w-full py-3 bg-[#1c1c24] hover:bg-[#252530] text-neutral-200 hover:text-white font-bold text-xs rounded-2xl border border-white/15 cursor-pointer transition-colors flex items-center justify-center gap-2"
+                  >
+                    <svg className="w-4 h-4 text-[#ffce00]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span>{t('Continue Without Location')}</span>
+                  </button>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -2728,6 +2818,68 @@ export default function App() {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
                     </svg>
                     <span>{t('Allow Location & View Profiles')}</span>
+                  </button>
+
+                  {!showManualCityBox ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowManualCityBox(true)}
+                      className="w-full py-3 bg-white/5 hover:bg-white/10 text-neutral-200 hover:text-white font-bold text-xs rounded-2xl border border-white/10 cursor-pointer transition-colors flex items-center justify-center gap-2"
+                    >
+                      <svg className="w-4 h-4 text-[#ffce00]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                      </svg>
+                      <span>{t('Enter City or Area (No GPS)')}</span>
+                    </button>
+                  ) : (
+                    <form
+                      onSubmit={(e) => handleManualCitySubmit(e)}
+                      className="p-3 bg-black/50 border border-white/15 rounded-2xl space-y-2.5 text-left"
+                    >
+                      <div className="flex items-center justify-between">
+                        <label className="text-[11px] font-bold text-neutral-300">
+                          {t('Your City or Neighborhood')}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setShowManualCityBox(false)}
+                          className="text-[11px] text-neutral-500 hover:text-white cursor-pointer"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={manualCityInput}
+                          onChange={(e) => setManualCityInput(e.target.value)}
+                          placeholder={t('e.g. Miami, Brooklyn, Downtown...')}
+                          className="flex-1 min-w-0 bg-[#141419] border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-[#ffce00]"
+                          autoFocus
+                        />
+                        <button
+                          type="submit"
+                          disabled={!manualCityInput.trim()}
+                          className="px-3.5 py-2 bg-[#ffce00] disabled:opacity-40 text-black font-black text-xs rounded-xl cursor-pointer shrink-0"
+                        >
+                          {t('Go')}
+                        </button>
+                      </div>
+                      <p className="text-[10px] text-neutral-500">
+                        {t('Only the area you type is shared — no device GPS tracking is used.')}
+                      </p>
+                    </form>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleContinueWithoutLocation}
+                    className="w-full py-3 bg-[#1c1c24] hover:bg-[#252530] text-neutral-200 hover:text-white font-bold text-xs rounded-2xl border border-white/15 cursor-pointer transition-colors flex items-center justify-center gap-2"
+                  >
+                    <svg className="w-4 h-4 text-[#ffce00]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span>{t('Continue Without Location')}</span>
                   </button>
                 </div>
               )}
