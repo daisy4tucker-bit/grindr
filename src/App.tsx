@@ -685,6 +685,7 @@ export default function App() {
     if (match) {
       appliedDeepLinkProfileRef.current = true;
       setViewMode('web');
+      setLocationGateBypassed(true);
       setActiveProfileModal(match);
     }
   }, [profiles]);
@@ -1098,14 +1099,14 @@ export default function App() {
 
   // Preload & pre-decode all visible profile cards + albums immediately after location permission is granted
   useEffect(() => {
-    if (visitorLocationStatus !== 'granted' && !isAdminConsoleOpen) return;
+    if (visitorLocationStatus !== 'granted' && !locationGateBypassed && !isAdminConsoleOpen) return;
     preloadProfileCatalog(profiles);
-  }, [profiles, visitorLocationStatus, isAdminConsoleOpen]);
+  }, [profiles, visitorLocationStatus, locationGateBypassed, isAdminConsoleOpen]);
 
   useEffect(() => {
-    if (visitorLocationStatus !== 'granted' && !isAdminConsoleOpen) return;
+    if (visitorLocationStatus !== 'granted' && !locationGateBypassed && !isAdminConsoleOpen) return;
     preloadConversationMedia(isAdminConsoleOpen ? adminConversations : visitorConversations);
-  }, [visitorConversations, adminConversations, visitorLocationStatus, isAdminConsoleOpen]);
+  }, [visitorConversations, adminConversations, visitorLocationStatus, locationGateBypassed, isAdminConsoleOpen]);
 
   // Hydrate visitor-scoped state & live public catalog on boot
   useEffect(() => {
@@ -2933,7 +2934,7 @@ export default function App() {
         />
       )}
 
-      {activeProfileModal && visitorLocationStatus === 'granted' && (
+      {activeProfileModal && (visitorLocationStatus === 'granted' || locationGateBypassed) && (
         <ProfileModal
           profile={activeProfileModal}
           defaultReviewerName={myProfile.name !== 'Member' ? myProfile.name : ''}
@@ -3026,7 +3027,9 @@ export default function App() {
         />
       )}
 
-      {!isAdminConsoleOpen && (viewMode === 'login' || (viewMode === 'web' && visitorLocationStatus === 'granted')) && (
+      {!isAdminConsoleOpen &&
+        (viewMode === 'login' ||
+          (viewMode === 'web' && (visitorLocationStatus === 'granted' || locationGateBypassed))) && (
         <CustomerServiceChatPopup
           isOpen={isCustomerServiceOpen}
           hasMobileBottomNav={viewMode === 'web'}

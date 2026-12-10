@@ -31,6 +31,7 @@ import {
   UserX,
   Info,
   Calendar,
+  Maximize2,
 } from 'lucide-react';
 import { Profile, ProfileReview, ChatMessage, TapType } from '../types';
 import { computeRatingSummary } from '../data/profileReviews';
@@ -120,6 +121,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   hasPremiumAccess = false,
 }) => {
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [isFullPhotoOpen, setIsFullPhotoOpen] = useState(false);
   const [tapSentMessage, setTapSentMessage] = useState<string | null>(null);
   const [isScrolledPastPhoto, setIsScrolledPastPhoto] = useState(false);
 
@@ -149,6 +151,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   useEffect(() => {
     setActivePhotoIdx(0);
+    setIsFullPhotoOpen(false);
     setIsScrolledPastPhoto(false);
     setConfirmBlock(false);
     setShowOriginalBio(false);
@@ -727,6 +730,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                             decoding={isVisible ? 'sync' : 'async'}
                             fetchPriority={isVisible ? 'high' : 'auto'}
                             referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src = '/assets/images/portrait_alei_main.jpg';
+                            }}
                             className={`absolute inset-0 w-full h-full object-cover object-top ${
                               isVisible ? 'opacity-100 z-[1]' : 'opacity-0 pointer-events-none z-0'
                             }`}
@@ -833,6 +839,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       <ChevronRight className="w-5 h-5" />
                     </button>
                   </>
+                )}
+
+                {!isLockSlide && currentMedia.type === 'image' && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsFullPhotoOpen(true);
+                    }}
+                    className="absolute top-14 right-3.5 z-20 px-2.5 py-1.5 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-sm border border-white/20 flex items-center gap-1.5 text-[11px] font-bold text-white shadow-lg transition-all cursor-pointer"
+                    aria-label={t('View full photo')}
+                    title={t('View full photo')}
+                  >
+                    <Maximize2 className="w-3.5 h-3.5 text-[#ffce00]" />
+                    <span>{t('Full Photo')}</span>
+                  </button>
                 )}
               </div>
 
@@ -961,19 +983,24 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
               {/* ALBUM Thumbnail Strip with Private Lock Badge directly after last picture */}
               {mediaItems.length > 0 && (
-                <div className="px-4 py-3.5 bg-[#111114] border-b border-white/10 flex items-center gap-3 overflow-x-auto no-scrollbar">
-                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-neutral-300 shrink-0">
-                    <Camera className="w-3.5 h-3.5 text-[#ffce00]" />
-                    <span>
-                      {t('Album').toUpperCase()} ({mediaItems.length})
-                    </span>
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[9px] font-black text-[#ffce00]">
-                      <Lock className="w-2.5 h-2.5" />
-                      <span>+1 {t('PRIVATE').toUpperCase()}</span>
+                <div className="px-4 py-3.5 bg-[#111114] border-b border-white/10 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase text-neutral-300">
+                      <Camera className="w-3.5 h-3.5 text-[#ffce00]" />
+                      <span>
+                        {t('Album').toUpperCase()} ({mediaItems.length})
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[9px] font-black text-[#ffce00]">
+                        <Lock className="w-2.5 h-2.5" />
+                        <span>+1 {t('PRIVATE').toUpperCase()}</span>
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-neutral-400 font-medium">
+                      {t('Tap any photo to view')}
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
                     {/* All public album photos are 100% visible and unblurred */}
                     {mediaItems.map((item, idx) => {
                       const isActive = activePhotoIdx === idx;
@@ -994,10 +1021,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                           onClick={() => {
                             setActivePhotoIdx(idx);
                           }}
-                          className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden shrink-0 transition-all cursor-pointer ${
+                          className={`relative w-16 h-16 sm:w-18 sm:h-18 rounded-xl overflow-hidden shrink-0 transition-all cursor-pointer ${
                             isActive
                               ? 'border-2 border-[#ffce00] shadow-[0_0_12px_rgba(255,206,0,0.3)] ring-1 ring-[#ffce00]'
-                              : 'border border-white/15 opacity-75 hover:opacity-100'
+                              : 'border border-white/15 opacity-85 hover:opacity-100'
                           }`}
                           aria-label={`${t('Select media')} ${idx + 1}`}
                         >
@@ -1005,6 +1032,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                             src={item.type === 'video' ? item.thumbnail || profile.image : item.url}
                             alt={`${profile.name} ${thumbLabel}`}
                             referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).src = '/assets/images/portrait_alei_main.jpg';
+                            }}
                             className="w-full h-full object-cover object-top"
                           />
                           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent py-0.5 text-center">
@@ -1022,7 +1052,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       onClick={() => {
                         setActivePhotoIdx(mediaItems.length);
                       }}
-                      className={`relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden shrink-0 transition-all cursor-pointer group ${
+                      className={`relative w-16 h-16 sm:w-18 sm:h-18 rounded-xl overflow-hidden shrink-0 transition-all cursor-pointer group ${
                         activePhotoIdx === mediaItems.length
                           ? 'border-2 border-[#ffce00] shadow-[0_0_14px_rgba(255,206,0,0.45)] ring-2 ring-[#ffce00]/40'
                           : 'border border-amber-500/40 hover:border-[#ffce00] bg-black/70'
@@ -1034,6 +1064,9 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                         src={profile.image}
                         alt={`${profile.name} ${t('Private Album')}`}
                         referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = '/assets/images/portrait_alei_main.jpg';
+                        }}
                         className="w-full h-full object-cover object-top filter blur-[3px] brightness-40 group-hover:brightness-50 transition-all"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/60 flex flex-col items-center justify-center gap-0.5 p-1">
@@ -1047,6 +1080,53 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     </button>
                   </div>
                 </div>
+              )}
+
+              {/* HEADLINE & BIO (Visible immediately below album) */}
+              {(profile.headline || profile.bio || profile.rates) && (
+                <section className="px-4 py-4 bg-[#111114] border-b border-white/10 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase">
+                      {t('About Me')}
+                    </h3>
+                    <div className="flex items-center gap-2">
+                      {language !== 'en' && (isTranslatingText(profile.bio) || isTranslatingText(profile.headline)) && (
+                        <span className="text-[10.5px] font-medium text-[#ffce00] animate-pulse">
+                          {t('Translating...')}
+                        </span>
+                      )}
+                      {language !== 'en' && (profile.bio || profile.headline) && (
+                        <button
+                          type="button"
+                          onClick={() => setShowOriginalBio((prev) => !prev)}
+                          className="text-[10.5px] font-semibold text-neutral-400 hover:text-white underline underline-offset-2 cursor-pointer"
+                        >
+                          {showOriginalBio ? t('Show Translation') : t('Show Original')}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {profile.headline && (
+                    <h4 className="text-[17px] font-bold text-white leading-snug">
+                      {showOriginalBio ? profile.headline : t(profile.headline)}
+                    </h4>
+                  )}
+                  {profile.bio && (
+                    <p className="text-[14px] leading-relaxed text-neutral-300 whitespace-pre-line">
+                      {showOriginalBio ? profile.bio : t(profile.bio)}
+                    </p>
+                  )}
+                  {profile.rates && (
+                    <div className="pt-1.5">
+                      <div className="bg-[#1a1a1d] border border-white/10 rounded-xl px-3.5 py-2.5 text-[13px] text-[#ffce00] font-semibold">
+                        {t('Rates')}:{' '}
+                        <span className="text-white font-medium">
+                          {showOriginalBio ? profile.rates : t(profile.rates)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </section>
               )}
 
               {/* SEND A TAP 5-Column Grid */}
@@ -1083,52 +1163,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
               {/* Stacked Profile Sections */}
               <div className="px-4 pt-4 pb-8 space-y-6 bg-[#111114]">
-                {/* HEADLINE & BIO */}
-                {(profile.headline || profile.bio || profile.rates) && (
-                  <section className="space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <h3 className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase">
-                        {t('About Me')}
-                      </h3>
-                      <div className="flex items-center gap-2">
-                        {language !== 'en' && (isTranslatingText(profile.bio) || isTranslatingText(profile.headline)) && (
-                          <span className="text-[10.5px] font-medium text-[#ffce00] animate-pulse">
-                            {t('Translating...')}
-                          </span>
-                        )}
-                        {language !== 'en' && (profile.bio || profile.headline) && (
-                          <button
-                            type="button"
-                            onClick={() => setShowOriginalBio((prev) => !prev)}
-                            className="text-[10.5px] font-semibold text-neutral-400 hover:text-white underline underline-offset-2 cursor-pointer"
-                          >
-                            {showOriginalBio ? t('Show Translation') : t('Show Original')}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    {profile.headline && (
-                      <h4 className="text-[17px] font-bold text-white leading-snug">
-                        {showOriginalBio ? profile.headline : t(profile.headline)}
-                      </h4>
-                    )}
-                    {profile.bio && (
-                      <p className="text-[14px] leading-relaxed text-neutral-300 whitespace-pre-line">
-                        {showOriginalBio ? profile.bio : t(profile.bio)}
-                      </p>
-                    )}
-                    {profile.rates && (
-                      <div className="pt-1.5">
-                        <div className="bg-[#1a1a1d] border border-white/10 rounded-xl px-3.5 py-2.5 text-[13px] text-[#ffce00] font-semibold">
-                          {t('Rates')}:{' '}
-                          <span className="text-white font-medium">
-                            {showOriginalBio ? profile.rates : t(profile.rates)}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                  </section>
-                )}
 
                 {/* MY TAGS */}
                 {mergedTags.length > 0 && (
@@ -1656,6 +1690,77 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </>
         )}
       </div>
+
+      {/* Fullscreen Uncropped Photo Lightbox */}
+      {isFullPhotoOpen && !isLockSlide && currentMedia.type === 'image' && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/95 flex items-center justify-center p-4"
+          onClick={(e) => {
+            e.stopPropagation();
+            setIsFullPhotoOpen(false);
+          }}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsFullPhotoOpen(false);
+            }}
+            className="absolute top-4 right-4 z-20 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center cursor-pointer"
+            aria-label={t('Close')}
+          >
+            <X className="w-6 h-6" />
+          </button>
+
+          {mediaItems.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const prevIdx = activePhotoIdx > 0 ? activePhotoIdx - 1 : mediaItems.length - 1;
+                  setActivePhotoIdx(prevIdx);
+                }}
+                className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-black/70 hover:bg-black/90 border border-white/20 text-white flex items-center justify-center cursor-pointer"
+                aria-label={t('Previous photo')}
+              >
+                <ChevronLeft className="w-6 h-6" />
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const nextIdx = (activePhotoIdx + 1) % mediaItems.length;
+                  setActivePhotoIdx(nextIdx);
+                }}
+                className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-11 h-11 rounded-full bg-black/70 hover:bg-black/90 border border-white/20 text-white flex items-center justify-center cursor-pointer"
+                aria-label={t('Next photo')}
+              >
+                <ChevronRight className="w-6 h-6" />
+              </button>
+            </>
+          )}
+
+          <div
+            className="relative max-w-3xl max-h-[88dvh] flex flex-col items-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <img
+              src={currentMedia.url}
+              alt={`${profile.name} ${activePhotoIdx + 1}`}
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                (e.target as HTMLImageElement).src = '/assets/images/portrait_alei_main.jpg';
+              }}
+              className="max-h-[82dvh] w-auto max-w-full object-contain rounded-2xl shadow-2xl"
+            />
+            <span className="mt-3 text-xs font-bold text-neutral-300 tabular-nums">
+              {profile.name} · {activePhotoIdx + 1} / {mediaItems.length}
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
