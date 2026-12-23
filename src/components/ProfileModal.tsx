@@ -34,6 +34,7 @@ import {
   Maximize2,
   Link2,
   Check,
+  Zap,
 } from 'lucide-react';
 import { Profile, ProfileReview, ChatMessage, TapType } from '../types';
 import { computeRatingSummary } from '../data/profileReviews';
@@ -48,6 +49,7 @@ import {
 } from '../utils/profileUtils';
 import { preloadProfileGallery } from '../utils/imagePreloader';
 import { VisitorReplyAlertsCard } from './VisitorReplyAlertsCard';
+import { buildResponseCue, ResponseMetricsPayload } from '../utils/responseMetrics';
 
 interface ProfileModalProps {
   profile: Profile | null;
@@ -70,6 +72,7 @@ interface ProfileModalProps {
   ) => void;
   onOpenUnlimited?: () => void;
   hasPremiumAccess?: boolean;
+  responseMetrics?: ResponseMetricsPayload | null;
 }
 
 const REPORT_REASONS = [
@@ -122,6 +125,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onAddReview,
   onOpenUnlimited,
   hasPremiumAccess = false,
+  responseMetrics = null,
 }) => {
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [isFullPhotoOpen, setIsFullPhotoOpen] = useState(false);
@@ -815,39 +819,49 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                       {isProfilePhotoVerified(profile) && <IdVerifiedBadge variant="inline" />}
                     </div>
 
-                    <div className="flex items-center gap-2.5 text-[12.5px] mt-1 flex-wrap drop-shadow">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${
-                            profile.availabilityStatus === 'in_session'
-                              ? 'bg-amber-400'
-                              : isAvailable
-                              ? 'bg-[#00e676]'
-                              : 'bg-neutral-500'
-                          }`}
-                        />
-                        <span
-                          className={
-                            profile.availabilityStatus === 'in_session'
-                              ? 'text-amber-300 font-semibold'
-                              : isAvailable
-                              ? 'text-[#00e676] font-semibold'
-                              : 'text-neutral-200 font-medium'
-                          }
-                        >
-                          {profile.availabilityStatus === 'in_session'
-                            ? t('In Session')
-                            : isAvailable
-                            ? t('Online now')
-                            : t(profile.lastActive)}
-                        </span>
-                      </span>
+                    {(() => {
+                      const responseCue = buildResponseCue(profile, responseMetrics);
+                      return (
+                        <div className="flex items-center gap-2.5 text-[12.5px] mt-1 flex-wrap drop-shadow">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                profile.availabilityStatus === 'in_session'
+                                  ? 'bg-amber-400'
+                                  : isAvailable
+                                  ? 'bg-[#00e676]'
+                                  : 'bg-neutral-500'
+                              }`}
+                            />
+                            <span
+                              className={
+                                profile.availabilityStatus === 'in_session'
+                                  ? 'text-amber-300 font-semibold'
+                                  : isAvailable
+                                  ? 'text-[#00e676] font-semibold'
+                                  : 'text-neutral-200 font-medium'
+                              }
+                            >
+                              {responseCue.lastActiveLabel
+                                ? t(responseCue.lastActiveLabel)
+                                : t(profile.lastActive)}
+                            </span>
+                          </span>
 
-                      <span className="inline-flex items-center gap-1 text-white/95 font-medium">
-                        <Navigation className="w-3 h-3 fill-[#ffce00] text-[#ffce00]" />
-                        <span>{formatDistanceLabel(profile.distance, t)}</span>
-                      </span>
-                    </div>
+                          <span className="inline-flex items-center gap-1 text-white/95 font-medium">
+                            <Navigation className="w-3 h-3 fill-[#ffce00] text-[#ffce00]" />
+                            <span>{formatDistanceLabel(profile.distance, t)}</span>
+                          </span>
+
+                          {responseCue.replySpeedLabel && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/65 border border-[#ffce00]/35 text-[11px] font-semibold text-[#ffce00]">
+                              <Zap className="w-3 h-3 fill-[#ffce00]/30 shrink-0" />
+                              <span>{t(responseCue.replySpeedLabel)}</span>
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 

@@ -4,7 +4,7 @@ import {
   SlidersHorizontal, Volume2,
   Flame, Lock, QrCode,
   Video, Image as ImageIcon, Plus, Home, MapPin, Headphones, MoreHorizontal, Camera,
-  Search, X, ArrowUpDown, Clock
+  Search, X, ArrowUpDown, Clock, Zap
 } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
 import { Profile, ChatMessage, Conversation, FilterState, TapType } from '../types';
@@ -24,6 +24,7 @@ import { CUSTOMER_SERVICE_PROFILE_ID } from '../data/customerService';
 import { InfoModalType } from './InfoModal';
 import { preloadProfileGallery } from '../utils/imagePreloader';
 import { PushNotificationButton } from './PushNotificationButton';
+import { buildResponseCue, ResponseMetricsPayload } from '../utils/responseMetrics';
 
 const getProfilePhotoCount = (profile: Profile): number => {
   const urls = new Set<string>();
@@ -79,6 +80,7 @@ interface GrindrWebClientProps {
   onOpenQr?: () => void;
   onOpenAdmin?: () => void;
   onOpenInfo?: (type: InfoModalType) => void;
+  responseMetrics?: ResponseMetricsPayload | null;
 }
 
 export type WebTab = 'grid' | 'messages' | 'favorites' | 'profile';
@@ -114,6 +116,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   onOpenQr,
   onOpenAdmin,
   onOpenInfo,
+  responseMetrics = null,
 }) => {
   const { t, language, requestTranslations } = useTranslation();
   const [activeTab, setActiveTab] = useState<WebTab>(initialTab || 'grid');
@@ -998,6 +1001,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                         const isInSession = p.availabilityStatus === 'in_session';
                         const isVip = isProfileVip(p);
                         const photoCount = getProfilePhotoCount(p);
+                        const cardCue = buildResponseCue(p, responseMetrics);
 
                         return (
                           <div
@@ -1095,13 +1099,23 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                 )}
                               </div>
                               <div className="flex items-center justify-between gap-1 mt-0.5 text-[9.5px] sm:text-[11px] text-neutral-300 leading-tight">
-                                <span className="truncate">{formatDistanceLabel(p.distance, t)}</span>
-                                {typeof p.rating === 'number' && (
+                                <span className="truncate">
+                                  {formatDistanceLabel(p.distance, t)}
+                                </span>
+                                {cardCue.shortReplyLabel && isOnlineNow ? (
+                                  <span
+                                    title={cardCue.replySpeedLabel ? t(cardCue.replySpeedLabel) : undefined}
+                                    className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#ffce00] shrink-0 whitespace-nowrap"
+                                  >
+                                    <Zap className="w-2.5 h-2.5 fill-[#ffce00]/30 shrink-0" />
+                                    <span>{t(cardCue.shortReplyLabel)}</span>
+                                  </span>
+                                ) : typeof p.rating === 'number' ? (
                                   <span className="hidden sm:inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#ffce00] shrink-0 tabular-nums">
                                     <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
                                     <span>{p.rating.toFixed(1)}</span>
                                   </span>
-                                )}
+                                ) : null}
                               </div>
                             </div>
 
@@ -1188,6 +1202,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     onMarkConversationAsRead={onMarkConversationAsRead}
                     onClose={onCloseChat}
                     onViewProfile={() => onSelectProfile(activeChatProfile)}
+                    responseMetrics={responseMetrics}
                   />
                 </div>
               )}
@@ -1444,6 +1459,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     onMarkConversationAsRead={onMarkConversationAsRead}
                     onClose={onCloseChat}
                     onViewProfile={() => onSelectProfile(activeChatProfile)}
+                    responseMetrics={responseMetrics}
                   />
                 ) : (
                   <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-neutral-400 bg-[#0d0d0f]">
@@ -1617,6 +1633,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
               onMarkConversationAsRead={onMarkConversationAsRead}
               onClose={onCloseChat}
               onViewProfile={() => onSelectProfile(activeChatProfile)}
+              responseMetrics={responseMetrics}
             />
         </div>
       )}

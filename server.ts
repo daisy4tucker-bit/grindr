@@ -1,4 +1,5 @@
 import express from 'express';
+import compression from 'compression';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -4416,9 +4417,127 @@ function broadcastSSE(event: Record<string, unknown>) {
   }
 }
 
+interface ProfileResponseMetrics {
+  medianReplyMs: number | null;
+  lastReplyAt: number | null;
+  sampleCount: number;
+}
+
+let cachedResponseMetrics: {
+  at: number;
+  data: { byProfile: Record<string, ProfileResponseMetrics>; overall: ProfileResponseMetrics };
+} | null = null;
+
+function computeMedian(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid];
+  return Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+function getMessageTimestampMs(msg: StoredMessage): number | null {
+  if (typeof msg.createdAt === 'number' && Number.isFinite(msg.createdAt) && msg.createdAt > 0) {
+    return msg.createdAt;
+  }
+  const idMatch = String(msg.id || '').match(/(\d{13})/);
+  if (idMatch) {
+    const parsed = Number(idMatch[1]);
+    if (Number.isFinite(parsed) && parsed > 1_600_000_000_000 && parsed < Date.now() + 86_400_000) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+function computeProfileResponseMetrics(): {
+  byProfile: Record<string, ProfileResponseMetrics>;
+  overall: ProfileResponseMetrics;
+} {
+  const now = Date.now();
+  if (cachedResponseMetrics && now - cachedResponseMetrics.at < 10_000) {
+    return cachedResponseMetrics.data;
+  }
+
+  const MIN_VALID_DELTA_MS = 1_000;
+  const MAX_VALID_DELTA_MS = 24 * 60 * 60 * 1_000;
+  const deltasByProfile = new Map<string, number[]>();
+  const lastReplyByProfile = new Map<string, number>();
+  const allDeltas: number[] = [];
+  let globalLastReplyAt: number | null = null;
+
+  for (const conv of Object.values(state.conversations)) {
+    if (!conv || !conv.profileId || !Array.isArray(conv.messages) || conv.messages.length === 0) {
+      continue;
+    }
+    const pid = String(conv.profileId);
+    const stamped = conv.messages
+      .map((m) => ({ senderId: m.senderId, ts: getMessageTimestampMs(m) }))
+      .filter((x): x is { senderId: string; ts: number } => x.ts !== null)
+      .sort((a, b) => a.ts - b.ts);
+
+    let pendingVisitorTs: number | null = null;
+    for (const item of stamped) {
+      if (item.senderId === 'me') {
+        if (pendingVisitorTs === null) {
+          pendingVisitorTs = item.ts;
+        }
+      } else {
+        const prevLast = lastReplyByProfile.get(pid) || 0;
+        if (item.ts > prevLast) lastReplyByProfile.set(pid, item.ts);
+        if (globalLastReplyAt === null || item.ts > globalLastReplyAt) {
+          globalLastReplyAt = item.ts;
+        }
+
+        if (pendingVisitorTs !== null) {
+          const delta = item.ts - pendingVisitorTs;
+          if (delta >= MIN_VALID_DELTA_MS && delta <= MAX_VALID_DELTA_MS) {
+            const list = deltasByProfile.get(pid) || [];
+            list.push(delta);
+            deltasByProfile.set(pid, list);
+            allDeltas.push(delta);
+          }
+          pendingVisitorTs = null;
+        }
+      }
+    }
+  }
+
+  const byProfile: Record<string, ProfileResponseMetrics> = {};
+  const allIds = new Set<string>([...deltasByProfile.keys(), ...lastReplyByProfile.keys()]);
+  for (const pid of allIds) {
+    const deltas = deltasByProfile.get(pid) || [];
+    byProfile[pid] = {
+      medianReplyMs: computeMedian(deltas),
+      lastReplyAt: lastReplyByProfile.get(pid) ?? null,
+      sampleCount: deltas.length,
+    };
+  }
+
+  const data = {
+    byProfile,
+    overall: {
+      medianReplyMs: computeMedian(allDeltas),
+      lastReplyAt: globalLastReplyAt,
+      sampleCount: allDeltas.length,
+    },
+  };
+  cachedResponseMetrics = { at: now, data };
+  return data;
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
+  app.use(
+    compression({
+      threshold: 1024,
+      filter: (req, res) => {
+        if (req.path === '/api/chat/events') return false;
+        return compression.filter(req, res);
+      },
+    })
+  );
   app.use(express.json({ limit: '25mb' }));
 
   app.get('/api/health', (_req, res) => {
@@ -4754,7 +4873,13 @@ async function startServer() {
       profiles: state.profiles,
       deletedProfileIds: state.deletedProfileIds || [],
       profileReviews: state.profileReviews || {},
+      responseMetrics: computeProfileResponseMetrics(),
     });
+  });
+
+  app.get('/api/profiles/response-metrics', (_req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=30');
+    res.json(computeProfileResponseMetrics());
   });
 
   app.get('/api/chat/events', (req, res) => {

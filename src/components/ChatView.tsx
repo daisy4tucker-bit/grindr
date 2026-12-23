@@ -24,6 +24,7 @@ import {
   MessageSquarePlus,
   Headphones,
   CreditCard,
+  Zap,
 } from 'lucide-react';
 import { Profile, ChatMessage, TapType } from '../types';
 import { MediaViewerModal } from './MediaViewerModal';
@@ -33,6 +34,7 @@ import { broadcastChatEvent } from '../utils/chatSync';
 import { sortMessagesByTime } from '../utils/timeUtils';
 import { formatDistanceLabel, useTranslation } from '../utils/i18n';
 import { PushNotificationButton } from './PushNotificationButton';
+import { buildResponseCue, ResponseMetricsPayload } from '../utils/responseMetrics';
 import { VisitorReplyAlertsCard } from './VisitorReplyAlertsCard';
 import {
   createConfiguredMediaRecorder,
@@ -55,6 +57,7 @@ interface ChatViewProps {
   onExpireMessage?: (messageId: string) => void;
   onMarkConversationAsRead?: (profileId: string, byRole: 'visitor' | 'escort') => void;
   isPopup?: boolean;
+  responseMetrics?: ResponseMetricsPayload | null;
 }
 
 const formatDuration = (seconds: number): string => {
@@ -75,6 +78,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onExpireMessage,
   onMarkConversationAsRead,
   isPopup = false,
+  responseMetrics = null,
 }) => {
   const { t, language, requestTranslations } = useTranslation();
   const safeMessages = sortMessagesByTime(Array.isArray(messages) ? messages : []);
@@ -395,6 +399,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
       ? 'bg-neutral-500'
       : 'bg-[#00e676]';
 
+  const responseCue = buildResponseCue(profile, responseMetrics);
+
   return (
     <div className="flex flex-col h-full bg-black text-white lg:border-l border-white/10 select-none relative overflow-hidden">
       {/* ============================================================ */}
@@ -439,9 +445,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   {profile.name}
                 </span>
               </div>
-              <span className="text-[12px] text-neutral-300 block truncate leading-tight">
-                {formatDistanceLabel(profile.distance, t)}
-              </span>
+              <div className="flex items-center gap-1.5 text-[11.5px] text-neutral-300 leading-tight truncate">
+                <span className="truncate">
+                  {responseCue.lastActiveLabel
+                    ? t(responseCue.lastActiveLabel)
+                    : formatDistanceLabel(profile.distance, t)}
+                </span>
+                {responseCue.replySpeedLabel && (
+                  <>
+                    <span className="text-neutral-600 shrink-0">·</span>
+                    <span className="inline-flex items-center gap-0.5 text-[#ffce00] font-medium shrink-0">
+                      <Zap className="w-2.5 h-2.5 fill-[#ffce00]/30 shrink-0" />
+                      <span>{t(responseCue.replySpeedLabel)}</span>
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
           </button>
         </div>

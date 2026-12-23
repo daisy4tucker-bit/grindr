@@ -14,6 +14,7 @@ import {
   ProfileReview,
   LeadBookingStage,
 } from '../types';
+import { ResponseMetricsPayload } from './responseMetrics';
 
 export interface VisitorSession {
   visitorId: string;
@@ -173,6 +174,7 @@ export interface ServerChatState {
   profiles?: Profile[];
   deletedProfileIds?: string[];
   profileReviews?: Record<string, ProfileReview[]>;
+  responseMetrics?: ResponseMetricsPayload;
 }
 
 const CHANNEL_NAME = 'grindr_private_chat_sync_v1';

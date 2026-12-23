@@ -69,6 +69,7 @@ import {
   VisitorSession,
 } from './utils/chatSync';
 import { sortMessagesByTime } from './utils/timeUtils';
+import { fetchResponseMetrics, ResponseMetricsPayload } from './utils/responseMetrics';
 import {
   fetchPublicProfilesFromFirestore,
   fetchProviderStatusesFromFirestore,
@@ -856,6 +857,7 @@ export default function App() {
   signInRecordsRef.current = signInRecords;
 
   const [isTyping, setIsTyping] = useState<Record<string, boolean>>({});
+  const [responseMetrics, setResponseMetrics] = useState<ResponseMetricsPayload | null>(null);
   const activeChatProfileRef = useRef(activeChatProfile);
   activeChatProfileRef.current = activeChatProfile;
   const isCustomerServiceOpenRef = useRef(isCustomerServiceOpen);
@@ -1229,13 +1231,20 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     async function hydrateInitial() {
-      const [serverState, firestoreProfiles, firestoreStatuses, firestoreReviews] = await Promise.all([
+      const [serverState, firestoreProfiles, firestoreStatuses, firestoreReviews, initialMetrics] = await Promise.all([
         fetchServerChatState({ visitorId: visitorSession.visitorId }),
         fetchPublicProfilesFromFirestore(),
         fetchProviderStatusesFromFirestore(),
         fetchPublicReviewsFromFirestore(),
+        fetchResponseMetrics(),
       ]);
       if (cancelled) return;
+
+      if (serverState?.responseMetrics) {
+        setResponseMetrics(serverState.responseMetrics);
+      } else if (initialMetrics) {
+        setResponseMetrics(initialMetrics);
+      }
 
       const serverProfiles = Array.isArray(serverState?.profiles) ? serverState.profiles : [];
       if (Array.isArray(serverState?.deletedProfileIds)) {
@@ -1340,6 +1349,9 @@ export default function App() {
           realtime: isChatActive,
         });
         if (cancelled || !serverState) return;
+        if (serverState.responseMetrics) {
+          setResponseMetrics(serverState.responseMetrics);
+        }
 
         if (serverState.conversations && Object.keys(serverState.conversations).length > 0) {
           const normalizedServerConvs: Record<string, Conversation> = {};
@@ -3048,6 +3060,7 @@ export default function App() {
           onOpenQr={() => setIsQrModalOpen(true)}
           onOpenAdmin={() => setIsAdminConsoleOpen(true)}
           onOpenInfo={(type) => setInfoModalType(type)}
+          responseMetrics={responseMetrics}
         />
       )}
 
@@ -3067,6 +3080,7 @@ export default function App() {
             setActiveProfileModal(null);
             setIsUnlimitedOpen(true);
           }}
+          responseMetrics={responseMetrics}
         />
       )}
 
@@ -3177,6 +3191,7 @@ export default function App() {
           onMarkConversationAsRead={(id, byRole) =>
             handleMarkConversationAsRead(id, byRole || 'visitor')
           }
+          responseMetrics={responseMetrics}
         />
       )}
 

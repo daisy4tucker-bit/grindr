@@ -5,6 +5,7 @@ import { CUSTOMER_SERVICE_PROFILE } from '../data/customerService';
 import { playSupportBeep } from '../utils/adminAlerts';
 import { ChatView } from './ChatView';
 import { useTranslation } from '../utils/i18n';
+import { ResponseMetricsPayload } from '../utils/responseMetrics';
 
 interface CustomerServiceChatPopupProps {
   isOpen: boolean;
@@ -22,6 +23,7 @@ interface CustomerServiceChatPopupProps {
   onMarkConversationAsRead?: (profileId: string, byRole: 'visitor' | 'escort') => void;
   showFloatingBadge?: boolean;
   hasMobileBottomNav?: boolean;
+  responseMetrics?: ResponseMetricsPayload | null;
 }
 
 export const CustomerServiceChatPopup: React.FC<CustomerServiceChatPopupProps> = ({
@@ -40,6 +42,7 @@ export const CustomerServiceChatPopup: React.FC<CustomerServiceChatPopupProps> =
   onMarkConversationAsRead,
   showFloatingBadge = true,
   hasMobileBottomNav = true,
+  responseMetrics = null,
 }) => {
   const { t } = useTranslation();
   const unreadCount = conversation?.unreadCount || 0;
@@ -139,6 +142,7 @@ export const CustomerServiceChatPopup: React.FC<CustomerServiceChatPopupProps> =
           onExpireMessage={onExpireMessage}
           onMarkConversationAsRead={onMarkConversationAsRead}
           onClose={onClose}
+          responseMetrics={responseMetrics}
         />
       </div>
     </div>
