@@ -25,6 +25,13 @@ import {
   sendLoginAlertPush,
   sendTestPush,
 } from './server/webPush.ts';
+import {
+  dispatchOfflineVisitorAlerts,
+  getPublicAlertStatus,
+  linkVisitorTelegramByToken,
+  sanitizeVisitorId,
+  updateVisitorAlertContact,
+} from './server/visitorAlerts.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -3222,15 +3229,31 @@ function dispatchProviderReplyFromTelegram(
   void syncMessageToFirestoreRest(target.conversationId, target.visitorId, target.profileId, storedMsg);
 
   // Trigger Web Push notification to the visitor's subscribed browser/device
+  const formattedPushBody = formatMessagePushBody(storedMsg);
+  const resolvedProviderName = target.providerName || getProviderName(target.profileId);
   void sendChatMessagePush({
     conversationId: target.conversationId,
     visitorId: target.visitorId,
     profileId: target.profileId,
     senderRole: 'escort',
-    messageText: formatMessagePushBody(storedMsg),
-    providerName: target.providerName || getProviderName(target.profileId),
+    messageText: formattedPushBody,
+    providerName: resolvedProviderName,
     visitorLabel: existing.visitorLabel || target.visitorLabel,
   });
+
+  // Dispatch optional offline fallback alerts (Telegram / Email / SMS)
+  void dispatchOfflineVisitorAlerts(
+    {
+      visitorId: target.visitorId,
+      profileId: target.profileId,
+      providerName: resolvedProviderName,
+      messageText: formattedPushBody,
+    },
+    {
+      sendTelegram: (chatId, htmlText, replyMarkup) =>
+        sendTelegramText(chatId, htmlText, replyMarkup ? { replyMarkup } : undefined),
+    }
+  );
 
   saveState();
   return storedMsg;
@@ -3860,6 +3883,27 @@ async function processTelegramUpdate(update: TelegramUpdate) {
 
   const text = (tgMsg.text || tgMsg.caption || '').trim();
   const normText = normalizeShortcutLabel(text);
+
+  // Allow visitors to link their own Telegram chat for reply alerts via a one-time random token
+  if (text.startsWith('/start alert_')) {
+    const token = text.slice('/start alert_'.length).trim();
+    const linked = linkVisitorTelegramByToken(token, chatIdStr);
+    if (linked) {
+      await sendTelegramText(
+        chatIdStr,
+        [
+          '✅ <b>Reply Alerts Connected!</b>',
+          'You will now receive an instant Telegram notification here whenever an escort or Support replies to your chat.',
+        ].join('\n')
+      );
+    } else {
+      await sendTelegramText(
+        chatIdStr,
+        '⚠️ That alert link is invalid or expired. Please tap "Telegram Alerts" inside your chat again.'
+      );
+    }
+    return;
+  }
 
   // Allow /id or /start before adminChatId is bound so admin can easily discover their chat ID
   if (text === '/id' || text.startsWith('/start')) {
@@ -4540,6 +4584,68 @@ async function startServer() {
     res.json(result);
   });
 
+  // Visitor Offline Reply Alerts (Email / SMS / Telegram deep-link opt-in)
+  const alertRateMap = new Map<string, number>();
+  app.get('/api/alerts/status', (req, res) => {
+    const vid = sanitizeVisitorId(req.query.visitorId);
+    if (!vid) {
+      res.status(400).json({ error: 'Valid visitorId is required' });
+      return;
+    }
+    const status = getPublicAlertStatus(vid, telegramConfig.botUsername || '');
+    res.json(status);
+  });
+
+  app.post('/api/alerts/subscribe', (req, res) => {
+    const { visitorId, email, phone, profileName } = req.body || {};
+    const vid = sanitizeVisitorId(visitorId);
+    if (!vid) {
+      res.status(400).json({ error: 'Valid visitorId is required' });
+      return;
+    }
+
+    const rateKey = `${req.ip || 'ip'}:${vid}`;
+    const lastTs = alertRateMap.get(rateKey) || 0;
+    if (Date.now() - lastTs < 1500) {
+      res.status(429).json({ error: 'Please wait a moment before trying again.' });
+      return;
+    }
+    alertRateMap.set(rateKey, Date.now());
+
+    const result = updateVisitorAlertContact(vid, {
+      email: typeof email === 'string' ? email : undefined,
+      phone: typeof phone === 'string' ? phone : undefined,
+    });
+
+    if (!result.ok) {
+      res.status(400).json({ error: result.error });
+      return;
+    }
+
+    // Notify Admin Desk over Telegram when a visitor leaves an email or phone for reply follow-up
+    const status = getPublicAlertStatus(vid, telegramConfig.botUsername || '');
+    if (
+      telegramConfig.enabled &&
+      telegramConfig.botToken &&
+      telegramConfig.adminChatId
+    ) {
+      const details: string[] = [];
+      if (result.pref.email) details.push(`📧 Email: <code>${escapeHtml(result.pref.email)}</code>`);
+      if (result.pref.phone) details.push(`📱 Phone: <code>${escapeHtml(result.pref.phone)}</code>`);
+      const safeLabel = typeof profileName === 'string' && profileName.trim() ? ` (chatting with ${escapeHtml(profileName.trim().slice(0, 40))})` : '';
+      void sendTelegramText(
+        telegramConfig.adminChatId,
+        [
+          `🔔 <b>Visitor Reply Alert Saved</b>${safeLabel}`,
+          `🆔 Session: <code>${escapeHtml(vid)}</code>`,
+          ...details,
+        ].join('\n')
+      );
+    }
+
+    res.json({ ok: true, ...status });
+  });
+
   // Scoped state: visitors only receive their own visitorId conversations + public profiles/statuses;
   // Admin receives all conversations keyed by conversationId, signInRecords, reports, etc.
   app.get('/api/chat/state', async (req, res) => {
@@ -4802,15 +4908,35 @@ async function startServer() {
       void syncMessageToFirestoreRest(cid, vid, profileId, storedMsg);
 
       // Dispatch instant Web Push Notification to admin or visitor devices
+      const pushBodyText = formatMessagePushBody(storedMsg);
+      const resolvedProvName =
+        typeof providerName === 'string' && providerName ? providerName : getProviderName(profileId);
       void sendChatMessagePush({
         conversationId: cid,
         visitorId: vid,
         profileId,
         senderRole: resolvedRole === 'escort' ? 'escort' : 'visitor',
-        messageText: formatMessagePushBody(storedMsg),
-        providerName: typeof providerName === 'string' && providerName ? providerName : getProviderName(profileId),
+        messageText: pushBodyText,
+        providerName: resolvedProvName,
         visitorLabel: existing.visitorLabel || label,
       });
+
+      if (resolvedRole === 'escort') {
+        const reqOrigin = `${req.protocol}://${req.get('host')}`;
+        void dispatchOfflineVisitorAlerts(
+          {
+            visitorId: vid,
+            profileId,
+            providerName: resolvedProvName,
+            messageText: pushBodyText,
+          },
+          {
+            sendTelegram: (chatId, htmlText, replyMarkup) =>
+              sendTelegramText(chatId, htmlText, replyMarkup ? { replyMarkup } : undefined),
+            fallbackAppUrl: reqOrigin,
+          }
+        );
+      }
 
       if (resolvedRole !== 'escort') {
         const hintLang = bodyLangNorm || existing.visitorLanguage;

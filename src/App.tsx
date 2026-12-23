@@ -20,6 +20,11 @@ import { WebQrCodeModal } from './components/WebQrCodeModal';
 import { LanguageSelector } from './components/LanguageSelector';
 import { syncExistingPushSubscription } from './utils/webPushClient';
 import {
+  playMessageChime,
+  stopVisitorTitleFlash,
+  updateVisitorTabTitleAlert,
+} from './utils/adminAlerts';
+import {
   Profile,
   ProfileReview,
   ChatMessage,
@@ -747,6 +752,60 @@ export default function App() {
     navigator.serviceWorker.addEventListener('message', handleSwMessage);
     return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
   }, [profiles]);
+
+  // Soft chime + flashing unread browser tab title when replies arrive while minimized/backgrounded
+  const prevVisitorUnreadRef = useRef<number>(0);
+  useEffect(() => {
+    if (isAdminConsoleOpen) return;
+
+    let totalUnread = 0;
+    let latestSenderName: string | undefined;
+    let latestTs = 0;
+
+    for (const [pid, conv] of Object.entries(visitorConversations)) {
+      if (!conv) continue;
+      const count = conv.unreadCount || 0;
+      totalUnread += count;
+      if (count > 0) {
+        const msgTs = conv.lastMessage?.createdAt || conv.updatedAt || 0;
+        if (msgTs >= latestTs) {
+          latestTs = msgTs;
+          if (pid === CUSTOMER_SERVICE_PROFILE_ID) {
+            latestSenderName = 'Support';
+          } else {
+            const match = profiles.find((p) => p.id === pid);
+            latestSenderName = match?.name || 'New reply';
+          }
+        }
+      }
+    }
+
+    if (totalUnread > prevVisitorUnreadRef.current) {
+      playMessageChime();
+    }
+    prevVisitorUnreadRef.current = totalUnread;
+
+    if (totalUnread > 0) {
+      updateVisitorTabTitleAlert(totalUnread, latestSenderName);
+    } else {
+      stopVisitorTitleFlash();
+    }
+  }, [visitorConversations, profiles, isAdminConsoleOpen]);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (isAdminConsoleOpen) return;
+      if (!document.hidden && prevVisitorUnreadRef.current === 0) {
+        stopVisitorTitleFlash();
+      } else if (prevVisitorUnreadRef.current > 0) {
+        updateVisitorTabTitleAlert(prevVisitorUnreadRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isAdminConsoleOpen]);
 
   const [blockedProfileIds, setBlockedProfileIds] = useState<string[]>(() => {
     const saved = localStorage.getItem('grindr_blocked_profiles');

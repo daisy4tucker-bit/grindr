@@ -33,6 +33,7 @@ import { broadcastChatEvent } from '../utils/chatSync';
 import { sortMessagesByTime } from '../utils/timeUtils';
 import { formatDistanceLabel, useTranslation } from '../utils/i18n';
 import { PushNotificationButton } from './PushNotificationButton';
+import { VisitorReplyAlertsCard } from './VisitorReplyAlertsCard';
 import {
   createConfiguredMediaRecorder,
   finalizeRecordedAudioDataUrl,
@@ -777,6 +778,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           );
         })}
+
+        {/* Optional Email / Phone / Telegram reply alert card shown on every chat */}
+        <VisitorReplyAlertsCard
+          profileId={profile.id}
+          profileName={profile.name}
+        />
 
         <div ref={messagesEndRef} />
 

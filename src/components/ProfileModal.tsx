@@ -47,6 +47,7 @@ import {
   resolveMemberSince,
 } from '../utils/profileUtils';
 import { preloadProfileGallery } from '../utils/imagePreloader';
+import { VisitorReplyAlertsCard } from './VisitorReplyAlertsCard';
 
 interface ProfileModalProps {
   profile: Profile | null;
@@ -1667,6 +1668,12 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     )}
                   </div>
                 )}
+
+                {/* Optional Email / Phone / Telegram reply alerts card shown on all profiles */}
+                <VisitorReplyAlertsCard
+                  profileId={profile.id}
+                  profileName={profile.name}
+                />
 
                 {/* Report & Block links */}
                 <div className="pt-2 border-t border-white/10 flex items-center justify-between text-xs text-neutral-400">

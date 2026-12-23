@@ -141,6 +141,51 @@ export function updateDocumentTitleBadge(unreadCount: number, isConsoleOpen: boo
   }
 }
 
+let visitorFlashTimer: number | null = null;
+let visitorFlashFlag = false;
+
+export function stopVisitorTitleFlash(): void {
+  if (typeof window !== 'undefined' && visitorFlashTimer !== null) {
+    window.clearInterval(visitorFlashTimer);
+    visitorFlashTimer = null;
+  }
+  visitorFlashFlag = false;
+  if (typeof document !== 'undefined') {
+    document.title = ORIGINAL_TITLE;
+  }
+}
+
+export function updateVisitorTabTitleAlert(unreadCount: number, latestSenderName?: string): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  if (unreadCount <= 0) {
+    stopVisitorTitleFlash();
+    return;
+  }
+
+  const label = latestSenderName
+    ? `(${unreadCount}) New message from ${latestSenderName}`
+    : `(${unreadCount}) New message${unreadCount === 1 ? '' : 's'}`;
+
+  if (!document.hidden) {
+    if (visitorFlashTimer !== null) {
+      window.clearInterval(visitorFlashTimer);
+      visitorFlashTimer = null;
+    }
+    document.title = `${label} · ${ORIGINAL_TITLE}`;
+    return;
+  }
+
+  document.title = label;
+  if (visitorFlashTimer === null) {
+    visitorFlashFlag = true;
+    visitorFlashTimer = window.setInterval(() => {
+      if (typeof document === 'undefined') return;
+      visitorFlashFlag = !visitorFlashFlag;
+      document.title = visitorFlashFlag ? label : ORIGINAL_TITLE;
+    }, 1400);
+  }
+}
+
 export async function requestDesktopNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
