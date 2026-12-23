@@ -1434,8 +1434,8 @@ export const AdminChatConsole: React.FC<AdminChatConsoleProps> = ({
   // =============================================================
   if (!isAuthenticated) {
     return (
-      <div className="fixed inset-0 z-[60] bg-[#08080a] text-neutral-100 flex flex-col items-center justify-center p-4 select-none font-sans">
-        <div className="w-full max-w-md bg-[#111116] border border-amber-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden backdrop-blur-xl">
+      <div className="fixed inset-0 z-[60] bg-[#08080a] text-neutral-100 flex flex-col items-center justify-start sm:justify-center overflow-y-auto p-3 sm:p-4 select-none font-sans">
+        <div className="w-full max-w-md bg-[#111116] border border-amber-500/30 rounded-3xl p-5 sm:p-8 shadow-2xl relative overflow-hidden backdrop-blur-xl my-auto">
           <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-amber-600 via-[#ffce00] to-amber-500" />
 
           <button

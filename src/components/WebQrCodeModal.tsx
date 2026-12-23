@@ -315,11 +315,11 @@ export const WebQrCodeModal: React.FC<WebQrCodeModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-lg bg-[#161618] border border-white/10 rounded-3xl shadow-2xl p-5 sm:p-6 overflow-y-auto max-h-[92dvh]"
+        className="relative w-full max-w-lg bg-[#161618] border border-white/10 rounded-3xl shadow-2xl p-4 sm:p-6 overflow-y-auto max-h-[calc(100dvh-1.5rem)] my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <button

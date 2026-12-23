@@ -1227,6 +1227,12 @@ export default function App() {
     preloadConversationMedia(isAdminConsoleOpen ? adminConversations : visitorConversations);
   }, [visitorConversations, adminConversations, visitorLocationStatus, locationGateBypassed, isAdminConsoleOpen]);
 
+  // Always start every top-level view cleanly from the top
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  }, [viewMode, isAdminConsoleOpen]);
+
   // Hydrate visitor-scoped state & live public catalog on boot
   useEffect(() => {
     let cancelled = false;
@@ -2865,7 +2871,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0b0b0c] text-white">
+    <div className="min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#0b0b0c] text-white">
       {viewMode === 'login' ? (
         <LoginFormPage
           onLoginSuccess={handleLoginSuccess}
@@ -2875,8 +2881,8 @@ export default function App() {
         />
       ) : visitorLocationStatus !== 'granted' && !locationGateBypassed ? (
         !isAdminConsoleOpen ? (
-          <div className="min-h-screen bg-[#0b0b0c] flex items-center justify-center p-4">
-            <div className="max-w-md w-full bg-[#141419] border border-[#ffce00]/40 rounded-3xl p-6 sm:p-8 shadow-2xl text-center space-y-5">
+          <div className="min-h-[100dvh] w-full max-w-full overflow-y-auto overflow-x-clip bg-[#0b0b0c] flex items-start sm:items-center justify-center p-3 sm:p-4">
+            <div className="max-w-md w-full bg-[#141419] border border-[#ffce00]/40 rounded-3xl p-5 sm:p-8 shadow-2xl text-center space-y-5 my-auto">
               <div className="flex justify-end -mt-1 -mr-1">
                 <LanguageSelector variant="compact" align="right" />
               </div>

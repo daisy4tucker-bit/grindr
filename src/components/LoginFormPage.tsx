@@ -257,7 +257,7 @@ export const LoginFormPage: React.FC<LoginFormPageProps> = ({
       : password.trim().length >= 6);
 
   return (
-    <div className="min-h-[100dvh] w-full bg-[#09090b] text-white flex flex-col justify-between relative overflow-hidden select-none px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+    <div className="min-h-[100dvh] max-h-none w-full max-w-full bg-[#09090b] text-white flex flex-col justify-between relative overflow-y-auto overflow-x-hidden select-none px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
       {/* Subtle dark atmospheric gradient */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="absolute inset-0 bg-gradient-to-b from-[#131316] via-[#09090b] to-[#050507]" />

@@ -111,11 +111,11 @@ export const PaymentCheckoutModal: React.FC<PaymentCheckoutModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto"
+      className="fixed inset-0 z-[100] flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-lg bg-[#141416] border border-[#ffce00]/40 rounded-3xl shadow-2xl p-6 sm:p-7 overflow-hidden my-auto"
+        className="relative w-full max-w-lg bg-[#141416] border border-[#ffce00]/40 rounded-3xl shadow-2xl p-5 sm:p-7 overflow-hidden my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <button

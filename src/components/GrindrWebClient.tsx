@@ -129,12 +129,26 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
 
   useEffect(() => {
     onActiveTabChange?.(activeTab);
+    requestAnimationFrame(() => {
+      if (activeTab === 'grid' || activeTab === 'favorites') {
+        gridScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+      } else if (activeTab === 'messages') {
+        messagesListScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+      } else if (activeTab === 'profile') {
+        profileTabScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+      }
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      }
+    });
   }, [activeTab, onActiveTabChange]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewChatPicker, setShowNewChatPicker] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const mobileMenuRef = useRef<HTMLDivElement | null>(null);
   const gridScrollRef = useRef<HTMLDivElement | null>(null);
+  const messagesListScrollRef = useRef<HTMLDivElement | null>(null);
+  const profileTabScrollRef = useRef<HTMLDivElement | null>(null);
   const secretClickCountRef = useRef(0);
   const secretResetTimerRef = useRef<number | null>(null);
 
@@ -187,6 +201,12 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'female' | 'gay' | 'massage' | 'trans'>('all');
   const [onlineQuickFilter, setOnlineQuickFilter] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('default');
+
+  useEffect(() => {
+    requestAnimationFrame(() => {
+      gridScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+    });
+  }, [selectedCategory, onlineQuickFilter, sortBy]);
   const [tipDismissed, setTipDismissed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(TIP_DISMISSED_KEY) === 'true';
@@ -692,16 +712,16 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
         )}
 
         {/* Main Workspace Area (Split Dual-Pane or Single View) */}
-        <div className="flex-1 flex overflow-hidden relative">
+        <div className="flex-1 flex min-w-0 min-h-0 overflow-hidden relative">
           {/* ============================================================ */}
           {/* TAB 1: RADAR GRID OR FAVORITES */}
           {/* ============================================================ */}
           {(activeTab === 'grid' || activeTab === 'favorites') && (
-            <div className="flex-1 flex overflow-hidden">
+            <div className="flex-1 flex min-w-0 min-h-0 overflow-hidden">
               {/* Profile Grid Scroll Area */}
               <div
                 ref={gridScrollRef}
-                className="flex-1 overflow-y-auto overscroll-contain px-2 sm:px-6 py-2.5 sm:py-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-24 space-y-3 sm:space-y-6"
+                className="flex-1 min-w-0 overflow-y-auto overscroll-contain px-2 sm:px-6 py-2.5 sm:py-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-24 space-y-3 sm:space-y-6"
               >
                 {activeTab === 'grid' && !tipDismissed && allMergedChats.length === 0 && (
                   <div className="flex items-center justify-between gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-xl bg-[#ffce00]/10 border border-[#ffce00]/25 text-xs text-neutral-100">
@@ -1325,7 +1345,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                 )}
 
                 {/* Conversations List - Only providers chatted by this visitor */}
-                <div className="flex-1 overflow-y-auto p-2 pb-24 md:pb-2 space-y-1">
+                <div ref={messagesListScrollRef} className="flex-1 overflow-y-auto overscroll-contain p-2 pb-24 md:pb-2 space-y-1">
                   {allMergedChats.length === 0 ? (
                     <div className="h-full flex flex-col items-center justify-center text-center px-6 py-12">
                       <div className="w-12 h-12 rounded-2xl bg-[#ffce00]/10 border border-[#ffce00]/25 flex items-center justify-center text-[#ffce00] mb-3">
@@ -1489,7 +1509,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           {/* TAB 4: MY PROFILE */}
           {/* ============================================================ */}
           {activeTab === 'profile' && (
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-28 md:pb-20 max-w-xl mx-auto w-full">
+            <div ref={profileTabScrollRef} className="flex-1 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-6 pb-28 md:pb-20 max-w-xl mx-auto w-full">
               <div className="bg-[#161618] border border-white/10 rounded-3xl p-6 sm:p-8 space-y-6">
                 <div className="flex items-center gap-4">
                   <div className="w-20 h-20 rounded-2xl bg-neutral-800 border-2 border-[#ffce00] flex items-center justify-center text-3xl font-black text-[#ffce00] overflow-hidden shrink-0">

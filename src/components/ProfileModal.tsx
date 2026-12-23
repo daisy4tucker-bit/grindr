@@ -156,6 +156,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const touchStartX = useRef<number | null>(null);
   const touchStartY = useRef<number | null>(null);
   const reviewsSectionRef = useRef<HTMLElement | null>(null);
+  const profileScrollRef = useRef<HTMLDivElement | null>(null);
+  const reportScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setActivePhotoIdx(0);
@@ -174,7 +176,21 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setReviewError(null);
     setReviewSuccess(false);
     setShowAllReviews(false);
+    requestAnimationFrame(() => {
+      if (profileScrollRef.current) profileScrollRef.current.scrollTop = 0;
+      if (reportScrollRef.current) reportScrollRef.current.scrollTop = 0;
+    });
   }, [profile?.id, defaultReviewerName]);
+
+  useEffect(() => {
+    requestAnimationFrame(() => {
+      if (isReporting && reportScrollRef.current) {
+        reportScrollRef.current.scrollTop = 0;
+      } else if (!isReporting && profileScrollRef.current) {
+        profileScrollRef.current.scrollTop = 0;
+      }
+    });
+  }, [isReporting]);
 
   useEffect(() => {
     if (!profile || language === 'en') return;
@@ -405,11 +421,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-0 md:p-4 bg-black/90 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-start md:items-center justify-center p-0 md:p-4 bg-black/90 backdrop-blur-md overflow-y-auto animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-[460px] bg-black border-0 md:border md:border-white/10 rounded-none md:rounded-3xl shadow-2xl overflow-hidden flex flex-col h-[100dvh] md:h-[90vh]"
+        className="relative w-full max-w-[460px] bg-black border-0 md:border md:border-white/10 rounded-none md:rounded-3xl shadow-2xl overflow-hidden flex flex-col h-[100dvh] md:h-[min(90dvh,820px)] md:max-h-[calc(100dvh-2rem)] my-0 md:my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {isReporting ? (
@@ -445,7 +461,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5">
+            <div ref={reportScrollRef} className="flex-1 overflow-y-auto overscroll-contain p-5">
               {isSubmitted ? (
                 <div className="py-12 px-4 text-center max-w-md mx-auto space-y-4 animate-in zoom-in-95 duration-200">
                   <div className="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto border border-emerald-500/30">
@@ -680,7 +696,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
             {/* Scrollable Profile Feed */}
             <div
-              className="flex-1 overflow-y-auto bg-[#111114]"
+              ref={profileScrollRef}
+              className="flex-1 overflow-y-auto overscroll-contain bg-[#111114]"
               onScroll={(e) => {
                 const top = e.currentTarget.scrollTop;
                 setIsScrolledPastPhoto(top > 240);

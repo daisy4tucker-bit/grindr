@@ -45,7 +45,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-[#0b0b0c] text-white flex flex-col lg:flex-row relative selection:bg-[#ffce00] selection:text-black">
+    <div className="min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#0b0b0c] text-white flex flex-col lg:flex-row relative selection:bg-[#ffce00] selection:text-black">
       {/* ============================================================ */}
       {/* MOBILE TOP BAR (visible on < lg) */}
       {/* ============================================================ */}
@@ -267,7 +267,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* ============================================================ */}
       {/* DESKTOP SIDEBAR (No Login Option) */}
       {/* ============================================================ */}
-      <aside className="hidden lg:flex w-72 xl:w-80 shrink-0 bg-[#ffce00] text-black flex-col justify-between p-8 min-h-screen sticky top-0 h-screen overflow-y-auto select-none border-r border-black/10">
+      <aside className="hidden lg:flex w-72 xl:w-80 shrink-0 bg-[#ffce00] text-black flex-col justify-between p-8 min-h-[100dvh] sticky top-0 h-[100dvh] overflow-y-auto select-none border-r border-black/10">
         <div>
           {/* Logo & Language Selector */}
           <div className="mb-8 flex items-center justify-between gap-2">
@@ -514,7 +514,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       {/* ============================================================ */}
       {/* MAIN RIGHT SECTION (Rearranged Home Canvas — No Login Option) */}
       {/* ============================================================ */}
-      <main className="flex-1 min-w-0 bg-world-dots min-h-screen flex flex-col justify-between overflow-x-hidden pt-5 sm:pt-8 lg:pt-10">
+      <main className="flex-1 min-w-0 bg-world-dots min-h-[100dvh] flex flex-col justify-between overflow-x-hidden pt-5 sm:pt-8 lg:pt-10">
         <div className="px-4 sm:px-8 lg:px-10 pb-8 max-w-6xl mx-auto w-full space-y-6">
           {/* Top Editorial Hero Section (No Login Buttons) */}
           <section className="max-w-3xl space-y-3 pt-1">
