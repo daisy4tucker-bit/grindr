@@ -155,7 +155,20 @@ export function preloadProfileCatalog(profiles: Profile[]): void {
     if (runId !== activeCatalogPreloadRun) return;
     await runQueue(restPrimary, 6, 'auto');
     if (runId !== activeCatalogPreloadRun) return;
-    await runQueue(secondaryUrls, 4, 'low');
+
+    // Defer inner album photos until the browser is idle so homepage covers stay ultra-fast
+    const startSecondary = () => {
+      if (runId !== activeCatalogPreloadRun) return;
+      void runQueue(secondaryUrls, 3, 'low');
+    };
+    const w = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      w.requestIdleCallback(startSecondary, { timeout: 2500 });
+    } else {
+      window.setTimeout(startSecondary, 1500);
+    }
   })();
 }
 

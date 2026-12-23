@@ -465,7 +465,7 @@ export default function App() {
     getOrCreateVisitorSession()
   );
 
-  const [showSplash, setShowSplash] = useState(() => !isAdminRouteActive());
+  const [showSplash, setShowSplash] = useState(false);
   const [splashFading, setSplashFading] = useState(false);
 
   const gateSecretCountRef = useRef(0);

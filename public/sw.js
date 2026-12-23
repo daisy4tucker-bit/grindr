@@ -1,5 +1,6 @@
 // Service Worker for Grindr.site - Instant Web Push & Offline Support
-const CACHE_NAME = 'grindr-v2-cache';
+const CACHE_NAME = 'grindr-v3-cache';
+const IMAGE_CACHE_NAME = 'grindr-images-v1';
 const ASSETS_TO_CACHE = [
   '/',
   '/manifest.json',
@@ -24,13 +25,51 @@ self.addEventListener('activate', (event) => {
       caches.keys().then((keys) =>
         Promise.all(
           keys.map((key) => {
-            if (key !== CACHE_NAME) {
+            if (key !== CACHE_NAME && key !== IMAGE_CACHE_NAME) {
               return caches.delete(key);
             }
           })
         )
       ),
     ])
+  );
+});
+
+// Cache-first strategy for static images so homepage photos load instantly on repeat visits
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  let url;
+  try {
+    url = new URL(req.url);
+  } catch {
+    return;
+  }
+
+  // Only handle same-origin static images; skip API calls, streams, and videos
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname === '/sw.js') return;
+
+  const isImageAsset = /\.(png|jpe?g|webp|avif|gif|svg|ico)$/i.test(url.pathname);
+  if (!isImageAsset) return;
+
+  event.respondWith(
+    caches.open(IMAGE_CACHE_NAME).then(async (cache) => {
+      const cached = await cache.match(req);
+      if (cached) {
+        return cached;
+      }
+      try {
+        const res = await fetch(req);
+        if (res && res.ok && res.status === 200) {
+          cache.put(req, res.clone()).catch(() => {});
+        }
+        return res;
+      } catch {
+        return cached || Response.error();
+      }
+    })
   );
 });
 
