@@ -3,7 +3,7 @@ import {
   Grid, MessageSquare, Star, Sparkles,
   SlidersHorizontal, Volume2,
   Flame, Lock, QrCode,
-  Video, Image as ImageIcon, Plus, Home, MapPin
+  Video, Image as ImageIcon, Plus, Home, MapPin, Headphones, MoreHorizontal
 } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
 import { Profile, ChatMessage, Conversation, FilterState, TapType } from '../types';
@@ -104,8 +104,25 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   }, [activeTab, onActiveTabChange]);
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewChatPicker, setShowNewChatPicker] = useState(false);
+  const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const mobileMenuRef = useRef<HTMLDivElement | null>(null);
   const secretClickCountRef = useRef(0);
   const secretResetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!showMobileMenu) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+        setShowMobileMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [showMobileMenu]);
 
   useEffect(() => {
     return () => {
@@ -347,31 +364,6 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
 
           </nav>
         </div>
-
-        {/* Bottom utility icons */}
-        <div className="flex flex-col items-center gap-2.5 w-full px-2">
-
-          <button
-            onClick={onOpenUnlimited}
-            className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#ffce00] to-amber-300 text-black flex items-center justify-center shadow transition-transform active:scale-95"
-            title={t('Grindr Unlimited')}
-          >
-            <Sparkles className="w-5 h-5" />
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab('grid');
-              setSelectedCategory('all');
-              setSearchQuery('');
-              onCloseChat();
-            }}
-            className="w-10 h-10 rounded-xl text-neutral-400 hover:text-white hover:bg-white/5 flex items-center justify-center transition-colors"
-            title={t('Reset Home View')}
-          >
-            <Home className="w-5 h-5" />
-          </button>
-        </div>
       </aside>
 
       {/* ============================================================ */}
@@ -380,7 +372,26 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
       <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
         {/* Top App Bar */}
         <header className="px-3 sm:px-6 py-2 sm:py-3 bg-[#141416] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 relative z-30">
-          <div className="flex items-center gap-2.5 min-w-0">
+          {/* Mobile Brand Mark */}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('grid');
+              setSelectedCategory('all');
+              setSearchQuery('');
+              onCloseChat();
+            }}
+            className="flex sm:hidden items-center gap-2 min-h-[40px] pr-2 text-white cursor-pointer shrink-0 whitespace-nowrap"
+            title={t('Home')}
+          >
+            <span className="w-8 h-8 rounded-xl bg-[#ffce00] flex items-center justify-center shrink-0">
+              <GrindrLogo iconOnly size={18} color="#000" />
+            </span>
+            <span className="text-sm font-black tracking-tight">Grindr</span>
+          </button>
+
+          {/* Desktop Home Label */}
+          <div className="hidden sm:flex items-center gap-2.5 min-w-0">
             <button
               onClick={() => {
                 setActiveTab('grid');
@@ -394,24 +405,27 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
               <Home className="w-4 h-4 text-[#ffce00] shrink-0" />
               <span>{t('Home')}</span>
             </button>
-            <span className="hidden sm:inline text-neutral-600 select-none" aria-hidden="true">·</span>
-            <span className="hidden sm:inline text-xs font-medium text-neutral-400 truncate">
+            <span className="text-neutral-600 select-none" aria-hidden="true">·</span>
+            <span className="text-xs font-medium text-neutral-400 truncate">
               {t('Live Radar')}
             </span>
           </div>
 
-          {/* Filter, Language & Unlimited tools */}
+          {/* Filter, Language, QR & Unlimited tools */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <LanguageSelector variant="compact" align="right" />
+            <div className="hidden sm:block">
+              <LanguageSelector variant="compact" align="right" />
+            </div>
 
             <button
               onClick={onOpenFilters}
-              className={`px-2.5 sm:px-3 py-2 min-h-[40px] rounded-xl border flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer ${
+              className={`px-2.5 sm:px-3 py-2 min-h-[40px] min-w-[40px] rounded-xl border flex items-center justify-center gap-1.5 text-xs font-bold transition-all cursor-pointer ${
                 filters.onlineOnly || filters.selectedTribes.length > 0 || filters.selectedLookingFor.length > 0
                   ? 'bg-[#ffce00] text-black border-[#ffce00]'
                   : 'bg-white/5 text-neutral-300 border-white/10 hover:bg-white/10'
               }`}
               title={t('Filters')}
+              aria-label={t('Filters')}
             >
               <SlidersHorizontal className="w-4 h-4" />
               <span className="hidden sm:inline">{t('Filters')}</span>
@@ -421,25 +435,108 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
               <button
                 type="button"
                 onClick={onOpenQr}
-                className="px-2.5 sm:px-3 py-2 min-h-[40px] bg-white/5 hover:bg-white/10 text-white border border-white/15 hover:border-[#ffce00]/50 rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-all cursor-pointer"
+                className="hidden sm:flex px-3 py-2 min-h-[40px] bg-white/5 hover:bg-white/10 text-white border border-white/15 hover:border-[#ffce00]/50 rounded-xl text-xs font-extrabold items-center gap-1.5 transition-all cursor-pointer"
                 title={t('Web QR Barcode')}
                 aria-label={t('Generate Web QR Barcode')}
               >
                 <QrCode className="w-4 h-4 text-[#ffce00]" />
-                <span className="hidden sm:inline">{t('QR Code')}</span>
+                <span>{t('QR Code')}</span>
               </button>
             )}
 
             <button
               onClick={onOpenUnlimited}
-              className="px-3 sm:px-3.5 py-2 min-h-[40px] bg-[#ffce00] hover:bg-[#ebd200] text-black rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="px-2.5 sm:px-3.5 py-2 min-h-[40px] bg-[#ffce00] hover:bg-[#ebd200] text-black rounded-xl text-xs font-extrabold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               title={t('UNLIMITED')}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t('UNLIMITED')}</span>
+              <span>{t('UNLIMITED')}</span>
             </button>
+
+            {/* Mobile Overflow Menu (Language + QR Code) */}
+            <div ref={mobileMenuRef} className="relative sm:hidden">
+              <button
+                type="button"
+                onClick={() => setShowMobileMenu((prev) => !prev)}
+                className="w-10 h-10 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-neutral-200 flex items-center justify-center cursor-pointer transition-colors"
+                aria-label={t('More options')}
+                aria-expanded={showMobileMenu}
+              >
+                <MoreHorizontal className="w-5 h-5" />
+              </button>
+
+              {showMobileMenu && (
+                <div className="absolute right-0 top-12 w-56 rounded-2xl bg-[#18181d] border border-white/15 shadow-2xl p-2.5 space-y-2 z-50">
+                  <div className="px-1.5 pt-0.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 block mb-1.5">
+                      {t('Language')}
+                    </span>
+                    <LanguageSelector variant="compact" align="right" />
+                  </div>
+                  {onOpenQr && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowMobileMenu(false);
+                        onOpenQr();
+                      }}
+                      className="w-full px-3 py-2.5 min-h-[42px] rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white text-xs font-bold flex items-center gap-2 cursor-pointer transition-colors"
+                    >
+                      <QrCode className="w-4 h-4 text-[#ffce00]" />
+                      <span>{t('Web QR Barcode')}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </header>
+
+        {/* Mobile Sticky Category Bar directly under Top Header */}
+        {(activeTab === 'grid' || activeTab === 'favorites') && (
+          <div className="md:hidden shrink-0 px-3 py-2 bg-[#141416]/95 backdrop-blur-md border-b border-white/10 z-20">
+            <div
+              role="tablist"
+              aria-label={t('Profile categories')}
+              className="flex items-center gap-1 overflow-x-auto no-scrollbar"
+            >
+              {(
+                [
+                  { id: 'all', label: t('All'), count: categoryCounts.all },
+                  { id: 'female', label: t('Female'), count: categoryCounts.female },
+                  { id: 'gay', label: t('Gay'), count: categoryCounts.gay },
+                  { id: 'massage', label: t('Massage'), count: categoryCounts.massage },
+                  { id: 'trans', label: t('Trans'), count: categoryCounts.trans },
+                ] as const
+              ).map((cat) => {
+                const isActive = selectedCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setSelectedCategory(cat.id)}
+                    className={`px-3 py-1.5 min-h-[36px] rounded-lg text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap shrink-0 ${
+                      isActive
+                        ? 'bg-[#ffce00] text-black font-bold'
+                        : 'bg-white/[0.04] text-neutral-300 active:bg-white/10'
+                    }`}
+                  >
+                    <span>{cat.label}</span>
+                    <span
+                      className={`text-[10px] tabular-nums ${
+                        isActive ? 'text-black/75 font-bold' : 'text-neutral-500'
+                      }`}
+                    >
+                      {cat.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Main Workspace Area (Split Dual-Pane or Single View) */}
         <div className="flex-1 flex overflow-hidden relative">
@@ -449,7 +546,17 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           {(activeTab === 'grid' || activeTab === 'favorites') && (
             <div className="flex-1 flex overflow-hidden">
               {/* Profile Grid Scroll Area */}
-              <div className="flex-1 overflow-y-auto overscroll-contain px-3 sm:px-6 py-3 sm:py-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-16 space-y-3.5 sm:space-y-6">
+              <div className="flex-1 overflow-y-auto overscroll-contain px-2 sm:px-6 py-2.5 sm:py-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-24 space-y-3 sm:space-y-6">
+                {activeTab === 'grid' && (
+                  <div className="flex items-center gap-2 sm:gap-2.5 px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-xl bg-[#ffce00]/10 border border-[#ffce00]/25 text-xs text-neutral-100">
+                    <MessageSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#ffce00] shrink-0" />
+                    <p className="leading-snug">
+                      <span className="font-bold text-[#ffce00]">{t('Ready to connect?')}</span>{' '}
+                      {t('Click your preferred escort below to view their profile and message them directly.')}
+                    </p>
+                  </div>
+                )}
+
                 {/* VIP & Featured Spotlight Strip */}
                 {activeTab === 'grid' && spotlightProfiles.length > 0 && (
                   <ProfileCarousel
@@ -500,11 +607,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     </div>
                   </div>
 
-                  {/* Single Clean Category Filter Bar */}
+                  {/* Desktop Category Filter Bar */}
                   <div
                     role="tablist"
                     aria-label={t('Profile categories')}
-                    className="flex items-center gap-1 p-1 rounded-xl bg-[#161619] border border-white/10 overflow-x-auto no-scrollbar w-full sm:w-fit"
+                    className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[#161619] border border-white/10 overflow-x-auto no-scrollbar w-fit"
                   >
                     {(
                       [
@@ -570,7 +677,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+                    <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-1.5 sm:gap-3.5">
                       {nearbyGridProfiles.map((p, idx) => {
                         const isOnlineNow =
                           p.isOnline &&
@@ -585,31 +692,25 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                             onClick={() => onSelectProfile(p)}
                             onPointerEnter={() => preloadProfileGallery(p)}
                             onTouchStart={() => preloadProfileGallery(p)}
-                            className="group card-contain relative aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-[#ffce00]/75 transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffce00]"
+                            className="group card-contain relative aspect-4/5 rounded-xl sm:rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-[#ffce00]/75 transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffce00]"
                           >
                             <img
                               src={p.image}
                               alt={p.name}
                               loading="eager"
                               decoding="async"
-                              fetchPriority={idx < 10 ? 'high' : 'auto'}
+                              fetchPriority={idx < 12 ? 'high' : 'auto'}
                               referrerPolicy="no-referrer"
                               onError={(e) => {
                                 (e.target as HTMLImageElement).src = '/assets/images/portrait_alei_main.jpg';
                               }}
                               className="w-full h-full object-cover object-top transition-transform duration-200 sm:group-hover:scale-105"
                             />
-                            <div className="absolute inset-x-0 bottom-0 h-20 sm:h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
+                            <div className="absolute inset-x-0 bottom-0 h-16 sm:h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
 
-                            <div className="absolute top-2 left-2 right-2 z-10 flex items-center justify-between gap-1 pointer-events-none">
-                              {isOnlineNow ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 border border-emerald-400/35 text-[9px] font-bold text-[#00e676] whitespace-nowrap">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-[#00e676] shrink-0" />
-                                  <span>{t('Online Now')}</span>
-                                </span>
-                              ) : isInSession ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-black/80 border border-amber-400/35 text-[9px] font-bold text-amber-300 whitespace-nowrap">
-                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                            <div className="absolute top-1.5 left-1.5 right-1.5 sm:top-2 sm:left-2 sm:right-2 z-10 flex items-center justify-between gap-1 pointer-events-none">
+                              {isInSession ? (
+                                <span className="inline-flex items-center gap-1 px-1 sm:px-2 py-0.5 rounded-md bg-black/75 border border-amber-400/40 text-[8px] sm:text-[9px] font-semibold text-amber-300 whitespace-nowrap">
                                   <span>{t('Busy')}</span>
                                 </span>
                               ) : (
@@ -627,17 +728,29 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                               )}
                             </div>
 
-                            <div className="absolute bottom-2 left-2.5 right-2.5 sm:bottom-2.5 sm:left-3 sm:right-3 z-10 pointer-events-none">
-                              <div className="flex items-center gap-1">
-                                <span className="text-white font-bold text-xs sm:text-sm truncate">
-                                  {p.name}, {p.age}
+                            <div className="absolute bottom-1.5 left-1.5 right-1.5 sm:bottom-2.5 sm:left-3 sm:right-3 z-10 pointer-events-none">
+                              <div className="flex items-center gap-1 sm:gap-1.5">
+                                {isOnlineNow && (
+                                  <span
+                                    title={t('Online Now')}
+                                    aria-label={t('Online Now')}
+                                    className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#00e676] shrink-0 shadow-[0_0_6px_rgba(0,230,118,0.6)]"
+                                  />
+                                )}
+                                <span className="text-white font-bold text-[10.5px] sm:text-sm truncate leading-tight">
+                                  {p.name}
+                                  <span className="hidden sm:inline">, {p.age}</span>
                                 </span>
-                                {isProfilePhotoVerified(p) && <IdVerifiedBadge variant="icon" />}
+                                {isProfilePhotoVerified(p) && (
+                                  <span className="hidden sm:inline-flex">
+                                    <IdVerifiedBadge variant="icon" />
+                                  </span>
+                                )}
                               </div>
-                              <div className="flex items-center justify-between gap-1.5 mt-0.5 text-[11px] text-neutral-300">
+                              <div className="flex items-center justify-between gap-1 mt-0.5 text-[9.5px] sm:text-[11px] text-neutral-300 leading-tight">
                                 <span className="truncate">{formatDistanceLabel(p.distance, t)}</span>
                                 {typeof p.rating === 'number' && (
-                                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#ffce00] shrink-0 tabular-nums">
+                                  <span className="hidden sm:inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#ffce00] shrink-0 tabular-nums">
                                     <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
                                     <span>{p.rating.toFixed(1)}</span>
                                   </span>
@@ -1063,12 +1176,13 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
       </div>
 
       {/* ============================================================ */}
-      {/* MOBILE BOTTOM NAVIGATION BAR */}
+      {/* MOBILE BOTTOM NAVIGATION BAR (4 even tabs including Support) */}
       {/* ============================================================ */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#141416]/95 backdrop-blur-md border-t border-white/10 flex items-center justify-around pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] px-1">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#141416]/95 backdrop-blur-md border-t border-white/10 grid grid-cols-4 items-center pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] px-1">
         <button
+          type="button"
           onClick={() => setActiveTab('grid')}
-          className={`flex flex-col items-center justify-center gap-1 py-1 px-3 min-h-[44px] rounded-xl ${
+          className={`flex flex-col items-center justify-center gap-1 py-1 min-h-[44px] rounded-xl cursor-pointer ${
             activeTab === 'grid' ? 'text-[#ffce00]' : 'text-neutral-400'
           }`}
         >
@@ -1076,10 +1190,10 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           <span className="text-[10px] font-bold">{t('Nearby')}</span>
         </button>
 
-
         <button
+          type="button"
           onClick={() => setActiveTab('messages')}
-          className={`flex flex-col items-center justify-center gap-1 py-1 px-3 min-h-[44px] rounded-xl relative ${
+          className={`flex flex-col items-center justify-center gap-1 py-1 min-h-[44px] rounded-xl relative cursor-pointer ${
             activeTab === 'messages' ? 'text-[#ffce00]' : 'text-neutral-400'
           }`}
           title={t('Messages')}
@@ -1087,17 +1201,18 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           <div className="relative">
             <MessageSquare className="w-5 h-5" />
             {totalUnread > 0 && (
-              <span className="absolute -top-1.5 -right-2 bg-[#ffce00] text-black font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center">
+              <span className="absolute -top-1.5 -right-2 bg-[#ffce00] text-black font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center tabular-nums">
                 {totalUnread}
               </span>
             )}
           </div>
-          <span className="text-[9px] font-extrabold tracking-tight">{t('Messages')}</span>
+          <span className="text-[10px] font-bold">{t('Messages')}</span>
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveTab('favorites')}
-          className={`flex flex-col items-center justify-center gap-1 py-1 px-3 min-h-[44px] rounded-xl ${
+          className={`flex flex-col items-center justify-center gap-1 py-1 min-h-[44px] rounded-xl cursor-pointer ${
             activeTab === 'favorites' ? 'text-[#ffce00]' : 'text-neutral-400'
           }`}
         >
@@ -1105,6 +1220,23 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           <span className="text-[10px] font-bold">{t('Starred')}</span>
         </button>
 
+        <button
+          type="button"
+          onClick={() => onOpenCustomerService?.()}
+          className="flex flex-col items-center justify-center gap-1 py-1 min-h-[44px] rounded-xl relative text-neutral-400 active:text-[#ffce00] cursor-pointer"
+          title={t('24/7 Support')}
+          aria-label={t('Open 24/7 Support live chat')}
+        >
+          <div className="relative">
+            <Headphones className="w-5 h-5" />
+            {customerServiceUnreadCount > 0 && (
+              <span className="absolute -top-1.5 -right-2 bg-[#ffce00] text-black font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center tabular-nums">
+                {customerServiceUnreadCount}
+              </span>
+            )}
+          </div>
+          <span className="text-[10px] font-bold">{t('Support')}</span>
+        </button>
       </div>
 
       {/* Mobile Full Screen Chat Screen overlay */}
@@ -1130,7 +1262,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
         <aside
           role="region"
           aria-label={t('Location permission')}
-          className="fixed bottom-18 md:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-md bg-[#161619]/95 border border-[#ffce00]/40 rounded-2xl p-4 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4 duration-300"
+          className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-md bg-[#161619]/95 border border-[#ffce00]/40 rounded-2xl p-4 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-bottom-4 duration-300"
         >
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-[#ffce00]/20 text-[#ffce00] flex items-center justify-center shrink-0 mt-0.5">

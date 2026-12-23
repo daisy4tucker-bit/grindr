@@ -67,11 +67,11 @@ export const ProfileTierBadge: React.FC<TierBadgeProps> = ({
     return (
       <span
         title={`${label} ${t('Member')}`}
-        className={`inline-flex items-center gap-0.5 ${
+        className={`inline-flex items-center gap-1 ${
           compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'
-        } rounded-md bg-gradient-to-r from-[#ffce00] to-amber-500 text-black font-black tracking-wider uppercase shadow-sm pointer-events-none select-none shrink-0 ${className}`}
+        } rounded-md bg-[#ffce00] text-black font-bold tracking-wide uppercase shadow-sm pointer-events-none select-none shrink-0 ${className}`}
       >
-        <Crown className={`${compact ? 'w-2.5 h-2.5' : 'w-3 h-3'} fill-black/20 shrink-0`} />
+        <Crown className={`${compact ? 'w-2.5 h-2.5' : 'w-3 h-3'} fill-black/15 shrink-0`} />
         <span>{label}</span>
       </span>
     );
@@ -81,11 +81,11 @@ export const ProfileTierBadge: React.FC<TierBadgeProps> = ({
   return (
     <span
       title={label}
-      className={`inline-flex items-center gap-0.5 ${
+      className={`inline-flex items-center gap-1 ${
         compact ? 'px-1.5 py-0.5 text-[9px]' : 'px-2 py-0.5 text-[10px]'
-      } rounded-md bg-purple-600/95 border border-purple-300/40 text-white font-extrabold tracking-tight shadow-sm pointer-events-none select-none shrink-0 ${className}`}
+      } rounded-md bg-black/75 backdrop-blur-sm border border-white/25 text-white font-semibold tracking-tight shadow-sm pointer-events-none select-none shrink-0 ${className}`}
     >
-      <Sparkles className={`${compact ? 'w-2.5 h-2.5' : 'w-3 h-3'} text-amber-300 shrink-0`} />
+      <Sparkles className={`${compact ? 'w-2.5 h-2.5' : 'w-3 h-3'} text-[#ffce00] shrink-0`} />
       <span>{label}</span>
     </span>
   );

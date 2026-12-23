@@ -162,7 +162,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="hidden sm:flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => scroll('left')}
@@ -230,7 +230,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
                 }
               }}
               aria-label={`View ${profile.name}'s profile`}
-              className="group/card card-contain relative shrink-0 w-[124px] sm:w-36 md:w-40 aspect-4/5 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-[#ffce00]/70 transition-colors duration-150 select-none snap-start cursor-pointer"
+              className="group/card card-contain relative shrink-0 w-[104px] sm:w-36 md:w-40 aspect-4/5 rounded-xl sm:rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-[#ffce00]/70 transition-colors duration-150 select-none snap-start cursor-pointer"
             >
               <img
                 src={profile.image}
@@ -246,18 +246,12 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
                 }}
               />
 
-              <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/90 via-black/40 to-transparent pointer-events-none" />
+              <div className="absolute inset-x-0 bottom-0 h-22 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
 
-              {/* Top status & tier badges */}
+              {/* Single restrained top-right tier or busy indicator */}
               <div className="absolute top-2 left-2 right-2 z-10 flex items-center justify-between gap-1 pointer-events-none">
-                {isOnlineNow ? (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/80 border border-emerald-400/35 text-[9px] font-bold text-[#00e676] whitespace-nowrap">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#00e676] shrink-0" />
-                    <span>{t('Online Now')}</span>
-                  </span>
-                ) : isInSession ? (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/80 border border-amber-400/35 text-[9px] font-bold text-amber-300 whitespace-nowrap">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                {isInSession ? (
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 border border-amber-400/40 text-[9px] font-semibold text-amber-300 whitespace-nowrap">
                     <span>{t('Busy')}</span>
                   </span>
                 ) : (
@@ -275,19 +269,31 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
                 )}
               </div>
 
-              <div className="absolute bottom-2.5 left-2.5 right-2.5 z-10 pointer-events-none">
-                <div className="flex items-center gap-1.5 max-w-full">
-                  <span className="text-white font-bold text-xs sm:text-sm tracking-tight truncate">
+              <div className="absolute bottom-1.5 left-1.5 right-1.5 sm:bottom-2.5 sm:left-2.5 sm:right-2.5 z-10 pointer-events-none">
+                <div className="flex items-center gap-1 sm:gap-1.5 max-w-full">
+                  {isOnlineNow && (
+                    <span
+                      title={t('Online Now')}
+                      aria-label={t('Online Now')}
+                      className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-[#00e676] shrink-0 shadow-[0_0_6px_rgba(0,230,118,0.6)]"
+                    />
+                  )}
+                  <span className="text-white font-bold text-[10.5px] sm:text-sm tracking-tight truncate leading-tight">
                     {profile.name}
+                    <span className="hidden sm:inline">, {profile.age}</span>
                   </span>
-                  {isProfilePhotoVerified(profile) && <IdVerifiedBadge variant="icon" />}
+                  {isProfilePhotoVerified(profile) && (
+                    <span className="hidden sm:inline-flex">
+                      <IdVerifiedBadge variant="icon" />
+                    </span>
+                  )}
                 </div>
                 <div className="flex items-center justify-between gap-1 mt-0.5">
-                  <span className="text-[11px] text-neutral-300 truncate">
+                  <span className="text-[9.5px] sm:text-[11px] text-neutral-300 truncate leading-tight">
                     {formatDistanceLabel(profile.distance, t)}
                   </span>
                   {typeof profile.rating === 'number' && (
-                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#ffce00] shrink-0 tabular-nums">
+                    <span className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#ffce00] shrink-0 tabular-nums">
                       <Star className="w-2.5 h-2.5 fill-[#ffce00]" />
                       <span>{profile.rating.toFixed(1)}</span>
                     </span>

@@ -141,7 +141,7 @@ import imgScarlett5 from '../assets/images/scarlett_5.jpg';
 import imgScarlett6 from '../assets/images/scarlett_6.jpg';
 import imgScarlett7 from '../assets/images/scarlett_7.jpg';
 
-export const CATALOG_UPDATED_AT = 1796950000000;
+export const CATALOG_UPDATED_AT = 1797000000000;
 
 export const INITIAL_PROFILES: Profile[] = [
   {
@@ -802,8 +802,8 @@ export const INITIAL_PROFILES: Profile[] = [
     distanceMeters: 350,
     isOnline: true,
     lastActive: 'Active now',
-    image: imgThomas,
-    album: [imgThomas, imgThomasAlbum1, imgThomasAlbum2, imgThomasAlbum3, imgThomasAlbum4],
+    image: imgThomasAlbum1,
+    album: [imgThomasAlbum1, imgThomasAlbum2, imgThomasAlbum3, imgThomasAlbum4, imgThomas],
     headline: 'Silver-Edged Charisma & Unshakeable Composure ✨🥃',
     bio: "Former competitive rower turned seasoned executive—broad-shouldered, impeccably tailored, and impossible to rattle. Equally comfortable trading wit over rare single malt or orchestrating a discreet, high-voltage private evening built entirely around your desires.\n\nAbsolute confidentiality is my signature.",
     lookingFor: ['Dates', 'Friends', 'Networking'],
@@ -853,8 +853,8 @@ export const INITIAL_PROFILES: Profile[] = [
     distanceMeters: 500,
     isOnline: true,
     lastActive: 'Active now',
-    image: imgShota,
-    album: [imgShota, imgShotaAlbum1, imgShotaAlbum2, imgShotaAlbum3],
+    image: imgShotaAlbum1,
+    album: [imgShotaAlbum1, imgShota, imgShotaAlbum2, imgShotaAlbum3],
     headline: 'Shiatsu Precision, Bespoke Fantasy & Playful Charm ✨🎭',
     bio: 'Trained in restorative shiatsu and botanical aromatherapy, with a bold streak for tailored style, custom cosplay, and late-night intrigue. Come ready to unwind completely—or step into an imaginative world crafted just for two.',
     lookingFor: ['Dates', 'Friends', 'Chat'],
