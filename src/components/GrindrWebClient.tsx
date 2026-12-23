@@ -3,7 +3,7 @@ import {
   Grid, MessageSquare, Star, Sparkles,
   SlidersHorizontal, Volume2,
   Flame, Lock, QrCode,
-  Video, Image as ImageIcon, Plus, Home, MapPin, Headphones, MoreHorizontal
+  Video, Image as ImageIcon, Plus, Home, MapPin, Headphones, MoreHorizontal, Camera
 } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
 import { Profile, ChatMessage, Conversation, FilterState, TapType } from '../types';
@@ -22,6 +22,24 @@ import {
 import { CUSTOMER_SERVICE_PROFILE_ID } from '../data/customerService';
 import { InfoModalType } from './InfoModal';
 import { preloadProfileGallery } from '../utils/imagePreloader';
+
+const getProfilePhotoCount = (profile: Profile): number => {
+  const urls = new Set<string>();
+  if (profile.image) urls.add(profile.image);
+  if (Array.isArray(profile.album)) {
+    for (const url of profile.album) {
+      if (url) urls.add(url);
+    }
+  }
+  return urls.size;
+};
+
+const isAvailableOnline = (profile: Profile): boolean =>
+  Boolean(
+    profile.isOnline &&
+      profile.availabilityStatus !== 'offline' &&
+      profile.availabilityStatus !== 'in_session'
+  );
 
 interface GrindrWebClientProps {
   profiles: Profile[];
@@ -156,6 +174,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
     }
   });
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'female' | 'gay' | 'massage' | 'trans'>('all');
+  const [onlineQuickFilter, setOnlineQuickFilter] = useState(false);
 
   useEffect(() => {
     if (language !== 'en') {
@@ -256,7 +275,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
     };
   }, [visibleProfiles]);
 
-  const categorizedProfiles = useMemo(() => {
+  const baseCategorizedProfiles = useMemo(() => {
     if (selectedCategory === 'all') return visibleProfiles;
     if (selectedCategory === 'female') {
       return visibleProfiles.filter((p) => p.tribes.includes('Female Escort'));
@@ -274,6 +293,20 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
         !p.tribes.includes('Massage Therapist')
     );
   }, [visibleProfiles, selectedCategory]);
+
+  const onlineCategoryCount = useMemo(
+    () => baseCategorizedProfiles.filter(isAvailableOnline).length,
+    [baseCategorizedProfiles]
+  );
+
+  const isOnlineQuickActive = filters.onlineOnly || onlineQuickFilter;
+
+  const categorizedProfiles = useMemo(() => {
+    if (onlineQuickFilter && !filters.onlineOnly) {
+      return baseCategorizedProfiles.filter(isAvailableOnline);
+    }
+    return baseCategorizedProfiles;
+  }, [baseCategorizedProfiles, onlineQuickFilter, filters.onlineOnly]);
 
   const { spotlightProfiles, nearbyGridProfiles } = useMemo(() => {
     if (activeTab !== 'grid' || categorizedProfiles.length === 0) {
@@ -534,6 +567,41 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   </button>
                 );
               })}
+
+              <span className="w-px h-5 bg-white/10 shrink-0 mx-0.5" aria-hidden="true" />
+
+              <button
+                type="button"
+                aria-pressed={isOnlineQuickActive}
+                onClick={() => {
+                  if (filters.onlineOnly && !onlineQuickFilter) {
+                    onOpenFilters();
+                    return;
+                  }
+                  setOnlineQuickFilter((prev) => !prev);
+                }}
+                className={`px-2.5 py-1.5 min-h-[36px] rounded-lg text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 border ${
+                  isOnlineQuickActive
+                    ? 'bg-[#00e676]/15 text-[#00e676] border-[#00e676]/45 font-bold'
+                    : 'bg-white/[0.04] text-neutral-300 border-white/10 active:bg-white/10'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    isOnlineQuickActive
+                      ? 'bg-[#00e676] shadow-[0_0_6px_rgba(0,230,118,0.8)]'
+                      : 'bg-[#00e676]/75'
+                  }`}
+                />
+                <span>{t('Online')}</span>
+                <span
+                  className={`text-[10px] tabular-nums ${
+                    isOnlineQuickActive ? 'text-[#00e676]/85 font-bold' : 'text-neutral-500'
+                  }`}
+                >
+                  {onlineCategoryCount}
+                </span>
+              </button>
             </div>
           </div>
         )}
@@ -562,6 +630,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   <ProfileCarousel
                     profiles={spotlightProfiles}
                     onSelectProfile={onSelectProfile}
+                    onOpenChat={onOpenChat}
                     title="VIP & Featured"
                   />
                 )}
@@ -607,46 +676,81 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     </div>
                   </div>
 
-                  {/* Desktop Category Filter Bar */}
-                  <div
-                    role="tablist"
-                    aria-label={t('Profile categories')}
-                    className="hidden md:flex items-center gap-1 p-1 rounded-xl bg-[#161619] border border-white/10 overflow-x-auto no-scrollbar w-fit"
-                  >
-                    {(
-                      [
-                        { id: 'all', label: t('All'), count: categoryCounts.all },
-                        { id: 'female', label: t('Female'), count: categoryCounts.female },
-                        { id: 'gay', label: t('Gay'), count: categoryCounts.gay },
-                        { id: 'massage', label: t('Massage'), count: categoryCounts.massage },
-                        { id: 'trans', label: t('Trans'), count: categoryCounts.trans },
-                      ] as const
-                    ).map((cat) => {
-                      const isActive = selectedCategory === cat.id;
-                      return (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={isActive}
-                          onClick={() => setSelectedCategory(cat.id)}
-                          className={`px-2.5 sm:px-3 py-1.5 min-h-[34px] sm:min-h-[36px] rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 ${
-                            isActive
-                              ? 'bg-[#ffce00] text-black font-bold'
-                              : 'text-neutral-300 hover:text-white hover:bg-white/5'
-                          }`}
-                        >
-                          <span>{cat.label}</span>
-                          <span
-                            className={`text-[10px] sm:text-[11px] tabular-nums ${
-                              isActive ? 'text-black/75 font-bold' : 'text-neutral-500'
+                  {/* Desktop Category Filter Bar + One-Tap Online Toggle */}
+                  <div className="hidden md:flex items-center flex-wrap gap-2">
+                    <div
+                      role="tablist"
+                      aria-label={t('Profile categories')}
+                      className="flex items-center gap-1 p-1 rounded-xl bg-[#161619] border border-white/10 overflow-x-auto no-scrollbar w-fit"
+                    >
+                      {(
+                        [
+                          { id: 'all', label: t('All'), count: categoryCounts.all },
+                          { id: 'female', label: t('Female'), count: categoryCounts.female },
+                          { id: 'gay', label: t('Gay'), count: categoryCounts.gay },
+                          { id: 'massage', label: t('Massage'), count: categoryCounts.massage },
+                          { id: 'trans', label: t('Trans'), count: categoryCounts.trans },
+                        ] as const
+                      ).map((cat) => {
+                        const isActive = selectedCategory === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() => setSelectedCategory(cat.id)}
+                            className={`px-2.5 sm:px-3 py-1.5 min-h-[34px] sm:min-h-[36px] rounded-lg text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 ${
+                              isActive
+                                ? 'bg-[#ffce00] text-black font-bold'
+                                : 'text-neutral-300 hover:text-white hover:bg-white/5'
                             }`}
                           >
-                            {cat.count}
-                          </span>
-                        </button>
-                      );
-                    })}
+                            <span>{cat.label}</span>
+                            <span
+                              className={`text-[10px] sm:text-[11px] tabular-nums ${
+                                isActive ? 'text-black/75 font-bold' : 'text-neutral-500'
+                              }`}
+                            >
+                              {cat.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      aria-pressed={isOnlineQuickActive}
+                      onClick={() => {
+                        if (filters.onlineOnly && !onlineQuickFilter) {
+                          onOpenFilters();
+                          return;
+                        }
+                        setOnlineQuickFilter((prev) => !prev);
+                      }}
+                      className={`px-3.5 py-2 min-h-[44px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer flex items-center gap-2 whitespace-nowrap shrink-0 ${
+                        isOnlineQuickActive
+                          ? 'bg-[#00e676]/15 text-[#00e676] border-[#00e676]/45 font-bold'
+                          : 'bg-[#161619] text-neutral-200 border-white/10 hover:bg-white/5 hover:border-white/20'
+                      }`}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          isOnlineQuickActive
+                            ? 'bg-[#00e676] shadow-[0_0_8px_rgba(0,230,118,0.85)]'
+                            : 'bg-[#00e676]/75'
+                        }`}
+                      />
+                      <span>{t('Online Now')}</span>
+                      <span
+                        className={`text-[11px] tabular-nums ${
+                          isOnlineQuickActive ? 'text-[#00e676]/85 font-bold' : 'text-neutral-400'
+                        }`}
+                      >
+                        {onlineCategoryCount}
+                      </span>
+                    </button>
                   </div>
 
                   {/* Direct Nearby Profile Grid */}
@@ -657,7 +761,16 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                           ? t('No starred profiles in this category yet.')
                           : t('No profiles match your current filter settings.')}
                       </p>
-                      <div className="flex items-center justify-center gap-2">
+                      <div className="flex items-center justify-center flex-wrap gap-2">
+                        {onlineQuickFilter && (
+                          <button
+                            type="button"
+                            onClick={() => setOnlineQuickFilter(false)}
+                            className="px-4 py-2 min-h-[40px] bg-white/10 hover:bg-white/15 text-white font-semibold text-xs rounded-xl cursor-pointer transition-colors"
+                          >
+                            {t('Show All Statuses')}
+                          </button>
+                        )}
                         {selectedCategory !== 'all' && (
                           <button
                             type="button"
@@ -679,20 +792,31 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                   ) : (
                     <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-1.5 sm:gap-3.5">
                       {nearbyGridProfiles.map((p, idx) => {
-                        const isOnlineNow =
-                          p.isOnline &&
-                          p.availabilityStatus !== 'offline' &&
-                          p.availabilityStatus !== 'in_session';
+                        const isOnlineNow = isAvailableOnline(p);
                         const isInSession = p.availabilityStatus === 'in_session';
+                        const isVip = isProfileVip(p);
+                        const photoCount = getProfilePhotoCount(p);
 
                         return (
-                          <button
+                          <div
                             key={p.id}
-                            type="button"
+                            role="button"
+                            tabIndex={0}
                             onClick={() => onSelectProfile(p)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                onSelectProfile(p);
+                              }
+                            }}
                             onPointerEnter={() => preloadProfileGallery(p)}
                             onTouchStart={() => preloadProfileGallery(p)}
-                            className="group card-contain relative aspect-4/5 rounded-xl sm:rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-[#ffce00]/75 transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffce00]"
+                            aria-label={`View ${p.name}'s profile`}
+                            className={`group card-contain relative aspect-4/5 rounded-xl sm:rounded-2xl overflow-hidden bg-neutral-900 border transition-colors duration-150 cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffce00] ${
+                              isVip
+                                ? 'border-[#ffce00]/45 hover:border-[#ffce00] shadow-[0_0_16px_rgba(255,206,0,0.08)]'
+                                : 'border-white/10 hover:border-[#ffce00]/75'
+                            }`}
                           >
                             <img
                               src={p.image}
@@ -709,17 +833,38 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                             <div className="absolute inset-x-0 bottom-0 h-16 sm:h-24 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
 
                             <div className="absolute top-1.5 left-1.5 right-1.5 sm:top-2 sm:left-2 sm:right-2 z-10 flex items-center justify-between gap-1 pointer-events-none">
-                              {isInSession ? (
-                                <span className="inline-flex items-center gap-1 px-1 sm:px-2 py-0.5 rounded-md bg-black/75 border border-amber-400/40 text-[8px] sm:text-[9px] font-semibold text-amber-300 whitespace-nowrap">
-                                  <span>{t('Busy')}</span>
-                                </span>
-                              ) : (
-                                <span />
-                              )}
+                              <div className="relative flex items-center">
+                                {isInSession ? (
+                                  <span className="inline-flex items-center gap-1 px-1 sm:px-2 py-0.5 rounded-md bg-black/75 border border-amber-400/40 text-[8px] sm:text-[9px] font-semibold text-amber-300 whitespace-nowrap transition-opacity duration-150 sm:group-hover:opacity-0">
+                                    <span>{t('Busy')}</span>
+                                  </span>
+                                ) : photoCount > 1 ? (
+                                  <span className="inline-flex items-center gap-0.5 sm:gap-1 px-1 sm:px-1.5 py-0.5 rounded-md bg-black/65 backdrop-blur-xs border border-white/15 text-[8px] sm:text-[9px] font-semibold text-white/95 whitespace-nowrap tabular-nums transition-opacity duration-150 sm:group-hover:opacity-0">
+                                    <Camera className="w-2.5 h-2.5 text-white/85" />
+                                    <span>{photoCount}</span>
+                                  </span>
+                                ) : (
+                                  <span />
+                                )}
 
-                              {(isProfileVip(p) || isProfileFeatured(p)) && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenChat(p);
+                                  }}
+                                  aria-label={`${t('Message')} ${p.name}`}
+                                  title={`${t('Message')} ${p.name}`}
+                                  className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#ffce00] hover:bg-[#ebd200] text-black text-[10px] font-extrabold shadow-lg pointer-events-auto cursor-pointer opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 absolute left-0 top-0 whitespace-nowrap"
+                                >
+                                  <MessageSquare className="w-2.5 h-2.5 fill-black/15" />
+                                  <span>{t('Chat')}</span>
+                                </button>
+                              </div>
+
+                              {(isVip || isProfileFeatured(p)) && (
                                 <div className="shrink-0">
-                                  {isProfileVip(p) ? (
+                                  {isVip ? (
                                     <ProfileTierBadge type="vip" compact />
                                   ) : (
                                     <ProfileTierBadge type="featured" compact />
@@ -757,7 +902,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                 )}
                               </div>
                             </div>
-                          </button>
+                          </div>
                         );
                       })}
                     </div>

@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Star } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Star, Camera, MessageSquare } from 'lucide-react';
 import { Profile } from '../types';
 import { IdVerifiedBadge, ProfileTierBadge } from './IdVerifiedBadge';
 import { formatDistanceLabel, useTranslation } from '../utils/i18n';
@@ -10,15 +10,28 @@ import {
 } from '../utils/profileUtils';
 import { preloadProfileGallery } from '../utils/imagePreloader';
 
+const getProfilePhotoCount = (profile: Profile): number => {
+  const urls = new Set<string>();
+  if (profile.image) urls.add(profile.image);
+  if (Array.isArray(profile.album)) {
+    for (const url of profile.album) {
+      if (url) urls.add(url);
+    }
+  }
+  return urls.size;
+};
+
 interface ProfileCarouselProps {
   profiles: Profile[];
   onSelectProfile?: (profile: Profile) => void;
+  onOpenChat?: (profile: Profile) => void;
   title?: string;
 }
 
 export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
   profiles,
   onSelectProfile,
+  onOpenChat,
   title,
 }) => {
   const { t } = useTranslation();
@@ -192,82 +205,122 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
         </div>
       </div>
 
-      {/* Horizontal Card Track */}
-      <div
-        ref={scrollContainerRef}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-0.5 scroll-smooth snap-x snap-mandatory touch-pan-x cursor-grab active:cursor-grabbing focus:outline-none"
-        style={{
-          scrollbarWidth: 'none',
-          msOverflowStyle: 'none',
-        }}
-      >
-        {uniqueVisibleProfiles.map((profile, idx) => {
-          const isOnlineNow =
-            profile.isOnline &&
-            profile.availabilityStatus !== 'offline' &&
-            profile.availabilityStatus !== 'in_session';
-          const isInSession = profile.availabilityStatus === 'in_session';
+      {/* Horizontal Card Track with Right-Edge Scroll Fade */}
+      <div className="relative">
+        <div
+          ref={scrollContainerRef}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          className="flex gap-2.5 sm:gap-3 overflow-x-auto pb-0.5 scroll-smooth snap-x snap-mandatory touch-pan-x cursor-grab active:cursor-grabbing focus:outline-none"
+          style={{
+            scrollbarWidth: 'none',
+            msOverflowStyle: 'none',
+          }}
+        >
+          {uniqueVisibleProfiles.map((profile, idx) => {
+            const isOnlineNow =
+              profile.isOnline &&
+              profile.availabilityStatus !== 'offline' &&
+              profile.availabilityStatus !== 'in_session';
+            const isInSession = profile.availabilityStatus === 'in_session';
+            const isVip = isProfileVip(profile);
+            const photoCount = getProfilePhotoCount(profile);
 
-          return (
-            <div
-              key={profile.id}
-              onClick={() => {
-                if (!hasDragged.current && onSelectProfile) {
-                  onSelectProfile(profile);
-                }
-              }}
-              onPointerEnter={() => preloadProfileGallery(profile)}
-              onTouchStart={() => preloadProfileGallery(profile)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onSelectProfile?.(profile);
-                }
-              }}
-              aria-label={`View ${profile.name}'s profile`}
-              className="group/card card-contain relative shrink-0 w-[104px] sm:w-36 md:w-40 aspect-4/5 rounded-xl sm:rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 hover:border-[#ffce00]/70 transition-colors duration-150 select-none snap-start cursor-pointer"
-            >
-              <img
-                src={profile.image}
-                alt={profile.name}
-                loading="eager"
-                decoding="async"
-                fetchPriority={idx < 6 ? 'high' : 'auto'}
-                referrerPolicy="no-referrer"
-                draggable={false}
-                className="w-full h-full object-cover object-top transition-transform duration-200 sm:group-hover/card:scale-105 pointer-events-none"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = '/assets/images/portrait_alei_main.jpg';
+            return (
+              <div
+                key={profile.id}
+                onClick={() => {
+                  if (!hasDragged.current && onSelectProfile) {
+                    onSelectProfile(profile);
+                  }
                 }}
-              />
+                onPointerEnter={() => preloadProfileGallery(profile)}
+                onTouchStart={() => preloadProfileGallery(profile)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectProfile?.(profile);
+                  }
+                }}
+                aria-label={`View ${profile.name}'s profile`}
+                className={`group/card card-contain relative shrink-0 w-[104px] sm:w-36 md:w-40 aspect-4/5 rounded-xl sm:rounded-2xl overflow-hidden bg-neutral-900 border transition-colors duration-150 select-none snap-start cursor-pointer ${
+                  isVip
+                    ? 'border-[#ffce00]/45 hover:border-[#ffce00] shadow-[0_0_16px_rgba(255,206,0,0.08)]'
+                    : 'border-white/10 hover:border-[#ffce00]/70'
+                }`}
+              >
+                <img
+                  src={profile.image}
+                  alt={profile.name}
+                  loading="eager"
+                  decoding="async"
+                  fetchPriority={idx < 6 ? 'high' : 'auto'}
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  className="w-full h-full object-cover object-top transition-transform duration-200 sm:group-hover/card:scale-105 pointer-events-none"
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).src = '/assets/images/portrait_alei_main.jpg';
+                  }}
+                />
 
-              <div className="absolute inset-x-0 bottom-0 h-22 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
+                <div className="absolute inset-x-0 bottom-0 h-22 bg-gradient-to-t from-black/90 via-black/45 to-transparent pointer-events-none" />
 
-              {/* Single restrained top-right tier or busy indicator */}
-              <div className="absolute top-2 left-2 right-2 z-10 flex items-center justify-between gap-1 pointer-events-none">
-                {isInSession ? (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 border border-amber-400/40 text-[9px] font-semibold text-amber-300 whitespace-nowrap">
-                    <span>{t('Busy')}</span>
-                  </span>
-                ) : (
-                  <span />
-                )}
-
-                {(isProfileVip(profile) || isProfileFeatured(profile)) && (
-                  <div className="shrink-0">
-                    {isProfileVip(profile) ? (
-                      <ProfileTierBadge type="vip" compact />
+                {/* Top row: photo count / busy indicator (swaps to Message button on desktop hover) + tier badge */}
+                <div className="absolute top-1.5 left-1.5 right-1.5 sm:top-2 sm:left-2 sm:right-2 z-10 flex items-center justify-between gap-1 pointer-events-none">
+                  <div className="relative flex items-center">
+                    {isInSession ? (
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/75 border border-amber-400/40 text-[8.5px] sm:text-[9px] font-semibold text-amber-300 whitespace-nowrap transition-opacity duration-150 ${
+                          onOpenChat ? 'sm:group-hover/card:opacity-0' : ''
+                        }`}
+                      >
+                        <span>{t('Busy')}</span>
+                      </span>
+                    ) : photoCount > 1 ? (
+                      <span
+                        className={`inline-flex items-center gap-0.5 sm:gap-1 px-1.5 py-0.5 rounded-md bg-black/65 backdrop-blur-xs border border-white/15 text-[8.5px] sm:text-[9px] font-semibold text-white/95 whitespace-nowrap tabular-nums transition-opacity duration-150 ${
+                          onOpenChat ? 'sm:group-hover/card:opacity-0' : ''
+                        }`}
+                      >
+                        <Camera className="w-2.5 h-2.5 text-white/85" />
+                        <span>{photoCount}</span>
+                      </span>
                     ) : (
-                      <ProfileTierBadge type="featured" compact />
+                      <span />
+                    )}
+
+                    {onOpenChat && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!hasDragged.current) {
+                            onOpenChat(profile);
+                          }
+                        }}
+                        aria-label={`${t('Message')} ${profile.name}`}
+                        title={`${t('Message')} ${profile.name}`}
+                        className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#ffce00] hover:bg-[#ebd200] text-black text-[10px] font-extrabold shadow-lg pointer-events-auto cursor-pointer opacity-0 sm:group-hover/card:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 absolute left-0 top-0 whitespace-nowrap"
+                      >
+                        <MessageSquare className="w-2.5 h-2.5 fill-black/15" />
+                        <span>{t('Chat')}</span>
+                      </button>
                     )}
                   </div>
-                )}
-              </div>
+
+                  {(isVip || isProfileFeatured(profile)) && (
+                    <div className="shrink-0">
+                      {isVip ? (
+                        <ProfileTierBadge type="vip" compact />
+                      ) : (
+                        <ProfileTierBadge type="featured" compact />
+                      )}
+                    </div>
+                  )}
+                </div>
 
               <div className="absolute bottom-1.5 left-1.5 right-1.5 sm:bottom-2.5 sm:left-2.5 sm:right-2.5 z-10 pointer-events-none">
                 <div className="flex items-center gap-1 sm:gap-1.5 max-w-full">
@@ -303,6 +356,15 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
             </div>
           );
         })}
+        </div>
+
+        {/* Subtle right-edge fade signaling horizontal swipe */}
+        {canScrollRight && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-10 sm:w-14 bg-gradient-to-l from-[#0d0d0f] via-[#0d0d0f]/65 to-transparent z-10"
+          />
+        )}
       </div>
     </section>
   );
