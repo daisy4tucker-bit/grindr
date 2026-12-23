@@ -18,6 +18,7 @@ import { MyProfileModal, MyProfileData } from './components/MyProfileModal';
 import { AdminChatConsole } from './components/AdminChatConsole';
 import { WebQrCodeModal } from './components/WebQrCodeModal';
 import { LanguageSelector } from './components/LanguageSelector';
+import { syncExistingPushSubscription } from './utils/webPushClient';
 import {
   Profile,
   ProfileReview,
@@ -676,7 +677,30 @@ export default function App() {
   const appliedDeepLinkProfileRef = useRef(false);
   useEffect(() => {
     if (appliedDeepLinkProfileRef.current || typeof window === 'undefined') return;
-    const pid = new URLSearchParams(window.location.search).get('profile')?.trim();
+    const params = new URLSearchParams(window.location.search);
+    const pid = params.get('profile')?.trim();
+    const chatId = params.get('chat')?.trim();
+
+    if (chatId) {
+      if (chatId === CUSTOMER_SERVICE_PROFILE_ID) {
+        appliedDeepLinkProfileRef.current = true;
+        setViewMode('web');
+        setLocationGateBypassed(true);
+        setIsCustomerServiceOpen(true);
+        return;
+      }
+      const chatMatch = profiles.find((p) => p.id === chatId && !p.isHidden);
+      if (chatMatch) {
+        appliedDeepLinkProfileRef.current = true;
+        setViewMode('web');
+        setLocationGateBypassed(true);
+        setActiveChatProfile(chatMatch);
+        setWebInitialTab('messages');
+        return;
+      }
+      return;
+    }
+
     if (!pid) {
       appliedDeepLinkProfileRef.current = true;
       return;
@@ -688,6 +712,40 @@ export default function App() {
       setLocationGateBypassed(true);
       setActiveProfileModal(match);
     }
+  }, [profiles]);
+
+  // Keep visitor Web Push subscription synced for late offline replies from escorts or admin
+  useEffect(() => {
+    void syncExistingPushSubscription('visitor');
+  }, [visitorSession.visitorId]);
+
+  // Open the relevant chat immediately when a user clicks an incoming push notification
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const payload = event.data as { type?: string; url?: string } | null;
+      if (!payload || payload.type !== 'OPEN_CHAT' || !payload.url) return;
+      try {
+        const parsed = new URL(payload.url, window.location.origin);
+        const chatId = parsed.searchParams.get('chat')?.trim();
+        if (!chatId) return;
+        setViewMode('web');
+        setLocationGateBypassed(true);
+        if (chatId === CUSTOMER_SERVICE_PROFILE_ID) {
+          setIsCustomerServiceOpen(true);
+          return;
+        }
+        const chatMatch = profiles.find((p) => p.id === chatId && !p.isHidden);
+        if (chatMatch) {
+          setActiveChatProfile(chatMatch);
+          setWebInitialTab('messages');
+        }
+      } catch {
+        // Ignore malformed URLs
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
   }, [profiles]);
 
   const [blockedProfileIds, setBlockedProfileIds] = useState<string[]>(() => {

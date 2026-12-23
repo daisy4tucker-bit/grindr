@@ -32,6 +32,8 @@ import {
   Info,
   Calendar,
   Maximize2,
+  Link2,
+  Check,
 } from 'lucide-react';
 import { Profile, ProfileReview, ChatMessage, TapType } from '../types';
 import { computeRatingSummary } from '../data/profileReviews';
@@ -124,6 +126,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const [isFullPhotoOpen, setIsFullPhotoOpen] = useState(false);
   const [tapSentMessage, setTapSentMessage] = useState<string | null>(null);
   const [isScrolledPastPhoto, setIsScrolledPastPhoto] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   // Reviews State
   const [isWritingReview, setIsWritingReview] = useState(false);
@@ -153,6 +156,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setActivePhotoIdx(0);
     setIsFullPhotoOpen(false);
     setIsScrolledPastPhoto(false);
+    setCopiedLink(false);
     setConfirmBlock(false);
     setShowOriginalBio(false);
     setIsReporting(false);
@@ -275,6 +279,26 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     };
     setTapSentMessage(tapLabels[type]);
     setTimeout(() => setTapSentMessage(null), 2400);
+  };
+
+  const handleCopyProfileLink = async () => {
+    const shareUrl = `${window.location.origin}${window.location.pathname}?profile=${encodeURIComponent(profile.id)}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      const input = document.createElement('input');
+      input.value = shareUrl;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+    }
+    setCopiedLink(true);
+    setTapSentMessage(t('Profile link copied'));
+    setTimeout(() => {
+      setCopiedLink(false);
+      setTapSentMessage(null);
+    }, 2200);
   };
 
   const handleSubmitReport = (e: React.FormEvent) => {
@@ -578,6 +602,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
               <div className="flex items-center gap-1.5 shrink-0">
                 <LanguageSelector variant="inline" align="right" />
+
+                <button
+                  type="button"
+                  onClick={handleCopyProfileLink}
+                  className={`w-10 h-10 flex items-center justify-center transition-colors cursor-pointer ${
+                    copiedLink ? 'text-[#00e676]' : 'text-white hover:text-[#ffce00]'
+                  }`}
+                  title={copiedLink ? t('Copied!') : t('Copy profile link')}
+                  aria-label={t('Copy profile link')}
+                >
+                  {copiedLink ? (
+                    <Check className="w-5 h-5 drop-shadow" />
+                  ) : (
+                    <Link2 className="w-5 h-5 drop-shadow" />
+                  )}
+                </button>
 
                 <button
                   onClick={() => setConfirmBlock((prev) => !prev)}

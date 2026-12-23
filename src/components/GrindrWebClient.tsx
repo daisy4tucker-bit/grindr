@@ -3,7 +3,8 @@ import {
   Grid, MessageSquare, Star, Sparkles,
   SlidersHorizontal, Volume2,
   Flame, Lock, QrCode,
-  Video, Image as ImageIcon, Plus, Home, MapPin, Headphones, MoreHorizontal, Camera
+  Video, Image as ImageIcon, Plus, Home, MapPin, Headphones, MoreHorizontal, Camera,
+  Search, X, ArrowUpDown, Clock
 } from 'lucide-react';
 import { GrindrLogo } from './GrindrLogo';
 import { Profile, ChatMessage, Conversation, FilterState, TapType } from '../types';
@@ -22,6 +23,7 @@ import {
 import { CUSTOMER_SERVICE_PROFILE_ID } from '../data/customerService';
 import { InfoModalType } from './InfoModal';
 import { preloadProfileGallery } from '../utils/imagePreloader';
+import { PushNotificationButton } from './PushNotificationButton';
 
 const getProfilePhotoCount = (profile: Profile): number => {
   const urls = new Set<string>();
@@ -40,6 +42,11 @@ const isAvailableOnline = (profile: Profile): boolean =>
       profile.availabilityStatus !== 'offline' &&
       profile.availabilityStatus !== 'in_session'
   );
+
+type SortOption = 'default' | 'online' | 'closest' | 'vip' | 'rating';
+
+const RECENTLY_VIEWED_KEY = 'grindr_recently_viewed_ids';
+const TIP_DISMISSED_KEY = 'grindr_tip_banner_dismissed';
 
 interface GrindrWebClientProps {
   profiles: Profile[];
@@ -124,6 +131,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   const [showNewChatPicker, setShowNewChatPicker] = useState(false);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const mobileMenuRef = useRef<HTMLDivElement | null>(null);
+  const gridScrollRef = useRef<HTMLDivElement | null>(null);
   const secretClickCountRef = useRef(0);
   const secretResetTimerRef = useRef<number | null>(null);
 
@@ -175,6 +183,65 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   });
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'female' | 'gay' | 'massage' | 'trans'>('all');
   const [onlineQuickFilter, setOnlineQuickFilter] = useState(false);
+  const [sortBy, setSortBy] = useState<SortOption>('default');
+  const [tipDismissed, setTipDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(TIP_DISMISSED_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(RECENTLY_VIEWED_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const handleSelectProfile = (profile: Profile) => {
+    setRecentlyViewedIds((prev) => {
+      const next = [profile.id, ...prev.filter((id) => id !== profile.id)].slice(0, 10);
+      try {
+        localStorage.setItem(RECENTLY_VIEWED_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
+    onSelectProfile(profile);
+  };
+
+  const handleDismissTip = () => {
+    setTipDismissed(true);
+    try {
+      localStorage.setItem(TIP_DISMISSED_KEY, 'true');
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleGoHome = () => {
+    setActiveTab('grid');
+    setSelectedCategory('all');
+    setOnlineQuickFilter(false);
+    setSortBy('default');
+    setSearchQuery('');
+    onCloseChat();
+    requestAnimationFrame(() => {
+      gridScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  };
+
+  const recentlyViewedProfiles = useMemo(() => {
+    if (recentlyViewedIds.length === 0) return [];
+    const byId = new Map(profiles.map((p) => [p.id, p]));
+    return recentlyViewedIds
+      .map((id) => byId.get(id))
+      .filter((p): p is Profile => Boolean(p && !p.isHidden));
+  }, [recentlyViewedIds, profiles]);
 
   useEffect(() => {
     if (language !== 'en') {
@@ -309,10 +376,24 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
   }, [baseCategorizedProfiles, onlineQuickFilter, filters.onlineOnly]);
 
   const { spotlightProfiles, nearbyGridProfiles } = useMemo(() => {
-    if (activeTab !== 'grid' || categorizedProfiles.length === 0) {
+    const sortedProfiles = [...categorizedProfiles];
+    if (sortBy === 'online') {
+      sortedProfiles.sort((a, b) => Number(isAvailableOnline(b)) - Number(isAvailableOnline(a)));
+    } else if (sortBy === 'closest') {
+      sortedProfiles.sort((a, b) => (a.distanceMeters ?? 999999) - (b.distanceMeters ?? 999999));
+    } else if (sortBy === 'vip') {
+      sortedProfiles.sort((a, b) => {
+        const rank = (p: Profile) => (isProfileVip(p) ? 2 : isProfileFeatured(p) ? 1 : 0);
+        return rank(b) - rank(a);
+      });
+    } else if (sortBy === 'rating') {
+      sortedProfiles.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+    }
+
+    if (activeTab !== 'grid' || sortedProfiles.length === 0) {
       return {
         spotlightProfiles: [] as Profile[],
-        nearbyGridProfiles: categorizedProfiles,
+        nearbyGridProfiles: sortedProfiles,
       };
     }
 
@@ -327,9 +408,9 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
 
     return {
       spotlightProfiles: chosenSpotlight,
-      nearbyGridProfiles: categorizedProfiles,
+      nearbyGridProfiles: sortedProfiles,
     };
-  }, [activeTab, categorizedProfiles]);
+  }, [activeTab, categorizedProfiles, sortBy]);
 
   return (
     <div className="flex h-[100dvh] w-full max-w-full bg-[#0d0d0f] text-white overflow-hidden select-none">
@@ -340,9 +421,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
         <div className="flex flex-col items-center gap-6 w-full">
           {/* Logo mask button */}
           <button
-            onClick={() => setActiveTab('grid')}
-            className="w-12 h-12 rounded-2xl bg-[#ffce00] flex items-center justify-center shadow-lg shadow-[#ffce00]/20 transition-transform active:scale-95 group"
-            title={t('Grindr Radar Grid')}
+            type="button"
+            onClick={handleGoHome}
+            className="w-12 h-12 rounded-2xl bg-[#ffce00] flex items-center justify-center shadow-lg shadow-[#ffce00]/20 transition-transform active:scale-95 cursor-pointer group"
+            title={t('Home')}
+            aria-label={t('Home')}
           >
             <GrindrLogo iconOnly size={28} color="#000" />
           </button>
@@ -405,17 +488,13 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
       <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0">
         {/* Top App Bar */}
         <header className="px-3 sm:px-6 py-2 sm:py-3 bg-[#141416] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 relative z-30">
-          {/* Mobile Brand Mark */}
+          {/* Mobile Brand Mark (always works as Home button) */}
           <button
             type="button"
-            onClick={() => {
-              setActiveTab('grid');
-              setSelectedCategory('all');
-              setSearchQuery('');
-              onCloseChat();
-            }}
-            className="flex sm:hidden items-center gap-2 min-h-[40px] pr-2 text-white cursor-pointer shrink-0 whitespace-nowrap"
+            onClick={handleGoHome}
+            className="flex sm:hidden items-center gap-2 min-h-[40px] pr-2 text-white cursor-pointer shrink-0 whitespace-nowrap active:scale-95 transition-transform"
             title={t('Home')}
+            aria-label={t('Home')}
           >
             <span className="w-8 h-8 rounded-xl bg-[#ffce00] flex items-center justify-center shrink-0">
               <GrindrLogo iconOnly size={18} color="#000" />
@@ -426,12 +505,8 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           {/* Desktop Home Label */}
           <div className="hidden sm:flex items-center gap-2.5 min-w-0">
             <button
-              onClick={() => {
-                setActiveTab('grid');
-                setSelectedCategory('all');
-                setSearchQuery('');
-                onCloseChat();
-              }}
+              type="button"
+              onClick={handleGoHome}
               className="px-2 py-1.5 min-h-[40px] rounded-xl text-white hover:text-[#ffce00] transition-colors flex items-center gap-2 text-sm font-bold cursor-pointer shrink-0 whitespace-nowrap"
               title={t('Home')}
             >
@@ -444,9 +519,10 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
             </span>
           </div>
 
-          {/* Filter, Language, QR & Unlimited tools */}
+          {/* Filter, Alerts, Language, QR & Unlimited tools */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="hidden sm:block">
+            <div className="hidden sm:flex items-center gap-1">
+              <PushNotificationButton role="visitor" variant="icon" />
               <LanguageSelector variant="compact" align="right" />
             </div>
 
@@ -519,6 +595,12 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                       <span>{t('Web QR Barcode')}</span>
                     </button>
                   )}
+                  <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-white/5 border border-white/10">
+                    <span className="text-xs font-bold text-white">
+                      {t('Offline Message Alerts')}
+                    </span>
+                    <PushNotificationButton role="visitor" variant="icon" />
+                  </div>
                 </div>
               )}
             </div>
@@ -614,14 +696,27 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
           {(activeTab === 'grid' || activeTab === 'favorites') && (
             <div className="flex-1 flex overflow-hidden">
               {/* Profile Grid Scroll Area */}
-              <div className="flex-1 overflow-y-auto overscroll-contain px-2 sm:px-6 py-2.5 sm:py-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-24 space-y-3 sm:space-y-6">
-                {activeTab === 'grid' && (
-                  <div className="flex items-center gap-2 sm:gap-2.5 px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-xl bg-[#ffce00]/10 border border-[#ffce00]/25 text-xs text-neutral-100">
-                    <MessageSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#ffce00] shrink-0" />
-                    <p className="leading-snug">
-                      <span className="font-bold text-[#ffce00]">{t('Ready to connect?')}</span>{' '}
-                      {t('Click your preferred escort below to view their profile and message them directly.')}
-                    </p>
+              <div
+                ref={gridScrollRef}
+                className="flex-1 overflow-y-auto overscroll-contain px-2 sm:px-6 py-2.5 sm:py-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-24 space-y-3 sm:space-y-6"
+              >
+                {activeTab === 'grid' && !tipDismissed && allMergedChats.length === 0 && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-xl bg-[#ffce00]/10 border border-[#ffce00]/25 text-xs text-neutral-100">
+                    <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                      <MessageSquare className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#ffce00] shrink-0" />
+                      <p className="leading-snug">
+                        <span className="font-bold text-[#ffce00]">{t('Ready to connect?')}</span>{' '}
+                        {t('Click your preferred escort below to view their profile, or tap the chat icon to message right away.')}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDismissTip}
+                      aria-label={t('Dismiss tip')}
+                      className="w-7 h-7 rounded-lg hover:bg-white/10 text-neutral-400 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 )}
 
@@ -629,13 +724,63 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                 {activeTab === 'grid' && spotlightProfiles.length > 0 && (
                   <ProfileCarousel
                     profiles={spotlightProfiles}
-                    onSelectProfile={onSelectProfile}
+                    onSelectProfile={handleSelectProfile}
                     onOpenChat={onOpenChat}
                     title="VIP & Featured"
                   />
                 )}
 
-                {/* Unified Nearby Header + Category Filter Tabs */}
+                {/* Recently Viewed Strip */}
+                {activeTab === 'grid' && recentlyViewedProfiles.length > 0 && !searchQuery.trim() && (
+                  <section aria-label={t('Recently Viewed')} className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-neutral-300">
+                        <Clock className="w-3.5 h-3.5 text-[#ffce00]" />
+                        <span>{t('Recently Viewed')}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRecentlyViewedIds([]);
+                          try {
+                            localStorage.removeItem(RECENTLY_VIEWED_KEY);
+                          } catch {
+                            // Ignore storage errors
+                          }
+                        }}
+                        className="text-[11px] font-medium text-neutral-500 hover:text-neutral-300 cursor-pointer transition-colors"
+                      >
+                        {t('Clear')}
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                      {recentlyViewedProfiles.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => handleSelectProfile(p)}
+                          className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full bg-[#161619] hover:bg-white/10 border border-white/10 hover:border-[#ffce00]/40 transition-colors cursor-pointer shrink-0"
+                        >
+                          <span className="relative w-7 h-7 rounded-full overflow-hidden shrink-0">
+                            <img
+                              src={p.image}
+                              alt={p.name}
+                              className="w-full h-full object-cover object-top"
+                            />
+                            {isAvailableOnline(p) && (
+                              <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-[#00e676] border border-[#161619]" />
+                            )}
+                          </span>
+                          <span className="text-[11px] font-semibold text-white whitespace-nowrap">
+                            {p.name}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Unified Nearby Header + Search/Sort + Category Filter Tabs */}
                 <section
                   aria-label={t('Nearby')}
                   className={`space-y-3 sm:space-y-4 ${
@@ -644,35 +789,92 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                       : ''
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-baseline gap-2">
-                      <h1 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                        {activeTab === 'favorites' ? t('Starred') : t('Nearby')}
-                      </h1>
-                      <span className="text-xs text-neutral-400 tabular-nums">
-                        {nearbyGridProfiles.length}{' '}
-                        {nearbyGridProfiles.length === 1 ? t('profile') : t('profiles')}
-                      </span>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-baseline gap-2">
+                        <h1 className="text-base sm:text-lg font-bold text-white tracking-tight">
+                          {activeTab === 'favorites' ? t('Starred') : t('Nearby')}
+                        </h1>
+                        <span className="text-xs text-neutral-400 tabular-nums">
+                          {nearbyGridProfiles.length}{' '}
+                          {nearbyGridProfiles.length === 1 ? t('profile') : t('profiles')}
+                        </span>
+                      </div>
+
+                      <div className="flex sm:hidden items-center gap-1.5">
+                        {visitorLocationStatus !== 'granted' && onRequestVisitorLocation && (
+                          <button
+                            type="button"
+                            onClick={onRequestVisitorLocation}
+                            className="px-2.5 py-1.5 min-h-[34px] rounded-xl bg-[#ffce00]/15 hover:bg-[#ffce00]/25 text-[#ffce00] border border-[#ffce00]/30 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                            title={t('Enable GPS')}
+                          >
+                            <MapPin className="w-3.5 h-3.5 text-[#ffce00]" />
+                            <span>{t('GPS')}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {visitorLocationStatus !== 'granted' && onRequestVisitorLocation && (
-                        <button
-                          type="button"
-                          onClick={onRequestVisitorLocation}
-                          className="px-2.5 sm:px-3 py-1.5 min-h-[34px] sm:min-h-[36px] rounded-xl bg-[#ffce00]/15 hover:bg-[#ffce00]/25 text-[#ffce00] border border-[#ffce00]/30 text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
-                          title={t('Enable GPS')}
-                        >
-                          <MapPin className="w-3.5 h-3.5 text-[#ffce00]" />
-                          <span>{t('Enable GPS')}</span>
-                        </button>
-                      )}
+                    {/* Minimal inline Search + Sort controls */}
+                    <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                      <div className="relative flex-1 sm:w-52 sm:flex-none">
+                        <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder={t('Search name or vibe...')}
+                          aria-label={t('Search profiles')}
+                          className="w-full h-9 pl-8 pr-7 rounded-xl bg-[#161619] border border-white/10 focus:border-[#ffce00]/60 text-xs text-white placeholder-neutral-500 focus:outline-none transition-colors"
+                        />
+                        {searchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            aria-label={t('Clear search')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-white cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
 
-                      {myProfile.incognito && (
-                        <span className="text-xs font-semibold text-amber-400">
-                          {t('Ghost Mode Active')}
-                        </span>
-                      )}
+                      <div className="relative shrink-0">
+                        <ArrowUpDown className="w-3 h-3 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          value={sortBy}
+                          onChange={(e) => setSortBy(e.target.value as SortOption)}
+                          aria-label={t('Sort profiles')}
+                          className="h-9 pl-7 pr-6 rounded-xl bg-[#161619] border border-white/10 focus:border-[#ffce00]/60 text-xs font-semibold text-neutral-200 focus:outline-none cursor-pointer appearance-none"
+                        >
+                          <option value="default">{t('Featured')}</option>
+                          <option value="online">{t('Online First')}</option>
+                          <option value="closest">{t('Closest')}</option>
+                          <option value="vip">{t('VIP First')}</option>
+                          <option value="rating">{t('Top Rated')}</option>
+                        </select>
+                      </div>
+
+                      <div className="hidden sm:flex items-center gap-2">
+                        {visitorLocationStatus !== 'granted' && onRequestVisitorLocation && (
+                          <button
+                            type="button"
+                            onClick={onRequestVisitorLocation}
+                            className="px-3 py-1.5 min-h-[36px] rounded-xl bg-[#ffce00]/15 hover:bg-[#ffce00]/25 text-[#ffce00] border border-[#ffce00]/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                            title={t('Enable GPS')}
+                          >
+                            <MapPin className="w-3.5 h-3.5 text-[#ffce00]" />
+                            <span>{t('Enable GPS')}</span>
+                          </button>
+                        )}
+
+                        {myProfile.incognito && (
+                          <span className="text-xs font-semibold text-amber-400 whitespace-nowrap">
+                            {t('Ghost Mode Active')}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -802,11 +1004,11 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                             key={p.id}
                             role="button"
                             tabIndex={0}
-                            onClick={() => onSelectProfile(p)}
+                            onClick={() => handleSelectProfile(p)}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' || e.key === ' ') {
                                 e.preventDefault();
-                                onSelectProfile(p);
+                                handleSelectProfile(p);
                               }
                             }}
                             onPointerEnter={() => preloadProfileGallery(p)}
@@ -873,7 +1075,7 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                               )}
                             </div>
 
-                            <div className="absolute bottom-1.5 left-1.5 right-1.5 sm:bottom-2.5 sm:left-3 sm:right-3 z-10 pointer-events-none">
+                            <div className="absolute bottom-1.5 left-1.5 right-1.5 sm:bottom-2.5 sm:left-3 sm:right-3 pr-7 sm:pr-0 z-10 pointer-events-none">
                               <div className="flex items-center gap-1 sm:gap-1.5">
                                 {isOnlineNow && (
                                   <span
@@ -902,6 +1104,19 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                                 )}
                               </div>
                             </div>
+
+                            {/* Mobile direct quick-message button */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenChat(p);
+                              }}
+                              aria-label={`${t('Message')} ${p.name}`}
+                              className="sm:hidden absolute bottom-1.5 right-1.5 z-20 w-6 h-6 rounded-lg bg-[#ffce00] active:bg-[#ebd200] text-black flex items-center justify-center shadow-md cursor-pointer"
+                            >
+                              <MessageSquare className="w-3 h-3 fill-black/15" />
+                            </button>
                           </div>
                         );
                       })}
@@ -1015,6 +1230,9 @@ export const GrindrWebClient: React.FC<GrindrWebClientProps> = ({
                     <span>{t('New Chat')}</span>
                   </button>
                 </div>
+
+                {/* Offline Push Notification Opt-In Banner */}
+                <PushNotificationButton role="visitor" variant="banner" />
 
                 {/* Quick New Chat Picker Dropdown */}
                 {showNewChatPicker && (

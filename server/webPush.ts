@@ -277,7 +277,10 @@ export async function sendChatMessagePush(event: {
       (s) => s.role === 'visitor' && s.visitorId === event.visitorId
     );
 
-    const providerTitle = event.providerName
+    const isSupportReply = event.profileId === 'customer-service';
+    const providerTitle = isSupportReply
+      ? 'Support / Admin sent you a message'
+      : event.providerName
       ? `${event.providerName} sent you a message`
       : 'New chat message received';
 

@@ -32,6 +32,7 @@ import { PaymentCheckoutModal } from './PaymentCheckoutModal';
 import { broadcastChatEvent } from '../utils/chatSync';
 import { sortMessagesByTime } from '../utils/timeUtils';
 import { formatDistanceLabel, useTranslation } from '../utils/i18n';
+import { PushNotificationButton } from './PushNotificationButton';
 import {
   createConfiguredMediaRecorder,
   finalizeRecordedAudioDataUrl,
@@ -530,6 +531,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       </div>
 
+      {/* Offline Push Alerts Banner for late replies from escort or admin */}
+      <div className="bg-black pb-1 shrink-0">
+        <PushNotificationButton role="visitor" variant="banner" />
+      </div>
+
       {/* ============================================================ */}
       {/* 2. MESSAGES HISTORY */}
       {/* ============================================================ */}
@@ -923,6 +929,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <span>{t('Send')}</span>
             </button>
           </div>
+        </div>
+      )}
+
+      {/* One-tap Starter Chips before the visitor sends their first message */}
+      {!safeMessages.some((m) => m && m.senderId === 'me') && !isRecording && !showImagePicker && !showTapsDrawer && (
+        <div className="bg-[#0e0e10] border-t border-white/10 px-3 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+          {[
+            'Hey, are you available right now?',
+            'What are your rates and availability?',
+            'Can you share what services you offer?',
+            'Free to meet up soon?',
+          ].map((starter) => (
+            <button
+              key={starter}
+              type="button"
+              onClick={() => onSendMessage(profile.id, t(starter))}
+              className="px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-[#ffce00]/15 border border-white/10 hover:border-[#ffce00]/45 text-[11px] font-semibold text-neutral-200 hover:text-[#ffce00] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              {t(starter)}
+            </button>
+          ))}
         </div>
       )}
 

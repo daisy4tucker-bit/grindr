@@ -322,7 +322,7 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
                   )}
                 </div>
 
-              <div className="absolute bottom-1.5 left-1.5 right-1.5 sm:bottom-2.5 sm:left-2.5 sm:right-2.5 z-10 pointer-events-none">
+              <div className="absolute bottom-1.5 left-1.5 right-1.5 sm:bottom-2.5 sm:left-2.5 sm:right-2.5 pr-7 sm:pr-0 z-10 pointer-events-none">
                 <div className="flex items-center gap-1 sm:gap-1.5 max-w-full">
                   {isOnlineNow && (
                     <span
@@ -353,6 +353,22 @@ export const ProfileCarousel: React.FC<ProfileCarouselProps> = ({
                   )}
                 </div>
               </div>
+
+              {onOpenChat && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!hasDragged.current) {
+                      onOpenChat(profile);
+                    }
+                  }}
+                  aria-label={`${t('Message')} ${profile.name}`}
+                  className="sm:hidden absolute bottom-1.5 right-1.5 z-20 w-6 h-6 rounded-lg bg-[#ffce00] active:bg-[#ebd200] text-black flex items-center justify-center shadow-md cursor-pointer"
+                >
+                  <MessageSquare className="w-3 h-3 fill-black/15" />
+                </button>
+              )}
             </div>
           );
         })}

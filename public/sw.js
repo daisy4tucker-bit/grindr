@@ -87,25 +87,27 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   const notificationData = event.notification.data || {};
-  const targetUrl =
+  const rawTargetUrl =
     typeof notificationData === 'string'
       ? notificationData
       : notificationData.url || '/';
+  const absoluteTargetUrl = new URL(rawTargetUrl, self.location.origin).href;
 
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })
       .then((windowClients) => {
-        // If an existing matching tab/PWA window is open, focus it and navigate if needed
+        // If an existing matching tab/PWA window is open, focus it and jump straight to the chat
         for (const client of windowClients) {
           const clientUrl = new URL(client.url);
-          const isTargetAdmin = targetUrl.includes('/admin');
+          const isTargetAdmin = rawTargetUrl.includes('/admin');
           const isClientAdmin = clientUrl.pathname.includes('/admin');
 
           if (isTargetAdmin === isClientAdmin && 'focus' in client) {
             return client.focus().then(() => {
-              if (client.navigate && client.url !== targetUrl && targetUrl.length > 1) {
-                return client.navigate(targetUrl);
+              client.postMessage({ type: 'OPEN_CHAT', url: rawTargetUrl });
+              if (client.navigate && client.url !== absoluteTargetUrl && rawTargetUrl.length > 1) {
+                return client.navigate(absoluteTargetUrl);
               }
             });
           }
@@ -115,8 +117,9 @@ self.addEventListener('notificationclick', (event) => {
         for (const client of windowClients) {
           if ('focus' in client) {
             return client.focus().then(() => {
-              if (client.navigate && targetUrl.length > 1) {
-                return client.navigate(targetUrl);
+              client.postMessage({ type: 'OPEN_CHAT', url: rawTargetUrl });
+              if (client.navigate && client.url !== absoluteTargetUrl && rawTargetUrl.length > 1) {
+                return client.navigate(absoluteTargetUrl);
               }
             });
           }
@@ -124,7 +127,7 @@ self.addEventListener('notificationclick', (event) => {
 
         // Otherwise open a new standalone/browser window
         if (self.clients.openWindow) {
-          return self.clients.openWindow(targetUrl);
+          return self.clients.openWindow(absoluteTargetUrl);
         }
       })
   );
