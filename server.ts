@@ -110,7 +110,8 @@ async function syncMessageToFirestoreRest(
   conversationId: string,
   vid: string,
   pid: string,
-  msg: StoredMessage
+  msg: StoredMessage,
+  unreadCount?: number
 ): Promise<void> {
   const projectId = (process.env.FIREBASE_PROJECT_ID || '').trim() || DEFAULT_FIREBASE_PROJECT_ID;
   const dbId = (process.env.FIREBASE_DATABASE_ID || '').trim() || DEFAULT_FIREBASE_DB_ID;
@@ -121,10 +122,15 @@ async function syncMessageToFirestoreRest(
     projectId
   )}/databases/${encodeURIComponent(dbId)}/documents`;
 
+  const resolvedUnread =
+    typeof unreadCount === 'number' && Number.isFinite(unreadCount) && unreadCount >= 0
+      ? Math.round(unreadCount)
+      : Math.max(0, Math.round(state.conversations[conversationId]?.unreadCount ?? 0));
+
   try {
     const convUrl = `${baseDocUrl}/conversations/${encodeURIComponent(
       conversationId
-    )}?updateMask.fieldPaths=conversationId&updateMask.fieldPaths=visitorId&updateMask.fieldPaths=profileId&updateMask.fieldPaths=updatedAt&key=${encodeURIComponent(apiKey)}`;
+    )}?updateMask.fieldPaths=conversationId&updateMask.fieldPaths=visitorId&updateMask.fieldPaths=profileId&updateMask.fieldPaths=unreadCount&updateMask.fieldPaths=updatedAt&key=${encodeURIComponent(apiKey)}`;
     const convPromise = fetch(convUrl, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -133,10 +139,11 @@ async function syncMessageToFirestoreRest(
           conversationId: { stringValue: conversationId },
           visitorId: { stringValue: vid },
           profileId: { stringValue: pid },
+          unreadCount: { integerValue: String(resolvedUnread) },
           updatedAt: { integerValue: String(Date.now()) },
         },
       }),
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(5000),
     });
 
     const msgUrl = `${baseDocUrl}/conversations/${encodeURIComponent(
@@ -185,12 +192,18 @@ async function syncMessageToFirestoreRest(
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fields }),
-      signal: AbortSignal.timeout(3000),
+      signal: AbortSignal.timeout(5000),
     });
 
-    await Promise.allSettled([convPromise, msgPromise]);
-  } catch {
-    // ignore
+    const [convRes, msgRes] = await Promise.allSettled([convPromise, msgPromise]);
+    if (convRes.status === 'fulfilled' && !convRes.value.ok) {
+      console.warn(`[firestore] conversation sync HTTP ${convRes.value.status} for ${conversationId}`);
+    }
+    if (msgRes.status === 'fulfilled' && !msgRes.value.ok) {
+      console.warn(`[firestore] message sync HTTP ${msgRes.value.status} for ${conversationId}/${msg.id}`);
+    }
+  } catch (err) {
+    console.warn('[firestore] syncMessageToFirestoreRest warning:', err instanceof Error ? err.message : err);
   }
 }
 
@@ -1596,13 +1609,15 @@ function recordTelegramMapping(tgMessageId: number | undefined, mapping: Telegra
 async function callTelegramApi<T = unknown>(
   token: string,
   method: string,
-  payload?: Record<string, unknown>
+  payload?: Record<string, unknown>,
+  timeoutMs = 15_000
 ): Promise<{ ok: boolean; result?: T; description?: string }> {
   const url = `https://api.telegram.org/bot${token}/${method}`;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload || {}),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   return (await res.json()) as { ok: boolean; result?: T; description?: string };
 }
@@ -3227,7 +3242,13 @@ function dispatchProviderReplyFromTelegram(
   });
 
   // Sync to persistent Firestore for immediate cross-device web client delivery
-  void syncMessageToFirestoreRest(target.conversationId, target.visitorId, target.profileId, storedMsg);
+  void syncMessageToFirestoreRest(
+    target.conversationId,
+    target.visitorId,
+    target.profileId,
+    storedMsg,
+    existing.unreadCount
+  );
 
   // Trigger Web Push notification to the visitor's subscribed browser/device
   const formattedPushBody = formatMessagePushBody(storedMsg);
@@ -4103,6 +4124,19 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       sentMessageId: dispatched.id,
       createdAt: Date.now(),
     });
+    void sendTelegramText(
+      chatIdStr,
+      `✅ <b>Delivered live</b> → <b>${escapeHtml(target.visitorLabel)}</b> as <b>${escapeHtml(target.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
+      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
+    ).then((confirm) => {
+      if (confirm?.message_id) {
+        recordTelegramMapping(confirm.message_id, {
+          ...target,
+          sentMessageId: dispatched.id,
+          createdAt: Date.now(),
+        });
+      }
+    });
     return;
   }
 
@@ -4174,6 +4208,19 @@ async function processTelegramUpdate(update: TelegramUpdate) {
       sentMessageId: dispatched.id,
       createdAt: Date.now(),
     });
+    void sendTelegramText(
+      chatIdStr,
+      `✅ <b>Delivered live</b> → <b>${escapeHtml(mapping.visitorLabel)}</b> as <b>${escapeHtml(mapping.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
+      { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
+    ).then((confirm) => {
+      if (confirm?.message_id) {
+        recordTelegramMapping(confirm.message_id, {
+          ...mapping,
+          sentMessageId: dispatched.id,
+          createdAt: Date.now(),
+        });
+      }
+    });
     return;
   }
 
@@ -4188,6 +4235,19 @@ async function processTelegramUpdate(update: TelegramUpdate) {
         ...directTarget,
         sentMessageId: dispatched.id,
         createdAt: Date.now(),
+      });
+      void sendTelegramText(
+        chatIdStr,
+        `✅ <b>Delivered live</b> → <b>${escapeHtml(directTarget.visitorLabel)}</b> as <b>${escapeHtml(directTarget.providerName)}</b>${formatTranslationConfirmNote(payload)}`,
+        { replyToMessageId: tgMsg.message_id, replyMarkup: buildSentConfirmationKeyboard() }
+      ).then((confirm) => {
+        if (confirm?.message_id) {
+          recordTelegramMapping(confirm.message_id, {
+            ...directTarget,
+            sentMessageId: dispatched.id,
+            createdAt: Date.now(),
+          });
+        }
       });
       return;
     }
@@ -4307,11 +4367,16 @@ async function startTelegramPollingLoop() {
     if (!telegramConfig.enabled && telegramConfig.adminChatId) break;
     try {
       const offset = (telegramConfig.lastUpdateId || 0) + 1;
-      const res = await callTelegramApi<TelegramUpdate[]>(token, 'getUpdates', {
-        offset,
-        timeout: 20,
-        allowed_updates: ['message', 'edited_message', 'callback_query'],
-      });
+      const res = await callTelegramApi<TelegramUpdate[]>(
+        token,
+        'getUpdates',
+        {
+          offset,
+          timeout: 20,
+          allowed_updates: ['message', 'edited_message', 'callback_query'],
+        },
+        35_000
+      );
       telegramLastPollAt = Date.now();
       if (res.ok && Array.isArray(res.result)) {
         telegramLastError = null;
@@ -4319,7 +4384,13 @@ async function startTelegramPollingLoop() {
           if (upd.update_id >= (telegramConfig.lastUpdateId || 0)) {
             telegramConfig.lastUpdateId = upd.update_id;
           }
-          await processTelegramUpdate(upd);
+          try {
+            await processTelegramUpdate(upd);
+          } catch (updErr) {
+            const errMsg = updErr instanceof Error ? updErr.message : 'Telegram update error';
+            telegramLastError = errMsg;
+            console.warn('[telegram] processTelegramUpdate error:', errMsg);
+          }
         }
         if (res.result.length > 0) {
           saveTelegramConfig();
@@ -4411,6 +4482,7 @@ function broadcastSSE(event: Record<string, unknown>) {
 
     try {
       client.res.write(payload);
+      (client.res as express.Response & { flush?: () => void }).flush?.();
     } catch {
       sseClients.delete(client);
     }
@@ -4890,22 +4962,30 @@ async function startServer() {
     const isAdmin = isAdminRequest(req);
     const client: SSEClient = { res, isAdmin, visitorId };
 
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.setHeader('Content-Encoding', 'identity');
     res.flushHeaders?.();
 
+    const flushRes = () => {
+      (res as express.Response & { flush?: () => void }).flush?.();
+    };
+
     res.write(`data: ${JSON.stringify({ type: 'CONNECTED', timestamp: Date.now() })}\n\n`);
+    flushRes();
     sseClients.add(client);
 
     const keepAlive = setInterval(() => {
       try {
         res.write(': ping\n\n');
+        flushRes();
       } catch {
         clearInterval(keepAlive);
         sseClients.delete(client);
       }
-    }, 25000);
+    }, 20000);
 
     req.on('close', () => {
       clearInterval(keepAlive);
@@ -6054,6 +6134,12 @@ async function startServer() {
       })
     );
     app.get('*', (req, res) => {
+      if (/^\/admin(\/|$)/i.test(req.path)) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.sendFile(indexHtmlPath);
+        return;
+      }
       const pid = typeof req.query.profile === 'string' ? req.query.profile.trim() : '';
       if (!pid || !fs.existsSync(indexHtmlPath)) {
         res.sendFile(indexHtmlPath);

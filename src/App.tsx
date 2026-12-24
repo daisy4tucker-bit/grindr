@@ -480,6 +480,13 @@ export default function App() {
       gateSecretCountRef.current = 0;
       gateSecretTimerRef.current = null;
       setIsAdminConsoleOpen(true);
+      if (typeof window !== 'undefined' && !/^\/admin(\/|$)/i.test(window.location.pathname)) {
+        try {
+          window.history.pushState({ admin: true }, '', '/admin');
+        } catch {
+          /* ignore */
+        }
+      }
       return;
     }
     gateSecretTimerRef.current = window.setTimeout(() => {
@@ -634,6 +641,8 @@ export default function App() {
   const [isMyProfileModalOpen, setIsMyProfileModalOpen] = useState(false);
   const [isQrModalOpen, setIsQrModalOpen] = useState(false);
   const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState(() => isAdminRouteActive());
+  const isAdminConsoleOpenRef = useRef(isAdminConsoleOpen);
+  isAdminConsoleOpenRef.current = isAdminConsoleOpen;
   const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() =>
     Boolean(getAdminAuthToken())
   );
@@ -645,11 +654,22 @@ export default function App() {
     });
   }, []);
 
+  const handleOpenAdminConsole = useCallback(() => {
+    setIsAdminConsoleOpen(true);
+    if (typeof window !== 'undefined' && !/^\/admin(\/|$)/i.test(window.location.pathname)) {
+      try {
+        window.history.pushState({ admin: true }, '', '/admin');
+      } catch {
+        /* ignore */
+      }
+    }
+  }, []);
+
   const handleCloseAdminConsole = useCallback(() => {
     setIsAdminConsoleOpen(false);
     if (typeof window !== 'undefined' && /^\/admin(\/|$)/i.test(window.location.pathname)) {
       try {
-        window.history.replaceState(null, '', '/');
+        window.history.pushState(null, '', '/');
       } catch {
         /* ignore */
       }
@@ -659,14 +679,16 @@ export default function App() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const handleRouteChange = () => {
-        if (isAdminRouteActive()) {
-          setIsAdminConsoleOpen(true);
-        }
+        setIsAdminConsoleOpen(isAdminRouteActive());
       };
       const handleSecretShortcut = (e: KeyboardEvent) => {
         if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
           e.preventDefault();
-          setIsAdminConsoleOpen((prev) => !prev);
+          if (isAdminConsoleOpenRef.current) {
+            handleCloseAdminConsole();
+          } else {
+            handleOpenAdminConsole();
+          }
         }
       };
       window.addEventListener('hashchange', handleRouteChange);
@@ -678,7 +700,7 @@ export default function App() {
         window.removeEventListener('keydown', handleSecretShortcut);
       };
     }
-  }, []);
+  }, [handleOpenAdminConsole, handleCloseAdminConsole]);
 
   const appliedDeepLinkProfileRef = useRef(false);
   useEffect(() => {
@@ -1180,7 +1202,7 @@ export default function App() {
           /* ignore permissions API errors on unsupported browsers */
         }
       }
-      if (active) {
+      if (active && !isAdminRouteActive()) {
         handleRequestVisitorLocation(false);
       }
     };
@@ -1214,7 +1236,21 @@ export default function App() {
     if (ogLogo) ogLogo.setAttribute('content', ogLogoUrl);
     const twitterImg = document.querySelector('meta[name="twitter:image"]');
     if (twitterImg) twitterImg.setAttribute('content', ogImageUrl);
-  }, []);
+
+    const robotsMeta = document.querySelector('meta[name="robots"]');
+    if (isAdminConsoleOpen) {
+      document.title = 'Admin Console · Grindr.site';
+      if (robotsMeta) robotsMeta.setAttribute('content', 'noindex, nofollow');
+    } else {
+      document.title = 'Grindr.site – Live Radar, Nearby Profiles & Private Chat';
+      if (robotsMeta) {
+        robotsMeta.setAttribute(
+          'content',
+          'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+        );
+      }
+    }
+  }, [isAdminConsoleOpen]);
 
   // Preload & pre-decode all visible profile cards + albums immediately after location permission is granted
   useEffect(() => {
@@ -1842,11 +1878,60 @@ export default function App() {
         return;
       }
 
-      const evVisitorId = event.visitorId || 'visitor_default';
-      const myTag = visitorSession.visitorId.slice(-4).toLowerCase();
+      if (event.type === 'SSE_RECONNECTED') {
+        void fetchServerChatState({
+          visitorId: visitorSession.visitorId,
+          realtime: Boolean(activeChatProfileRef.current || isCustomerServiceOpenRef.current),
+        }).then((serverState) => {
+          if (!serverState?.conversations) return;
+          const normalizedServerConvs: Record<string, Conversation> = {};
+          for (const [k, c] of Object.entries(serverState.conversations)) {
+            if (!c) continue;
+            const pid = c.profileId || parseConversationId(k).profileId;
+            if (pid) normalizedServerConvs[pid] = c;
+          }
+          if (Object.keys(normalizedServerConvs).length === 0) return;
+          setVisitorConversations((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            for (const [pid, incoming] of Object.entries(normalizedServerConvs)) {
+              const existing = prev[pid];
+              if (!existing) {
+                next[pid] = incoming;
+                changed = true;
+                continue;
+              }
+              const mergedMsgs = sortMessagesByTime(
+                Array.from(
+                  new Map(
+                    [...(existing.messages || []), ...(incoming.messages || [])].map((m) => [m.id, m])
+                  ).values()
+                )
+              );
+              if (mergedMsgs.length !== (existing.messages || []).length) {
+                next[pid] = {
+                  ...existing,
+                  ...incoming,
+                  messages: mergedMsgs,
+                  lastMessage: mergedMsgs[mergedMsgs.length - 1] || incoming.lastMessage,
+                };
+                changed = true;
+              }
+            }
+            return changed ? next : prev;
+          });
+        });
+        return;
+      }
+
+      const evVisitorId = (event.visitorId || 'visitor_default').trim();
+      const evVisitorLower = evVisitorId.toLowerCase();
+      const myVisitorLower = visitorSession.visitorId.trim().toLowerCase();
+      const myTag = myVisitorLower.slice(-4);
       const isForMyBrowser =
-        evVisitorId === visitorSession.visitorId ||
-        (myTag.length === 4 && evVisitorId.toLowerCase() === `vis_tag_${myTag}`);
+        evVisitorLower === myVisitorLower ||
+        (myTag.length === 4 &&
+          (evVisitorLower === `vis_tag_${myTag}` || myVisitorLower === `vis_tag_${evVisitorLower.slice(-4)}`));
 
       if (event.type === 'NEW_MESSAGE' && event.message && event.profileId) {
         const msg = event.message;
@@ -1914,6 +1999,15 @@ export default function App() {
           });
           if (isEscortMsg && pid === CUSTOMER_SERVICE_PROFILE_ID && !isCustomerServiceOpenRef.current) {
             setIsCustomerServiceOpen(true);
+          }
+          if (isEscortMsg) {
+            const viewingThisChat =
+              activeChatProfileRef.current?.id === pid ||
+              (isCustomerServiceOpenRef.current && pid === CUSTOMER_SERVICE_PROFILE_ID);
+            const tabHidden = typeof document !== 'undefined' && document.hidden;
+            if (!viewingThisChat || tabHidden) {
+              playMessageChime();
+            }
           }
         }
       } else if (event.type === 'MESSAGE_UPDATED' && event.message && event.profileId) {
@@ -3064,7 +3158,7 @@ export default function App() {
           }
           onActiveTabChange={setCurrentWebTab}
           onOpenQr={() => setIsQrModalOpen(true)}
-          onOpenAdmin={() => setIsAdminConsoleOpen(true)}
+          onOpenAdmin={handleOpenAdminConsole}
           onOpenInfo={(type) => setInfoModalType(type)}
           responseMetrics={responseMetrics}
         />

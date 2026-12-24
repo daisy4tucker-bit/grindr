@@ -99,7 +99,8 @@ export interface ChatSyncEvent {
     | 'PROVIDER_STATUSES_UPDATED'
     | 'REPORT_CREATED'
     | 'NEW_REVIEW'
-    | 'CONNECTED';
+    | 'CONNECTED'
+    | 'SSE_RECONNECTED';
   conversationId?: string;
   visitorId?: string;
   visitorLabel?: string;
@@ -755,9 +756,26 @@ export function subscribeToChatEvents(callback: (event: ChatSyncEvent) => void):
   // Subscribe to Server-Sent Events for cross-browser / cross-device sync
   let eventSource: EventSource | null = null;
   let closed = false;
+  let retryTimer: number | null = null;
+  let retryAttempt = 0;
+  let hasConnectedOnce = false;
+
+  const scheduleReconnect = () => {
+    if (closed || retryTimer !== null) return;
+    const delay = Math.min(5000, 1200 * Math.pow(1.6, retryAttempt));
+    retryAttempt = Math.min(retryAttempt + 1, 5);
+    retryTimer = window.setTimeout(() => {
+      retryTimer = null;
+      connectSse();
+    }, delay);
+  };
 
   const connectSse = () => {
     if (closed || typeof window === 'undefined' || !('EventSource' in window)) return;
+    if (retryTimer !== null) {
+      window.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
     if (eventSource) {
       try {
         eventSource.close();
@@ -776,6 +794,13 @@ export function subscribeToChatEvents(callback: (event: ChatSyncEvent) => void):
         params.set('token', adminAuthToken);
       }
       eventSource = new EventSource(`/api/chat/events?${params.toString()}`);
+      eventSource.onopen = () => {
+        retryAttempt = 0;
+        if (hasConnectedOnce) {
+          callback({ type: 'SSE_RECONNECTED', timestamp: Date.now() });
+        }
+        hasConnectedOnce = true;
+      };
       eventSource.onmessage = (e) => {
         try {
           const data: ChatSyncEvent = JSON.parse(e.data);
@@ -786,19 +811,47 @@ export function subscribeToChatEvents(callback: (event: ChatSyncEvent) => void):
           // ignore
         }
       };
+      eventSource.onerror = () => {
+        if (closed) return;
+        try {
+          eventSource?.close();
+        } catch {
+          // ignore
+        }
+        eventSource = null;
+        scheduleReconnect();
+      };
     } catch {
-      // ignore SSE fallback failure
+      scheduleReconnect();
+    }
+  };
+
+  const handleResume = () => {
+    if (closed) return;
+    if (document.hidden) return;
+    if (!eventSource || eventSource.readyState === EventSource.CLOSED) {
+      retryAttempt = 0;
+      connectSse();
     }
   };
 
   connectSse();
+  window.addEventListener('online', handleResume);
+  document.addEventListener('visibilitychange', handleResume);
   const unsubAuth = subscribeAdminAuthChange(() => {
+    retryAttempt = 0;
     connectSse();
   });
 
   return () => {
     closed = true;
+    if (retryTimer !== null) {
+      window.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
     unsubAuth();
+    window.removeEventListener('online', handleResume);
+    document.removeEventListener('visibilitychange', handleResume);
     if (channel) {
       channel.removeEventListener('message', onBroadcastMessage);
     }
