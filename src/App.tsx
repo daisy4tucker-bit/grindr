@@ -1214,6 +1214,22 @@ export default function App() {
     };
   }, [handleRequestVisitorLocation]);
 
+  // Listen for PWA installation confirmation to show a welcome toast/banner
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleAppInstalled = () => {
+      try {
+        localStorage.setItem('grindr_pwa_installed', 'true');
+      } catch {}
+      setCustomerServiceBanner('🎉 App successfully added to your home screen! You can now launch it anytime like a native app.');
+      setIsCustomerServiceOpen(true);
+    };
+    window.addEventListener('appinstalled', handleAppInstalled);
+    return () => {
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
   // Synchronize canonical URL & OpenGraph URLs cleanly (pinning grindr.site to https://www.grindr.site)
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
